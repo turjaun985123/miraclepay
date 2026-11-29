@@ -8,7 +8,7 @@
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/turjaun985123/miraclepay/main/scripts/install.sh | sh
 #   sh install.sh                      # same, from a checkout
-#   MIRACLEPAY_VERSION=v0.0.4 sh install.sh   # pin a version
+#   MIRACLEPAY_VERSION=v0.0.5 sh install.sh   # pin a version
 #
 # POSIX sh. Requires: curl or wget, tar, and (for the systemd
 # unit) a systemd host. PostgreSQL is NOT installed by this
@@ -57,7 +57,7 @@ if [ -z "$VERSION" ]; then
   rm -f "$API_JSON"
   if [ -z "$VERSION" ]; then
     echo "install.sh: could not determine the latest release version" >&2
-    echo "Pin one explicitly: MIRACLEPAY_VERSION=v0.0.4 sh install.sh" >&2
+    echo "Pin one explicitly: MIRACLEPAY_VERSION=v0.0.5 sh install.sh" >&2
     exit 1
   fi
 fi

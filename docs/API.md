@@ -1,6 +1,6 @@
 # MiraclePay API Reference
 
-**Version:** 0.0.4 (API crate version; the in-app update check in
+**Version:** 0.0.5 (API crate version; the in-app update check in
 Challenge Wave 8 compares this version against the latest GitHub
 release)
 **Operations:** 137 OpenAPI operations, counted from

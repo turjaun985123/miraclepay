@@ -1,5 +1,7 @@
 # MiraclePay vs PipraPay — End-to-End Comparison (Challenge Programme, v0.0.5)
 
+**Programme shipped in v0.0.5** — released 2026-11-29, tag `v0.0.5` (GitHub Release "MiraclePay v0.0.5 — PipraPay Parity Challenge"). The §9 deferral table below is unchanged from the audit and remains accurate for this release.
+
 *Audit date: 2026-11-29 · 10 read-only audit agents · PipraPay evidence from PUBLIC sources only
 (piprapay.com, github.com/PipraPay, WordPress.org/WHMCS listings, pub.dev, public tutorial index).
 No PipraPay code, copy, images or CSS were used — parity is structural/coverage parity in
