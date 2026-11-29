@@ -1,0 +1,1 @@
+{"autoload":{"psr-4":{"MiraclePay\\":"src/"}},"description":"PHP SDK for the MiraclePay payment platform API. Zero dependencies; works with PHP 8.1+ via cURL or an injected transport.","license":"AGPL-3.0","name":"miraclepay/sdk","require":{"php":">=8.1"},"type":"library"}

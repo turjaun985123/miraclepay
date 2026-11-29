@@ -66,10 +66,16 @@ Authorization: Bearer <jwt>
   X-Api-Key: mp_live_<32 hex characters>
   ```
 
-- Key scopes (snake_case in JSON): `payments_read`, `payments_write`, `invoices_write`, `webhooks_manage`, `refunds_write`, `full_access`. `full_access` implies every other scope; every other scope allows only itself (a write scope does **not** implicitly grant the matching read scope).
+- Key scopes (snake_case in JSON): `payments_read`, `payments_write`, `invoices_write`, `webhooks_manage`, `refunds_write`, `full_access`. `full_access` implies every other scope; every other scope allows only itself (a write scope does **not** implicitly grant the matching read scope — with one documented exception: invoice *reads* accept `payments_read` **or** `invoices_write`, so an invoice-integration key can read back what it created).
 - Revoked keys must be rejected even if the key value otherwise matches.
+- A key that is genuine but lacks the scope an endpoint requires gets **`403`** (it is authenticated, just not authorised); an unknown, revoked, or (outside sandbox mode) test key gets `401`.
 
-> **v0.0.1 wiring note (read this before integrating):** in the router as shipped, the handlers other than the SMS endpoints take the `AuthUser` JWT extractor described in §2.1 — there is no separate API-key extractor wired into those routes. The one place a raw `mp_live_` key is actually read from a header in v0.0.1 code is the SMS ingest path, via `x-device-key` (§2.3). Plan integrations against the per-endpoint **Auth** column in §4, not against a blanket assumption that an API key unlocks every route.
+> **Scope wiring (Challenge Wave 6):** the payments endpoints have accepted scoped keys since Wave 103; Wave 6 extended the same treatment — JWT when one is presented, otherwise a key carrying the named scope — to invoices (create/send/cancel: `invoices_write`; reads: `payments_read` or `invoices_write`), transactions (list/get: `payments_read`), refunds (create: `refunds_write`), webhook endpoint management (`webhooks_manage`), and the charges façade (§4.5.1). Endpoints whose **Auth** column says only "JWT" still require a JWT. The SMS ingest path reads the raw key via `x-device-key` instead (§2.3).
+
+#### Test keys (`mp_test_…`)
+
+- Create one with `POST /api/v1/api-keys` and `"mode": "test"` in the body (the default, `"live"`, mints an `mp_live_…` key). The raw test key is `mp_test_` followed by 32 lowercase hex characters; the stored record and the key list view carry `test_mode: true`.
+- A test key authenticates **only while the platform runs in sandbox mode** (`SANDBOX_MODE` on; `GET /health` reports `"sandbox": true`). On a live deployment a test key is rejected with `401` everywhere, including SMS ingest — test integrations can never touch production data by accident.
 
 ### 2.3 Device key — SMS ingest (`x-device-key`)
 
@@ -181,9 +187,19 @@ Gateway IDs are lowercase strings: `bkash`, `nagad`, `rocket`, `upay`, `surecash
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| POST | `/api/v1/payments` | JWT | Create a payment for a merchant the caller owns (admins: any merchant). Body includes `merchant_id` and a `gateway` ID such as `bkash` or `stripe`. Queues a `payment.created` webhook event. |
-| GET | `/api/v1/payments` | JWT | List payments; filters include `merchant_id` and `status` (for example `pending`, `completed`). |
-| GET | `/api/v1/payments/{id}` | JWT | Get one payment. |
+| POST | `/api/v1/payments` | JWT or API key (`payments_write`) | Create a payment for a merchant the caller owns (admins: any merchant). Body includes `merchant_id` and a `gateway` ID such as `bkash` or `stripe`. Queues a `payment.created` webhook event. |
+| GET | `/api/v1/payments` | JWT or API key (`payments_read`) | List payments; filters include `merchant_id` and `status` (for example `pending`, `completed`). |
+| GET | `/api/v1/payments/{id}` | JWT or API key (`payments_read`) | Get one payment. |
+
+#### 4.5.1 Charges — the simple façade (Challenge Wave 6)
+
+The PipraPay-style flow: create a charge, redirect the payer to its `checkout_url`, read the charge back to learn the outcome. A charge is a payment transaction under the hood — creation runs the exact payment path, refunds run the exact refund path — only the conversation shape is simpler.
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| POST | `/api/v1/charges` | JWT or API key (`payments_write`) | Create a charge. Body: `{merchant_id, gateway, amount_minor, currency?, customer_email?, customer_phone?, reference?}` (`currency` defaults to `BDT`). Returns `201` with the flat charge: `{id, status, checkout_url, amount_minor, currency, gateway, merchant_id, reference, provider_trx_id, created_at}`, where `checkout_url` is `"/checkout/{id}"` on this platform. |
+| GET | `/api/v1/charges/{id}` | JWT or API key (`payments_read`) | Read one of the caller's charges back, including its current `status`. Another merchant's charge is `403`. |
+| POST | `/api/v1/charges/{id}/refund` | JWT or API key (`refunds_write`) | Refund a charge through the refund flow. Body: optional `amount_minor` (omit for the full remaining refundable amount) and optional `reason`. Returns the created refund record with `201`. |
 | GET | `/api/v1/checkout/{id}` | Public | Checkout details for a payment, for rendering the checkout page. Includes `receiving_number` (`string \| null`, payer-safe — see §4.6.1): the merchant's receiving wallet number for the transaction's gateway, or `null` when none is configured for that gateway. |
 | POST | `/api/v1/checkout/{id}/submit` | Public | Submit a checkout payment. Body: `{sender_number, provider_trx_id}` — the number the customer sent from and the provider transaction ID from their confirmation. |
 
@@ -217,20 +233,20 @@ Invoice statuses: `draft`, `sent`, `paid`, `overdue`, `cancelled`, `void`.
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| POST | `/api/v1/invoices` | JWT | Create an invoice. Body includes `merchant_id`, `customer_name`, `customer_email`, and line items. |
-| GET | `/api/v1/invoices` | JWT | List invoices; optional `merchant_id` and `status` filters. Responses include `subtotal_minor`, `tax_minor`, and the grand total derived from the line items. |
-| GET | `/api/v1/invoices/{id}` | JWT | Get one invoice. |
-| POST | `/api/v1/invoices/{id}/send` | JWT | Mark an invoice as sent to the customer. |
-| POST | `/api/v1/invoices/{id}/pay` | Public | Pay an invoice. Body: `{gateway, sender_number?}` — for example `gateway: "bkash"`. Returns `{transaction_id, invoice_id}`. |
-| POST | `/api/v1/invoices/{id}/cancel` | JWT | Cancel an invoice (rejected with `409` if it is already paid). |
+| POST | `/api/v1/invoices` | JWT or API key (`invoices_write`) | Create an invoice. Body includes `merchant_id`, `customer_name`, `customer_email`, and line items. |
+| GET | `/api/v1/invoices` | JWT or API key (`payments_read` or `invoices_write`) | List invoices; optional `merchant_id` and `status` filters. Responses include `subtotal_minor`, `tax_minor`, and the grand total derived from the line items. |
+| GET | `/api/v1/invoices/{id}` | JWT or API key (`payments_read` or `invoices_write`) | Get one invoice. |
+| POST | `/api/v1/invoices/{id}/send` | JWT or API key (`invoices_write`) | Mark an invoice as sent to the customer. |
+| POST | `/api/v1/invoices/{id}/pay` | Public (or API key `invoices_write` / JWT when a credential is presented) | Pay an invoice. Body: `{gateway, sender_number?}` — for example `gateway: "bkash"`. Returns `{transaction_id, invoice_id}`. Stays public with no credential because the payer is the merchant's customer; a presented credential must be valid and carry `invoices_write`. |
+| POST | `/api/v1/invoices/{id}/cancel` | JWT or API key (`invoices_write`) | Cancel an invoice (rejected with `409` if it is already paid). |
 
 ### 4.8 Transactions & Refunds
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| GET | `/api/v1/transactions` | JWT | List transactions; optional `merchant_id` and status filters, owner-scoped for non-admins. |
-| GET | `/api/v1/transactions/{id}` | JWT | Get one transaction. |
-| POST | `/api/v1/transactions/{id}/refunds` | JWT | Create a refund against a transaction. Body: optional `amount_minor` (omit for the full remaining refundable amount) and optional `reason`. Queues a `payment.refunded` webhook event. |
+| GET | `/api/v1/transactions` | JWT or API key (`payments_read`) | List transactions; optional `merchant_id` and status filters, owner-scoped for non-admins. |
+| GET | `/api/v1/transactions/{id}` | JWT or API key (`payments_read`) | Get one transaction. |
+| POST | `/api/v1/transactions/{id}/refunds` | JWT or API key (`refunds_write`) | Create a refund against a transaction. Body: optional `amount_minor` (omit for the full remaining refundable amount) and optional `reason`. Queues a `payment.refunded` webhook event. |
 | GET | `/api/v1/refunds` | JWT | List refunds; optional `merchant_id` filter, owner-scoped for non-admins. |
 
 ### 4.9 Webhooks
@@ -243,6 +259,12 @@ Management endpoints only — actual delivery is performed by the background wor
 | GET | `/api/v1/webhooks/deliveries` | JWT | List webhook deliveries visible to the caller; optional `event_id` filter. |
 | POST | `/api/v1/webhooks/events/{id}/redeliver` | JWT | Queue a fresh delivery attempt for an existing event (the merchant must have a webhook URL configured). Returns `202`; this enqueues, it does not itself POST to the merchant. |
 | POST | `/api/v1/webhooks/test-signature` | JWT | Check a signature without delivering anything. Body: `{secret, payload, signature}`; returns `{"valid": true|false}` — `false` also for malformed signatures. |
+| GET | `/api/v1/webhooks/endpoints` | JWT or API key (`webhooks_manage`) | List the caller's merchants' webhook endpoints (Challenge Wave 6); optional `merchant_id` filter. An endpoint is `{id, merchant_id, url, events, active, created_at}`; an empty `events` list means *all* events. |
+| POST | `/api/v1/webhooks/endpoints` | JWT or API key (`webhooks_manage`) | Create an endpoint. Body: `{merchant_id, url, events?, active?}`. The URL must start with `http://` or `https://`; every entry of `events` must be one of the 12 catalogue types (§5.3) — anything else is `400`. Returns `201`. |
+| PUT | `/api/v1/webhooks/endpoints/{id}` | JWT or API key (`webhooks_manage`) | Update an endpoint's `url`, `events`, and/or `active`; omitted fields keep their stored values. Other merchants' endpoints are `404`. |
+| DELETE | `/api/v1/webhooks/endpoints/{id}` | JWT or API key (`webhooks_manage`) | Delete an endpoint. When a merchant's last endpoint is deleted, its legacy `webhook_url` (below) becomes the delivery destination again. |
+
+**Delivery fan-out (Challenge Wave 6):** an event creates one delivery per *active* endpoint of the merchant whose filter matches the event type. The merchant's single legacy `webhook_url` acts as an implicit all-events endpoint **only while the merchant has zero endpoints** — once any endpoint exists, the legacy URL receives nothing. See `docs/webhooks.md` for the full subscription model.
 
 ### 4.10 SMS
 
@@ -260,8 +282,8 @@ Provider receivers (public by necessity; each verifies the provider's own proof 
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| POST | `/api/v1/api-keys` | JWT | Create a key. Body: `{merchant_id, name, scopes}` — the merchant must be owned by the caller (or the caller is an admin). The response is the only place the raw `mp_live_…` key ever appears; it also carries the key `id`, `name`, and public prefix. |
-| GET | `/api/v1/api-keys` | JWT | List keys for a merchant (`?merchant_id=` required). Views never include the raw key or its hash — only `id`, `name`, `key_prefix`, `scopes`, and revocation/usage metadata. |
+| POST | `/api/v1/api-keys` | JWT | Create a key. Body: `{merchant_id, name, scopes, mode?}` — the merchant must be owned by the caller (or the caller is an admin). `mode` is `"live"` (default) or `"test"` (Challenge Wave 6; see *Test keys* in §2.2). The response is the only place the raw key ever appears; it also carries the key `id`, `name`, public prefix, and `test_mode`. |
+| GET | `/api/v1/api-keys` | JWT | List keys for a merchant (`?merchant_id=` required). Views never include the raw key or its hash — only `id`, `name`, `key_prefix`, `scopes`, `test_mode`, and revocation/usage metadata. |
 | POST | `/api/v1/api-keys/{id}/revoke` | JWT | Revoke a key. Revoked keys are rejected everywhere, including SMS ingest. Note: this is a `POST`, not a `DELETE`, in the v0.0.1 router. |
 
 ### 4.12 Admin
@@ -277,6 +299,7 @@ Every endpoint in this group requires a JWT with role `admin`; any other authent
 | GET | `/api/v1/admin/audit` | Admin | List audit-log entries; optional `limit` query parameter. |
 | GET | `/api/v1/admin/settings` | Admin | Get the platform settings. |
 | PUT | `/api/v1/admin/settings` | Admin | Replace the platform settings with the JSON body. |
+| POST | `/api/v1/admin/plugins/install` | Admin | Install a plugin from a zip archive (Challenge Wave 6). Body: `{filename, content_base64}` — the platform's JSON-file pattern, no multipart. Entries with absolute paths, `..` components, or symlinks are rejected (`400`) before anything is written; the archive's `plugin.toml` is parsed with the plugin SPI's own parser and must be API-compatible. The plugin is extracted under `PLUGINS_DIR/<id>/` and hot-loaded **disabled by default**; the response is `{installed, id, name, version, kind, enabled, hot_loaded, restart_required, load_error}`. |
 
 ---
 

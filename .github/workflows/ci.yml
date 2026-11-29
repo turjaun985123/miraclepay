@@ -178,6 +178,25 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: npm --prefix sdk/js test
 
+  # Challenge Wave 6: the PHP SDK (sdk/php) — ubuntu-latest ships
+  # php-cli, so no setup step is needed: lint every source file,
+  # then run the dependency-free stub-transport test runner.
+  php-sdk:
+    name: PHP SDK (lint + tests)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Lint the PHP SDK sources
+        run: |
+          php --version
+          find sdk/php/src sdk/php/tests -name '*.php' -print0 \
+            | xargs -0 -n1 php -l
+
+      - name: Run the PHP SDK tests
+        run: php sdk/php/tests/ClientTest.php
+
   docker:
     name: Docker (api + frontend images)
     runs-on: ubuntu-latest

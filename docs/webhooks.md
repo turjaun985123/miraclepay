@@ -25,6 +25,36 @@ Retries: up to 8 attempts with exponential backoff starting at
 in the dashboard's webhook view and via `GET /api/v1/webhooks/deliveries`).
 Any 2xx response counts as delivered.
 
+## Endpoints and per-event subscriptions (Challenge Wave 6)
+
+A merchant can register **multiple webhook endpoints**, each with
+its own event filter, instead of relying on the single legacy
+`webhook_url`:
+
+| Method | Path | What |
+|---|---|---|
+| `GET` | `/api/v1/webhooks/endpoints` | List the merchant's endpoints |
+| `POST` | `/api/v1/webhooks/endpoints` | Create: `{merchant_id, url, events?, active?}` |
+| `PUT` | `/api/v1/webhooks/endpoints/{id}` | Update `url` / `events` / `active` |
+| `DELETE` | `/api/v1/webhooks/endpoints/{id}` | Delete an endpoint |
+
+Management takes a JWT or an API key with the `webhooks_manage`
+scope, and is owner-scoped (other merchants' endpoints are
+invisible). The URL must start with `http://` or `https://`, and
+every entry of `events` must be one of the 12 catalogue types
+below — anything else is a `400`.
+
+**Fan-out rule:** when an event occurs, one delivery is created
+per *active* endpoint whose filter matches the event type. An
+endpoint with an **empty `events` list receives every event**.
+
+**Legacy interaction:** the merchant's single `webhook_url` acts
+as an implicit all-events endpoint **only while the merchant has
+zero registered endpoints**. The moment one endpoint exists, the
+legacy URL receives nothing; deleting the last endpoint restores
+it. The dashboard's Webhooks page manages both and explains this
+next to the legacy form.
+
 ## Verifying signatures
 
 Always verify against the **raw request body bytes**, never a
@@ -67,6 +97,8 @@ ids and headline fields of the affected resource.
 | `subscription.paused` | A subscription is set to end at period end | subscription_id, status |
 | `subscription.resumed` | A paused subscription resumes | subscription_id, status |
 | `settlement.paid` | A settlement payout is recorded | settlement_id, gross_minor, fee_minor, net_minor, currency, payout_reference |
+| `dispute.opened` | A dispute is opened against a payment | dispute_id, transaction_id, amount_minor, currency, reason |
+| `dispute.closed` | A dispute is decided / closed | dispute_id, transaction_id, status, amount_minor, currency |
 
 Events added in Wave 32: the four `subscription.*` events and
 `settlement.paid` — before this wave those actions were only

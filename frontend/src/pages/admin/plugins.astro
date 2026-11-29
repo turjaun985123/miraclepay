@@ -59,6 +59,39 @@ import PageHeader from '../../components/PageHeader.astro';
       <code>plugins/</code> directory and are scanned at startup.
     </p>
 
+    <section class="card stack" aria-labelledby="plugin-install-heading">
+      <div>
+        <h2 id="plugin-install-heading">Install a plugin (.zip)</h2>
+        <p class="muted small u-m0">
+          Upload a plugin archive containing a <code>plugin.toml</code>
+          (Challenge Wave 6). The archive is validated before anything
+          is extracted — absolute paths, <code>..</code> entries and
+          symlinks are rejected — and the plugin is hot-loaded
+          <strong>disabled by default</strong>: enable it from its card
+          below once you have reviewed it. No restart is required.
+        </p>
+      </div>
+      <form id="plugin-install-form" novalidate>
+        <div class="field">
+          <label class="label" for="plugin-zip">Plugin archive</label>
+          <input
+            id="plugin-zip"
+            class="input"
+            name="plugin_zip"
+            type="file"
+            accept=".zip,application/zip"
+          />
+        </div>
+        <div class="row">
+          <button id="plugin-install-btn" class="btn" type="submit">
+            Install plugin
+          </button>
+          <span id="plugin-install-status" class="muted small" role="status"></span>
+        </div>
+        <pre id="plugin-install-result" class="plugin-output" hidden></pre>
+      </form>
+    </section>
+
     <div id="plugins-list" class="stack" hidden></div>
 
     <section
@@ -587,6 +620,64 @@ import PageHeader from '../../components/PageHeader.astro';
       }
     }
   }
+
+  // ── Install a plugin zip (Challenge Wave 6) ────────────────────
+
+  const installForm = document.getElementById('plugin-install-form') as HTMLFormElement | null;
+  const installFile = document.getElementById('plugin-zip') as HTMLInputElement | null;
+  const installBtn = document.getElementById('plugin-install-btn') as HTMLButtonElement | null;
+  const installStatus = document.getElementById('plugin-install-status');
+  const installResult = document.getElementById('plugin-install-result');
+
+  /** Read a File as base64 (the install endpoint's JSON-file shape). */
+  function fileToBase64(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Could not read the selected file.'));
+      reader.onload = () => {
+        const text = typeof reader.result === 'string' ? reader.result : '';
+        resolve(text.includes(',') ? text.slice(text.indexOf(',') + 1) : text);
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  installForm?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    clearNotices();
+    const file = installFile?.files?.[0];
+    if (!file) {
+      showError('Choose a plugin .zip file first.');
+      return;
+    }
+    if (installBtn) installBtn.disabled = true;
+    if (installStatus) installStatus.textContent = 'Uploading…';
+    if (installResult) installResult.hidden = true;
+    try {
+      const content_base64 = await fileToBase64(file);
+      const result = await apiFetch<Record<string, unknown>>(
+        '/api/v1/admin/plugins/install',
+        {
+          method: 'POST',
+          body: JSON.stringify({ filename: file.name, content_base64 }),
+        },
+      );
+      if (installResult) {
+        installResult.textContent = JSON.stringify(result, null, 2);
+        installResult.hidden = false;
+      }
+      showSuccess(
+        `Plugin ${String(result?.id ?? file.name)} installed (disabled by default). ` +
+          'Review it below, then enable it from its card.',
+      );
+      await init();
+    } catch (error) {
+      showError(errMessage(error, 'Could not install the plugin.'));
+    } finally {
+      if (installBtn) installBtn.disabled = false;
+      if (installStatus) installStatus.textContent = '';
+    }
+  });
 
   // ── Page load ──────────────────────────────────────────────────
 

@@ -130,6 +130,22 @@ export class MiraclePayClient {
     return this.request('GET', `/api/v1/payments/${encodeURIComponent(id)}`);
   }
 
+  // -- Charges (simple façade, Challenge Wave 6) ----------------------
+  /** POST /api/v1/charges — create a charge; returns {id, status, checkout_url, …}. */
+  createCharge(input) {
+    return this.request('POST', '/api/v1/charges', input);
+  }
+
+  /** GET /api/v1/charges/:id — read a charge back, incl. its status. */
+  getCharge(id) {
+    return this.request('GET', `/api/v1/charges/${encodeURIComponent(id)}`);
+  }
+
+  /** POST /api/v1/charges/:id/refund — refund (part of) a charge. */
+  refundCharge(id, input = {}) {
+    return this.request('POST', `/api/v1/charges/${encodeURIComponent(id)}/refund`, input);
+  }
+
   // -- Transactions & refunds ---------------------------------------
   /** GET /api/v1/transactions (pass a query object for filters/paging). */
   listTransactions(query = {}) {

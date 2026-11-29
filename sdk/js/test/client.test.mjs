@@ -94,6 +94,61 @@ test('constructor requires a baseUrl', () => {
   assert.throws(() => new MiraclePayClient({}), TypeError);
 });
 
+// Challenge Wave 6: charges façade methods.
+test('createCharge posts to /api/v1/charges and returns the charge', async () => {
+  const charge = {
+    id: 'txn_42',
+    status: 'processing',
+    checkout_url: '/checkout/txn_42',
+    amount_minor: 2500,
+    currency: 'BDT',
+    gateway: 'bkash',
+  };
+  const { impl, calls } = stubFetch(201, charge);
+  const client = new MiraclePayClient({ baseUrl: 'https://pay.test', apiKey: 'mp_live_x', fetch: impl });
+  const result = await client.createCharge({
+    merchant_id: 'mch_1',
+    gateway: 'bkash',
+    amount_minor: 2500,
+    reference: 'order-9',
+  });
+  assert.deepEqual(result, charge);
+  assert.equal(calls[0].url, 'https://pay.test/api/v1/charges');
+  assert.equal(calls[0].init.method, 'POST');
+  assert.equal(calls[0].init.headers.authorization, 'Bearer ' + 'mp_live_x');
+  assert.deepEqual(JSON.parse(calls[0].init.body), {
+    merchant_id: 'mch_1',
+    gateway: 'bkash',
+    amount_minor: 2500,
+    reference: 'order-9',
+  });
+});
+
+test('getCharge reads /api/v1/charges/:id with the id encoded', async () => {
+  const { impl, calls } = stubFetch(200, { id: 'txn 42', status: 'completed' });
+  const client = new MiraclePayClient({ baseUrl: 'https://pay.test', token: 't', fetch: impl });
+  const result = await client.getCharge('txn 42');
+  assert.equal(result.status, 'completed');
+  assert.equal(calls[0].url, 'https://pay.test/api/v1/charges/txn%2042');
+  assert.equal(calls[0].init.method, 'GET');
+});
+
+test('refundCharge posts the amount to the charge refund path', async () => {
+  const { impl, calls } = stubFetch(201, { id: 'rfd_1', transaction_id: 'txn_42' });
+  const client = new MiraclePayClient({ baseUrl: 'https://pay.test', apiKey: 'mp_live_r', fetch: impl });
+  const result = await client.refundCharge('txn_42', { amount_minor: 1000, reason: 'duplicate' });
+  assert.equal(result.id, 'rfd_1');
+  assert.equal(calls[0].url, 'https://pay.test/api/v1/charges/txn_42/refund');
+  assert.deepEqual(JSON.parse(calls[0].init.body), { amount_minor: 1000, reason: 'duplicate' });
+});
+
+test('refundCharge defaults to an empty body (full refund)', async () => {
+  const { impl, calls } = stubFetch(201, { id: 'rfd_2' });
+  const client = new MiraclePayClient({ baseUrl: 'https://pay.test', token: 't', fetch: impl });
+  await client.refundCharge('txn_42');
+  assert.deepEqual(JSON.parse(calls[0].init.body), {});
+});
+
 // v0.0.2 additions (Wave 141): the new methods hit the right paths.
 test('v0.0.2 methods call the documented paths', async () => {
   const { impl, calls } = stubFetch(200, { ok: true });

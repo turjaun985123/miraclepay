@@ -29,6 +29,52 @@ export interface CreatePaymentInput {
   customer_phone?: string;
 }
 
+/** Input for POST /api/v1/charges (Challenge Wave 6). */
+export interface CreateChargeInput {
+  merchant_id: string;
+  gateway: string;
+  amount_minor: number;
+  currency?: string;
+  customer_email?: string;
+  customer_phone?: string;
+  reference?: string;
+}
+
+/** A charge as returned by the charges façade (Challenge Wave 6). */
+export interface Charge {
+  id: string;
+  status: string;
+  /** Hosted checkout path for this charge, e.g. "/checkout/<id>". */
+  checkout_url: string;
+  amount_minor: number;
+  currency: string;
+  gateway: string;
+  merchant_id: string;
+  reference: string | null;
+  provider_trx_id: string | null;
+  created_at: string;
+}
+
+/** Input for POST /api/v1/charges/:id/refund. */
+export interface RefundChargeInput {
+  amount_minor?: number;
+  reason?: string;
+}
+
+/** A refund record as returned by the refund endpoints. */
+export interface Refund {
+  id: string;
+  transaction_id: string;
+  merchant_id: string;
+  amount: Money;
+  status: string;
+  reason: string | null;
+  provider_refund_id: string | null;
+  created_at: string;
+  /** Present when the refund must be settled manually. */
+  note?: string;
+}
+
 export class MiraclePayClient {
   constructor(options: ClientOptions);
   baseUrl: string;
@@ -45,6 +91,10 @@ export class MiraclePayClient {
   createPayment(input: CreatePaymentInput): Promise<any>;
   listPayments(): Promise<any[]>;
   getPayment(id: string): Promise<any>;
+
+  createCharge(input: CreateChargeInput): Promise<Charge>;
+  getCharge(id: string): Promise<Charge>;
+  refundCharge(id: string, input?: RefundChargeInput): Promise<Refund>;
 
   listTransactions(query?: Record<string, string | number>): Promise<any[]>;
   createRefund(transactionId: string, input: { amount_minor?: number }): Promise<any>;
