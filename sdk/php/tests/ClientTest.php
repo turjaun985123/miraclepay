@@ -69,7 +69,7 @@ $charge = $client->createCharge([
 check('createCharge returns the charge', ($charge['id'] ?? null) === 'txn_1');
 check('createCharge hits POST /api/v1/charges', $calls[0]['method'] === 'POST'
     && $calls[0]['url'] === 'https://pay.test/api/v1/charges');
-check('createCharge sends the api key as bearer', ($calls[0]['headers']['authorization'] ?? null) === 'Bearer <redacted>');
+check('createCharge sends the api key as bearer', ($calls[0]['headers']['authorization'] ?? null) === 'Bearer ' . 'mp_live_test');
 check('createCharge body carries the fields', json_decode((string) $calls[0]['body'], true) === [
     'merchant_id' => 'mch_1',
     'gateway' => 'bkash',
@@ -87,7 +87,7 @@ $client = new Client([
 $client->getCharge('txn 1');
 check('getCharge url-encodes the id', $calls[0]['method'] === 'GET'
     && $calls[0]['url'] === 'https://pay.test/api/v1/charges/txn%201');
-check('token wins over api key', ($calls[0]['headers']['authorization'] ?? null) === 'Bearer <redacted>');
+check('token wins over api key', ($calls[0]['headers']['authorization'] ?? null) === 'Bearer ' . 'jwt-1');
 
 $calls = [];
 $client = new Client([

@@ -20,7 +20,7 @@ chrono = { version = "0.4", features = ["serde"] }
 qrcode = "0.14"
 # Challenge Wave 6: plugin zip install (archive extraction) and the
 # base64 body that carries the archive over the JSON API.
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 base64 = "0.22"
 # v0.0.3.2: embed the built Astro frontend (frontend/dist) into the
 # binary so the single released binary serves the full UI.

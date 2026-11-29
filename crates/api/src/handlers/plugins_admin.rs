@@ -326,7 +326,12 @@ fn plan_plugin_extract(bytes: &[u8]) -> Result<ExtractPlan, String> {
         let file = archive
             .by_index(i)
             .map_err(|error| format!("reading zip entry {i}: {error}"))?;
-        let raw_name = file.name().to_string();
+        // zip 9: the entry name is fallible (local/central header
+        // consistency is validated while reading it).
+        let raw_name = file
+            .name()
+            .map_err(|error| format!("reading zip entry {i} name: {error}"))?
+            .into_owned();
         if raw_name.starts_with('/') || raw_name.starts_with('\\') {
             return Err(format!("zip entry has an absolute path: {raw_name}"));
         }
