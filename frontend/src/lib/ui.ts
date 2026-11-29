@@ -45,6 +45,10 @@ const BADGES: Record<string, { cls: string; label: string }> = {
   lost: { cls: "badge-failed", label: "Lost" },
   closed: { cls: "badge", label: "Closed" },
   on_hold: { cls: "badge-pending", label: "On hold" },
+  unmatched: { cls: "badge", label: "Unmatched" },
+  not_payment: { cls: "badge", label: "Not a payment" },
+  duplicate: { cls: "badge-info", label: "Duplicate" },
+  probable: { cls: "badge-pending", label: "Probable match" },
 };
 
 export function statusBadge(status: string): string {

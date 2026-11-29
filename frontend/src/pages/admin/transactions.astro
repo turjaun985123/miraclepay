@@ -1,0 +1,393 @@
+---
+// MiraclePay — Admin: Transactions (Challenge Wave 3, clean-room).
+//
+// Platform-wide transaction oversight for administrators:
+//
+//   * List — `GET /api/v1/admin/transactions` with `status`,
+//     `gateway`, `merchant_id` and `q` filters plus `limit`/`offset`
+//     pagination; rows carry the merchant name and the Wave 39 fraud
+//     score when one was assessed.
+//   * Fraud view — the "Fraud flagged" toggle swaps the data source
+//     to `GET /api/v1/admin/fraud/flagged` (score ≥ 30, highest
+//     first).
+//   * Verify — for pending / processing rows, the existing
+//     `POST /api/v1/transactions/:id/verify` endpoint re-checks the
+//     provider reference and settles on a confirmed, amount-matching
+//     result.
+//
+// Like the other admin pages, the page guards on a stored auth
+// token and a 403 from the API swaps in an "Admin access required"
+// card.
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import DashboardNav from '../../components/DashboardNav.astro';
+import PageHeader from '../../components/PageHeader.astro';
+---
+
+<BaseLayout title="Admin — Transactions">
+  <DashboardNav active="admin" />
+
+  <main id="main" class="container stack">
+    <PageHeader
+      title="Transactions"
+      sub="Every merchant's transactions across the platform. Filter by status, gateway or search text, review fraud-flagged payments, and re-verify pending ones against the provider."
+    >
+      <a class="btn btn-ghost btn-sm" href="/admin">Admin panel</a>
+      <a class="btn btn-ghost btn-sm" href="/admin/sms">SMS log</a>
+      <a class="btn btn-ghost btn-sm" href="/admin/plugins">Plugins</a>
+    </PageHeader>
+
+    <p id="tx-loading" class="muted">Loading transactions…</p>
+
+    <section
+      id="tx-forbidden"
+      class="card empty"
+      aria-labelledby="tx-forbidden-heading"
+      hidden
+    >
+      <h2 id="tx-forbidden-heading">Admin access required</h2>
+      <p>
+        Your account does not have administrator access to MiraclePay. If you
+        believe this is a mistake, contact a platform administrator.
+      </p>
+      <p><a class="btn btn-ghost" href="/dashboard">Back to dashboard</a></p>
+    </section>
+
+    <p id="tx-error" class="alert alert-error" role="alert" hidden></p>
+
+    <div id="tx-content" class="stack" hidden>
+      <section class="card" aria-labelledby="tx-list-heading">
+        <h2 id="tx-list-heading">Platform transactions</h2>
+        <form id="tx-filter-form" class="row u-gap-md u-wrap u-mb">
+          <select class="input" id="tx-filter-status" aria-label="Filter by status">
+            <option value="">All statuses</option>
+            <option value="pending">Pending</option>
+            <option value="processing">Processing</option>
+            <option value="completed">Completed</option>
+            <option value="failed">Failed</option>
+            <option value="refunded">Refunded</option>
+            <option value="partially_refunded">Partially refunded</option>
+            <option value="expired">Expired</option>
+          </select>
+          <input
+            class="input"
+            id="tx-filter-gateway"
+            type="text"
+            placeholder="Gateway (e.g. bkash)"
+            aria-label="Filter by gateway"
+            autocomplete="off"
+          />
+          <input
+            class="input"
+            id="tx-filter-q"
+            type="text"
+            placeholder="Search id, customer, TrxID"
+            aria-label="Search transactions"
+            autocomplete="off"
+          />
+          <label class="row u-gap-sm">
+            <input id="tx-filter-fraud" type="checkbox" />
+            Fraud flagged only
+          </label>
+          <button class="btn btn-ghost" type="submit">Filter</button>
+        </form>
+
+        <div class="table-wrap">
+          <table class="table">
+            <thead>
+              <tr>
+                <th scope="col">Time</th>
+                <th scope="col">ID</th>
+                <th scope="col">Merchant</th>
+                <th scope="col">Gateway</th>
+                <th scope="col">Amount</th>
+                <th scope="col">Customer</th>
+                <th scope="col">Status</th>
+                <th scope="col">Fraud score</th>
+                <th scope="col">Action</th>
+              </tr>
+            </thead>
+            <tbody id="tx-body"></tbody>
+          </table>
+        </div>
+        <p id="tx-empty" class="empty" hidden>No transactions match.</p>
+
+        <div class="row u-gap-md u-mt" id="tx-pager">
+          <button class="btn btn-ghost btn-sm" id="tx-prev" type="button">Previous</button>
+          <span class="small muted" id="tx-page-info"></span>
+          <button class="btn btn-ghost btn-sm" id="tx-next" type="button">Next</button>
+        </div>
+      </section>
+    </div>
+  </main>
+</BaseLayout>
+
+<style>
+  select.input {
+    width: auto;
+    min-width: 9rem;
+    padding-block: 0.375rem;
+  }
+
+  td.tx-id {
+    overflow-wrap: anywhere;
+  }
+</style>
+
+<script>
+  import { apiFetch, formatMoney, getToken } from '../../lib/api';
+  import { confirmAction, statusBadge, toast } from '../../lib/ui';
+
+  interface AdminTx {
+    id: string;
+    merchant_id?: string;
+    merchant_name?: string | null;
+    gateway?: string;
+    amount?: { amount_minor?: number; currency?: string };
+    customer_email?: string | null;
+    customer_phone?: string | null;
+    status?: string;
+    fraud_score?: number | null;
+    created_at?: string;
+    [key: string]: unknown;
+  }
+
+  interface FlaggedTx {
+    transaction_id: string;
+    merchant_id?: string | null;
+    amount_minor?: number | null;
+    currency?: string | null;
+    status?: string | null;
+    score?: number;
+    [key: string]: unknown;
+  }
+
+  const PAGE_SIZE = 50;
+  let offset = 0;
+  let total = 0;
+
+  const loadingEl = document.getElementById('tx-loading');
+  const forbiddenEl = document.getElementById('tx-forbidden');
+  const errorEl = document.getElementById('tx-error');
+  const contentEl = document.getElementById('tx-content');
+
+  if (!getToken()) {
+    window.location.href = '/login';
+  }
+
+  function esc(value: unknown): string {
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function formatDate(value: unknown): string {
+    if (typeof value !== 'string' || !value) return '—';
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+  }
+
+  function errMessage(error: unknown, fallback: string): string {
+    return error instanceof Error && error.message ? error.message : fallback;
+  }
+
+  function isForbidden(error: unknown): boolean {
+    const message = error instanceof Error ? error.message : String(error ?? '');
+    return /\b403\b/.test(message) || /forbidden|admin/i.test(message);
+  }
+
+  function showError(message: string): void {
+    if (!errorEl) return;
+    errorEl.textContent = message;
+    errorEl.hidden = false;
+  }
+
+  function fraudCell(score: number | null | undefined): string {
+    if (score === null || score === undefined) return '—';
+    const cls = score >= 30 ? 'badge badge-failed' : 'badge';
+    return `<span class="${cls}">${score}</span>`;
+  }
+
+  function verifyCell(id: string, status: string): string {
+    const s = status.toLowerCase();
+    if (s !== 'pending' && s !== 'processing') return '—';
+    return `<button class="btn btn-small" type="button" data-verify="${esc(id)}">Verify</button>`;
+  }
+
+  function renderRows(rows: string[]): void {
+    const body = document.getElementById('tx-body');
+    const empty = document.getElementById('tx-empty');
+    if (!body) return;
+    if (empty) empty.hidden = rows.length > 0;
+    body.innerHTML = rows.join('');
+    body.querySelectorAll<HTMLButtonElement>('button[data-verify]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        void verifyTx(btn.dataset.verify ?? '', btn);
+      });
+    });
+    const info = document.getElementById('tx-page-info');
+    if (info) {
+      info.textContent =
+        total > 0
+          ? `Showing ${offset + 1}–${Math.min(offset + PAGE_SIZE, total)} of ${total}`
+          : '';
+    }
+    const prev = document.getElementById('tx-prev') as HTMLButtonElement | null;
+    const next = document.getElementById('tx-next') as HTMLButtonElement | null;
+    if (prev) prev.disabled = offset <= 0;
+    if (next) next.disabled = offset + PAGE_SIZE >= total;
+  }
+
+  async function verifyTx(id: string, btn: HTMLButtonElement): Promise<void> {
+    if (!id) return;
+    const ok = await confirmAction(
+      `Re-verify transaction ${id} with its provider? It settles only on a confirmed, amount-matching result.`,
+      'Verify',
+    );
+    if (!ok) return;
+    btn.disabled = true;
+    try {
+      const res = await apiFetch<{ status?: string; verified?: boolean }>(
+        `/api/v1/transactions/${encodeURIComponent(id)}/verify`,
+        { method: 'POST', body: JSON.stringify({}) },
+      );
+      toast(
+        res?.status === 'completed'
+          ? `Transaction ${id} verified and completed.`
+          : `Transaction ${id} could not be verified with the provider.`,
+        res?.status === 'completed' ? 'success' : 'error',
+      );
+      await load();
+    } catch (error) {
+      toast(errMessage(error, 'Verification failed.'), 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function load(): Promise<void> {
+    if (errorEl) errorEl.hidden = true;
+    const fraudOnly = (
+      document.getElementById('tx-filter-fraud') as HTMLInputElement | null
+    )?.checked;
+    try {
+      if (fraudOnly) {
+        const payload = await apiFetch<{ items?: FlaggedTx[]; total?: number }>(
+          '/api/v1/admin/fraud/flagged',
+        );
+        const items = payload.items ?? [];
+        total = payload.total ?? items.length;
+        renderRows(
+          items.map((item) => {
+            const status = String(item.status ?? '').toLowerCase();
+            return `<tr>
+              <td>—</td>
+              <td class="tx-id">${esc(item.transaction_id)}</td>
+              <td>${esc(item.merchant_id ?? '—')}</td>
+              <td>—</td>
+              <td>${item.amount_minor != null ? esc(formatMoney(item.amount_minor, item.currency ?? 'BDT')) : '—'}</td>
+              <td>—</td>
+              <td>${statusBadge(status)}</td>
+              <td>${fraudCell(item.score)}</td>
+              <td>${verifyCell(item.transaction_id, status)}</td>
+            </tr>`;
+          }),
+        );
+        return;
+      }
+
+      const status = (
+        document.getElementById('tx-filter-status') as HTMLSelectElement | null
+      )?.value;
+      const gateway = (
+        document.getElementById('tx-filter-gateway') as HTMLInputElement | null
+      )?.value.trim();
+      const q = (
+        document.getElementById('tx-filter-q') as HTMLInputElement | null
+      )?.value.trim();
+      const params = new URLSearchParams({
+        limit: String(PAGE_SIZE),
+        offset: String(offset),
+      });
+      if (status) params.set('status', status);
+      if (gateway) params.set('gateway', gateway);
+      if (q) params.set('q', q);
+      const payload = await apiFetch<{ items?: AdminTx[]; total?: number }>(
+        `/api/v1/admin/transactions?${params.toString()}`,
+      );
+      const items = payload.items ?? [];
+      total = payload.total ?? items.length;
+      renderRows(
+        items.map((tx) => {
+          const status = String(tx.status ?? '');
+          const customer = tx.customer_email ?? tx.customer_phone ?? '—';
+          const merchant = tx.merchant_name ?? tx.merchant_id ?? '—';
+          return `<tr>
+            <td>${esc(formatDate(tx.created_at))}</td>
+            <td class="tx-id">${esc(tx.id)}</td>
+            <td>${esc(merchant)}</td>
+            <td>${esc(tx.gateway ?? '—')}</td>
+            <td>${tx.amount ? esc(formatMoney(tx.amount.amount_minor ?? 0, tx.amount.currency ?? 'BDT')) : '—'}</td>
+            <td>${esc(customer)}</td>
+            <td>${statusBadge(status)}</td>
+            <td>${fraudCell(tx.fraud_score)}</td>
+            <td>${verifyCell(tx.id, status)}</td>
+          </tr>`;
+        }),
+      );
+    } catch (error) {
+      if (isForbidden(error)) {
+        if (forbiddenEl) forbiddenEl.hidden = false;
+        if (contentEl) contentEl.hidden = true;
+      } else {
+        showError(errMessage(error, 'Could not load transactions.'));
+      }
+    } finally {
+      if (loadingEl) loadingEl.hidden = true;
+    }
+  }
+
+  document.getElementById('tx-filter-form')?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    offset = 0;
+    void load();
+  });
+  document.getElementById('tx-filter-fraud')?.addEventListener('change', () => {
+    offset = 0;
+    void load();
+  });
+  document.getElementById('tx-prev')?.addEventListener('click', () => {
+    offset = Math.max(0, offset - PAGE_SIZE);
+    void load();
+  });
+  document.getElementById('tx-next')?.addEventListener('click', () => {
+    offset += PAGE_SIZE;
+    void load();
+  });
+
+  async function init(): Promise<void> {
+    if (!getToken()) return;
+    // Attention-card links from the admin overview land here with a
+    // preselected view (e.g. ?fraud=1, ?status=refunded).
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('fraud') === '1') {
+      const toggle = document.getElementById(
+        'tx-filter-fraud',
+      ) as HTMLInputElement | null;
+      if (toggle) toggle.checked = true;
+    }
+    const statusParam = params.get('status');
+    if (statusParam) {
+      const select = document.getElementById(
+        'tx-filter-status',
+      ) as HTMLSelectElement | null;
+      if (select) select.value = statusParam;
+    }
+    await load();
+    if (forbiddenEl?.hidden && contentEl) contentEl.hidden = false;
+  }
+
+  void init();
+</script>

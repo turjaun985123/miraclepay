@@ -25,7 +25,11 @@ import DashboardNav from '../../components/DashboardNav.astro';
         Platform statistics, users, merchants, settings and the audit log for
         MiraclePay v0.0.1.
       </p>
-      <p><a class="btn btn-ghost" href="/admin/plugins">Manage plugins</a></p>
+      <p class="row u-gap-md u-wrap">
+        <a class="btn btn-ghost" href="/admin/transactions">Transactions</a>
+        <a class="btn btn-ghost" href="/admin/sms">SMS log</a>
+        <a class="btn btn-ghost" href="/admin/plugins">Manage plugins</a>
+      </p>
     </header>
 
     <p id="admin-loading" class="muted">Loading admin panel…</p>
@@ -76,8 +80,37 @@ import DashboardNav from '../../components/DashboardNav.astro';
         </div>
       </section>
 
+      <section aria-label="Needs attention">
+        <div class="grid">
+          <a class="card stat" href="#kyc-section">
+            <span class="stat-label">Pending KYC</span>
+            <span class="stat-value" id="attention-kyc">—</span>
+          </a>
+          <a class="card stat" href="#disputes-section">
+            <span class="stat-label">Open disputes</span>
+            <span class="stat-value" id="attention-disputes">—</span>
+          </a>
+          <a class="card stat" href="/admin/transactions?fraud=1">
+            <span class="stat-label">Fraud flagged</span>
+            <span class="stat-value" id="attention-fraud">—</span>
+          </a>
+          <a class="card stat" href="/admin/transactions">
+            <span class="stat-label">Pending refunds</span>
+            <span class="stat-value" id="attention-refunds">—</span>
+          </a>
+        </div>
+      </section>
+
       <section class="card" aria-labelledby="admin-analytics-heading">
         <h2 id="admin-analytics-heading">Analytics — last 30 days</h2>
+        <div class="field u-m0 u-mb">
+          <label class="label" for="analytics-days">Date range</label>
+          <select id="analytics-days" class="input">
+            <option value="7">Last 7 days</option>
+            <option value="30" selected>Last 30 days</option>
+            <option value="90">Last 90 days</option>
+          </select>
+        </div>
         <p id="analytics-error" class="alert alert-error" role="alert" hidden></p>
         <div id="analytics-daily" class="stack u-gap-sm"></div>
         <h3 class="u-mt">By gateway</h3>
@@ -97,7 +130,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
         <p id="analytics-empty" class="empty" hidden>No transactions yet.</p>
       </section>
 
-      <section class="card" aria-labelledby="admin-kyc-heading">
+      <section class="card" id="kyc-section" aria-labelledby="admin-kyc-heading">
         <h2 id="admin-kyc-heading">KYC review queue</h2>
         <p id="kyc-queue-error" class="alert alert-error" role="alert" hidden></p>
         <div class="table-wrap">
@@ -129,6 +162,8 @@ import DashboardNav from '../../components/DashboardNav.astro';
                 <th scope="col">Email</th>
                 <th scope="col">Role</th>
                 <th scope="col">Joined</th>
+                <th scope="col">Status</th>
+                <th scope="col">Action</th>
               </tr>
             </thead>
             <tbody id="users-body"></tbody>
@@ -161,6 +196,44 @@ import DashboardNav from '../../components/DashboardNav.astro';
         <p id="merchants-empty" class="empty" hidden>No merchants found.</p>
       </section>
 
+      <section class="card" id="disputes-section" aria-labelledby="admin-disputes-heading">
+        <h2 id="admin-disputes-heading">Disputes</h2>
+        <p class="muted small">
+          Every dispute on the platform. Deciding records the outcome —
+          <strong>won</strong> means the merchant keeps the funds,
+          <strong>lost</strong> means the payer wins. No money moves here.
+        </p>
+        <form id="disputes-filter-form" class="row u-gap-md u-wrap u-mb">
+          <select class="input" id="disputes-filter-status" aria-label="Filter disputes by status">
+            <option value="">All statuses</option>
+            <option value="opened">Opened</option>
+            <option value="under_review">Under review</option>
+            <option value="won">Won</option>
+            <option value="lost">Lost</option>
+            <option value="closed">Closed</option>
+          </select>
+          <button class="btn btn-ghost" type="submit">Filter</button>
+        </form>
+        <p id="disputes-error" class="alert alert-error" role="alert" hidden></p>
+        <div class="table-wrap">
+          <table class="table">
+            <thead>
+              <tr>
+                <th scope="col">Opened</th>
+                <th scope="col">Merchant</th>
+                <th scope="col">Transaction</th>
+                <th scope="col">Amount</th>
+                <th scope="col">Reason</th>
+                <th scope="col">Status</th>
+                <th scope="col">Decision</th>
+              </tr>
+            </thead>
+            <tbody id="disputes-body"></tbody>
+          </table>
+        </div>
+        <p id="disputes-empty" class="empty" hidden>No disputes found.</p>
+      </section>
+
       <section class="card" aria-labelledby="admin-settings-heading">
         <h2 id="admin-settings-heading">Platform settings</h2>
         <form id="settings-form" novalidate>
@@ -173,6 +246,34 @@ import DashboardNav from '../../components/DashboardNav.astro';
               type="text"
               autocomplete="off"
             />
+          </div>
+
+          <div class="field">
+            <label class="label" for="setting-default-currency">Default currency</label>
+            <select class="input" id="setting-default-currency" name="default_currency">
+              <option value="BDT">BDT — Bangladeshi taka</option>
+              <option value="INR">INR — Indian rupee</option>
+              <option value="PKR">PKR — Pakistani rupee</option>
+              <option value="USD">USD — US dollar</option>
+              <option value="EUR">EUR — Euro</option>
+            </select>
+            <p class="field-hint">Used when neither a merchant nor a request picks a currency.</p>
+          </div>
+
+          <div class="field">
+            <label class="label" for="setting-webhook-max-attempts">
+              Webhook max attempts
+            </label>
+            <input
+              class="input"
+              id="setting-webhook-max-attempts"
+              name="webhook_max_attempts"
+              type="number"
+              min="1"
+              step="1"
+              inputmode="numeric"
+            />
+            <p class="field-hint">Delivery attempts before a webhook delivery is given up on.</p>
           </div>
 
           <div class="field">
@@ -229,6 +330,23 @@ import DashboardNav from '../../components/DashboardNav.astro';
             </label>
           </div>
 
+          <div class="field">
+            <label class="label" for="setting-fx-rates">FX rates (JSON)</label>
+            <textarea
+              class="input mono"
+              id="setting-fx-rates"
+              name="fx_rates"
+              rows="6"
+              spellcheck="false"
+            ></textarea>
+            <p class="field-hint">
+              Rates against BDT as a JSON array of
+              <code>{'{ "currency": "USD", "num": 837, "den": 100000 }'}</code>
+              entries (rate = num / den per 1 BDT). Invalid JSON is rejected
+              here before saving; server validation errors are shown below.
+            </p>
+          </div>
+
           <p id="settings-error" class="alert alert-error" role="alert" hidden></p>
           <p id="settings-saved" class="alert alert-success" role="status" hidden>
             Settings saved.
@@ -243,12 +361,15 @@ import DashboardNav from '../../components/DashboardNav.astro';
       <section class="card" aria-labelledby="admin-audit-heading">
         <h2 id="admin-audit-heading">Audit log</h2>
         <p class="muted small">
-          The 50 most recent recorded actions. Filter by action prefix
-          (e.g. <code>merchant.</code>) or entity type.
+          Recorded actions, newest first. Filter by action prefix
+          (e.g. <code>merchant.</code>), entity type, or actor user id;
+          expand a row for the entry's details, IP address and user
+          agent.
         </p>
         <form id="audit-filter-form" class="row u-gap-md u-wrap u-mb">
           <input class="input" id="audit-filter-action" type="text" placeholder="Action prefix" aria-label="Filter by action prefix" autocomplete="off" />
           <input class="input" id="audit-filter-entity" type="text" placeholder="Entity type" aria-label="Filter by entity type" autocomplete="off" />
+          <input class="input" id="audit-filter-actor" type="text" placeholder="Actor user ID" aria-label="Filter by actor user ID" autocomplete="off" />
           <button class="btn btn-ghost" type="submit">Filter</button>
         </form>
         <p id="audit-error" class="alert alert-error" role="alert" hidden></p>
@@ -260,12 +381,18 @@ import DashboardNav from '../../components/DashboardNav.astro';
                 <th scope="col">Actor</th>
                 <th scope="col">Action</th>
                 <th scope="col">Entity</th>
+                <th scope="col">Details</th>
               </tr>
             </thead>
             <tbody id="audit-body"></tbody>
           </table>
         </div>
         <p id="audit-empty" class="empty" hidden>No audit entries yet.</p>
+        <p class="u-mt">
+          <button class="btn btn-ghost btn-sm" id="audit-load-more" type="button" hidden>
+            Load more
+          </button>
+        </p>
       </section>
     </div>
   </main>
@@ -298,21 +425,31 @@ import DashboardNav from '../../components/DashboardNav.astro';
     type Merchant,
     type User,
   } from '../../lib/api';
+  import { confirmAction, statusBadge, toast } from '../../lib/ui';
 
   interface AdminSettings {
     platform_name?: string;
     name?: string;
     site_name?: string;
+    default_currency?: string;
     default_fee_bps?: number;
     fee_bps?: number;
+    webhook_max_attempts?: number;
     checkout_session_minutes?: number;
     session_minutes?: number;
     checkout_timeout_minutes?: number;
     maintenance_mode?: boolean;
     maintenance?: boolean;
     support_email?: string;
+    fx_rates?: unknown;
     [key: string]: unknown;
   }
+
+  // The settings object as loaded from the API. The settings PUT
+  // replaces the platform settings wholesale, so the submit handler
+  // merges the form's edits over this copy rather than sending a
+  // partial object the API would reject.
+  let loadedSettings: AdminSettings = {};
 
   const loadingEl = document.getElementById('admin-loading');
   const forbiddenEl = document.getElementById('admin-forbidden');
@@ -410,6 +547,20 @@ import DashboardNav from '../../components/DashboardNav.astro';
       'stat-total-merchants',
       num(stats.total_merchants).toLocaleString('en-US'),
     );
+    // Challenge Wave 3: attention counters (queues needing action).
+    setText('attention-kyc', num(stats.pending_kyc_count).toLocaleString('en-US'));
+    setText(
+      'attention-disputes',
+      num(stats.open_disputes_count).toLocaleString('en-US'),
+    );
+    setText(
+      'attention-fraud',
+      num(stats.fraud_flagged_count).toLocaleString('en-US'),
+    );
+    setText(
+      'attention-refunds',
+      num(stats.pending_refunds_count).toLocaleString('en-US'),
+    );
   }
 
   function renderUsers(users: User[]): void {
@@ -423,22 +574,71 @@ import DashboardNav from '../../components/DashboardNav.astro';
           user.role ?? (user.is_admin ? 'admin' : 'user');
         const badgeClass =
           role === 'admin' ? 'badge badge-success' : 'badge';
+        const suspended = Boolean(user.suspended);
+        const action = suspended
+          ? `<button class="btn btn-small" type="button" data-user-action="activate" data-user-id="${esc(user.id)}" data-user-name="${esc(user.name ?? '')}">Activate</button>`
+          : `<button class="btn btn-small" type="button" data-user-action="suspend" data-user-id="${esc(user.id)}" data-user-name="${esc(user.name ?? '')}">Suspend</button>`;
         return `<tr>
           <td>${esc(user.name ?? '—')}</td>
           <td>${esc(user.email ?? '—')}</td>
           <td><span class="${badgeClass}">${esc(role)}</span></td>
           <td>${esc(formatDate(user.created_at))}</td>
+          <td>${statusBadge(suspended ? 'suspended' : 'active')}</td>
+          <td>${action}</td>
         </tr>`;
       })
       .join('');
+    body
+      .querySelectorAll<HTMLButtonElement>('button[data-user-action]')
+      .forEach((btn) => {
+        btn.addEventListener('click', () => {
+          void changeUserSuspension(btn);
+        });
+      });
   }
 
+  async function changeUserSuspension(btn: HTMLButtonElement): Promise<void> {
+    const userId = btn.dataset.userId ?? '';
+    const action = btn.dataset.userAction ?? '';
+    const name = btn.dataset.userName ?? '';
+    if (!userId || (action !== 'suspend' && action !== 'activate')) return;
+    const suspending = action === 'suspend';
+    const ok = await confirmAction(
+      suspending
+        ? `Suspend ${name ? `“${name}”` : 'this user'}? They will no longer be able to sign in.`
+        : `Reactivate ${name ? `“${name}”` : 'this user'}? They will be able to sign in again.`,
+      suspending ? 'Suspend' : 'Activate',
+    );
+    if (!ok) return;
+    btn.disabled = true;
+    try {
+      await apiFetch(
+        `/api/v1/admin/users/${encodeURIComponent(userId)}/${action}`,
+        { method: 'POST', body: JSON.stringify({}) },
+      );
+      toast(
+        suspending
+          ? `User${name ? ` “${name}”` : ''} suspended.`
+          : `User${name ? ` “${name}”` : ''} reactivated.`,
+      );
+      await loadUsers();
+    } catch (error) {
+      showError(
+        document.getElementById('users-error'),
+        errMessage(error, 'Could not update the user.'),
+      );
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  // Exactly the lifecycle values the API accepts
+  // (POST /admin/merchants/:id/status) — anything else is a 400.
   const MERCHANT_STATUSES = [
     'pending',
     'active',
     'suspended',
-    'rejected',
-    'disabled',
+    'closed',
   ];
 
   function renderMerchants(merchants: Merchant[]): void {
@@ -516,25 +716,60 @@ import DashboardNav from '../../components/DashboardNav.astro';
     }
   }
 
-  function renderAudit(entries: AuditEntry[]): void {
+  function renderAudit(entries: AuditEntry[], append: boolean): void {
     const body = document.getElementById('audit-body');
     const empty = document.getElementById('audit-empty');
     if (!body) return;
-    if (empty) empty.hidden = entries.length > 0;
-    body.innerHTML = entries
-      .map((entry) => {
+    if (empty) empty.hidden = entries.length > 0 || append;
+    const rows = entries
+      .map((entry, index) => {
         // The API's field is `actor_user_id` (null = system action).
         const actor = entry.actor_user_id ?? 'system';
         const entityParts = [entry.entity_type, entry.entity_id]
           .filter((part) => typeof part === 'string' && part.length > 0);
+        const detailsText =
+          entry.details === null || entry.details === undefined
+            ? '—'
+            : JSON.stringify(entry.details, null, 2);
+        const detailId = `audit-detail-${append ? 'more' : 'page'}-${index}`;
         return `<tr>
           <td>${esc(formatDate(entry.created_at))}</td>
           <td>${esc(actor)}</td>
           <td>${esc(entry.action ?? '—')}</td>
           <td>${esc(entityParts.length > 0 ? entityParts.join(' · ') : '—')}</td>
+          <td>
+            <button class="btn btn-ghost btn-sm" type="button" data-audit-toggle="${esc(detailId)}" aria-expanded="false">Details</button>
+          </td>
+        </tr>
+        <tr id="${esc(detailId)}" hidden>
+          <td colspan="5">
+            <div class="small stack u-gap-sm">
+              <div><strong>Details:</strong> <code>${esc(detailsText)}</code></div>
+              <div><strong>IP address:</strong> ${esc(entry.ip_address ?? '—')}</div>
+              <div><strong>User agent:</strong> ${esc(entry.user_agent ?? '—')}</div>
+              <div><strong>Merchant:</strong> ${esc(entry.merchant_id ?? '—')}</div>
+            </div>
+          </td>
         </tr>`;
       })
       .join('');
+    if (append) {
+      body.insertAdjacentHTML('beforeend', rows);
+    } else {
+      body.innerHTML = rows;
+    }
+    body
+      .querySelectorAll<HTMLButtonElement>('button[data-audit-toggle]')
+      .forEach((btn) => {
+        if (btn.dataset.wired) return;
+        btn.dataset.wired = '1';
+        btn.addEventListener('click', () => {
+          const row = document.getElementById(btn.dataset.auditToggle ?? '');
+          if (!row) return;
+          row.hidden = !row.hidden;
+          btn.setAttribute('aria-expanded', String(!row.hidden));
+        });
+      });
   }
 
   function fillSettings(settings: AdminSettings): void {
@@ -559,6 +794,19 @@ import DashboardNav from '../../components/DashboardNav.astro';
         settings.checkout_timeout_minutes,
     );
     setValue('setting-support-email', settings.support_email);
+    setValue('setting-webhook-max-attempts', settings.webhook_max_attempts);
+    const currency = document.getElementById(
+      'setting-default-currency',
+    ) as HTMLSelectElement | null;
+    if (currency && typeof settings.default_currency === 'string') {
+      currency.value = settings.default_currency;
+    }
+    const fx = document.getElementById(
+      'setting-fx-rates',
+    ) as HTMLTextAreaElement | null;
+    if (fx && settings.fx_rates !== undefined) {
+      fx.value = JSON.stringify(settings.fx_rates, null, 2);
+    }
     const maintenance = document.getElementById(
       'setting-maintenance-mode',
     ) as HTMLInputElement | null;
@@ -583,9 +831,14 @@ import DashboardNav from '../../components/DashboardNav.astro';
   }
 
   async function loadAnalytics(): Promise<void> {
+    const days =
+      (document.getElementById('analytics-days') as HTMLSelectElement | null)
+        ?.value ?? '30';
+    const heading = document.getElementById('admin-analytics-heading');
+    if (heading) heading.textContent = `Analytics — last ${days} days`;
     try {
       const payload = await apiFetch<{ daily?: AnalyticsDay[]; gateways?: AnalyticsGateway[] }>(
-        '/api/v1/admin/analytics?days=30',
+        `/api/v1/admin/analytics?days=${encodeURIComponent(days)}`,
       );
       const daily = payload.daily ?? [];
       const gateways = payload.gateways ?? [];
@@ -692,6 +945,108 @@ import DashboardNav from '../../components/DashboardNav.astro';
     }
   }
 
+  document.getElementById('analytics-days')?.addEventListener('change', () => {
+    void loadAnalytics();
+  });
+
+  interface AdminDispute {
+    id: string;
+    merchant_id?: string;
+    merchant_name?: string | null;
+    transaction_id?: string;
+    amount?: { amount_minor?: number; currency?: string };
+    reason?: string;
+    status?: string;
+    opened_at?: string;
+    [key: string]: unknown;
+  }
+
+  async function loadDisputes(): Promise<void> {
+    try {
+      const status = (
+        document.getElementById('disputes-filter-status') as HTMLSelectElement | null
+      )?.value;
+      const qs = status ? `?status=${encodeURIComponent(status)}` : '';
+      const payload = await apiFetch<{ items?: AdminDispute[] }>(
+        `/api/v1/admin/disputes${qs}`,
+      );
+      const items = payload.items ?? [];
+      const body = document.getElementById('disputes-body');
+      const empty = document.getElementById('disputes-empty');
+      if (!body) return;
+      if (empty) empty.hidden = items.length > 0;
+      body.innerHTML = items
+        .map((dispute) => {
+          const status = String(dispute.status ?? '');
+          const terminal =
+            status === 'won' || status === 'lost' || status === 'closed';
+          const decision = terminal
+            ? '—'
+            : `<button class="btn btn-small" type="button" data-decide="won" data-dispute-id="${esc(dispute.id)}">Favour merchant</button>
+               <button class="btn btn-small" type="button" data-decide="lost" data-dispute-id="${esc(dispute.id)}">Favour customer</button>`;
+          const reason = String(dispute.reason ?? '—').replaceAll('_', ' ');
+          return `<tr>
+            <td>${esc(formatDate(dispute.opened_at))}</td>
+            <td>${esc(dispute.merchant_name ?? dispute.merchant_id ?? '—')}</td>
+            <td>${esc(dispute.transaction_id ?? '—')}</td>
+            <td>${dispute.amount ? esc(formatMoney(dispute.amount.amount_minor ?? 0, dispute.amount.currency ?? 'BDT')) : '—'}</td>
+            <td>${esc(reason)}</td>
+            <td>${statusBadge(status)}</td>
+            <td>${decision}</td>
+          </tr>`;
+        })
+        .join('');
+      body
+        .querySelectorAll<HTMLButtonElement>('button[data-decide]')
+        .forEach((btn) => {
+          btn.addEventListener('click', () => {
+            void decideDispute(btn);
+          });
+        });
+    } catch (error) {
+      showError(
+        document.getElementById('disputes-error'),
+        errMessage(error, 'Could not load disputes.'),
+      );
+    }
+  }
+
+  async function decideDispute(btn: HTMLButtonElement): Promise<void> {
+    const disputeId = btn.dataset.disputeId ?? '';
+    // The decide API's contract: outcome "won" = merchant keeps the
+    // funds, "lost" = payer wins.
+    const outcome = btn.dataset.decide ?? '';
+    if (!disputeId || (outcome !== 'won' && outcome !== 'lost')) return;
+    const ok = await confirmAction(
+      outcome === 'won'
+        ? `Decide dispute ${disputeId} in the merchant's favour (outcome "won")?`
+        : `Decide dispute ${disputeId} in the customer's favour (outcome "lost")?`,
+      'Decide',
+    );
+    if (!ok) return;
+    btn.disabled = true;
+    try {
+      await apiFetch(
+        `/api/v1/admin/disputes/${encodeURIComponent(disputeId)}/decide`,
+        { method: 'POST', body: JSON.stringify({ outcome }) },
+      );
+      toast(`Dispute ${disputeId} decided: ${outcome}.`);
+      await loadDisputes();
+    } catch (error) {
+      showError(
+        document.getElementById('disputes-error'),
+        errMessage(error, 'Could not record the decision.'),
+      );
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  document.getElementById('disputes-filter-form')?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void loadDisputes();
+  });
+
   async function loadUsers(): Promise<void> {
     try {
       const payload = await apiFetch<unknown>('/api/v1/admin/users');
@@ -718,16 +1073,26 @@ import DashboardNav from '../../components/DashboardNav.astro';
     }
   }
 
-  async function loadAudit(): Promise<void> {
+  const AUDIT_PAGE_SIZE = 50;
+  let auditPage = 1;
+
+  async function loadAudit(append = false): Promise<void> {
     try {
+      if (!append) auditPage = 1;
       const action = (document.getElementById('audit-filter-action') as HTMLInputElement | null)?.value.trim();
       const entity = (document.getElementById('audit-filter-entity') as HTMLInputElement | null)?.value.trim();
+      const actor = (document.getElementById('audit-filter-actor') as HTMLInputElement | null)?.value.trim();
       const entries = await listAudit({
-        limit: 50,
+        page: auditPage,
+        per_page: AUDIT_PAGE_SIZE,
         action: action || undefined,
         entity_type: entity || undefined,
+        actor_user_id: actor || undefined,
       });
-      renderAudit(entries);
+      renderAudit(entries, append);
+      // A full page suggests there may be more to page through.
+      const more = document.getElementById('audit-load-more');
+      if (more) more.hidden = entries.length < AUDIT_PAGE_SIZE;
     } catch (error) {
       showError(
         document.getElementById('audit-error'),
@@ -741,6 +1106,11 @@ import DashboardNav from '../../components/DashboardNav.astro';
     void loadAudit();
   });
 
+  document.getElementById('audit-load-more')?.addEventListener('click', () => {
+    auditPage += 1;
+    void loadAudit(true);
+  });
+
   async function loadSettings(): Promise<void> {
     try {
       const payload = await apiFetch<unknown>('/api/v1/admin/settings');
@@ -751,7 +1121,8 @@ import DashboardNav from '../../components/DashboardNav.astro';
         typeof (payload as Record<string, unknown>).settings === 'object'
           ? ((payload as Record<string, unknown>).settings as AdminSettings)
           : (payload as AdminSettings);
-      fillSettings(settings ?? {});
+      loadedSettings = settings ?? {};
+      fillSettings(loadedSettings);
     } catch (error) {
       showError(
         document.getElementById('settings-error'),
@@ -781,25 +1152,56 @@ import DashboardNav from '../../components/DashboardNav.astro';
 
     const feeBps = Number(value('setting-default-fee-bps'));
     const sessionMinutes = Number(value('setting-checkout-session-minutes'));
+    const webhookAttempts = Number(value('setting-webhook-max-attempts'));
+    const currency = (
+      document.getElementById('setting-default-currency') as HTMLSelectElement | null
+    )?.value;
 
+    // fx_rates is edited as raw JSON: parse it here so a typo is
+    // reported as a form error instead of a failed save.
+    const fxRaw = value('setting-fx-rates');
+    let fxRates: unknown = loadedSettings.fx_rates;
+    if (fxRaw) {
+      try {
+        fxRates = JSON.parse(fxRaw);
+      } catch {
+        showError(errorBox, 'FX rates are not valid JSON — fix the JSON and save again.');
+        return;
+      }
+      if (!Array.isArray(fxRates)) {
+        showError(errorBox, 'FX rates must be a JSON array of rate entries.');
+        return;
+      }
+    }
+
+    // Merge over the loaded settings: the PUT replaces the whole
+    // object, so every field the form does not edit must ride along.
     const payload: Record<string, unknown> = {
+      ...loadedSettings,
       platform_name: value('setting-platform-name'),
       maintenance_mode: Boolean(maintenance?.checked),
       support_email: value('setting-support-email'),
+      fx_rates: fxRates,
     };
+    if (currency) payload.default_currency = currency;
     if (Number.isFinite(feeBps)) payload.default_fee_bps = feeBps;
     if (Number.isFinite(sessionMinutes)) {
       payload.checkout_session_minutes = sessionMinutes;
     }
+    if (Number.isFinite(webhookAttempts)) {
+      payload.webhook_max_attempts = webhookAttempts;
+    }
 
     if (submit) submit.disabled = true;
     try {
-      await apiFetch<unknown>('/api/v1/admin/settings', {
+      const savedSettings = await apiFetch<AdminSettings>('/api/v1/admin/settings', {
         method: 'PUT',
         body: JSON.stringify(payload),
       });
+      loadedSettings = savedSettings ?? payload;
       if (saved) saved.hidden = false;
     } catch (error) {
+      // Server-side validation errors surface here verbatim.
       showError(errorBox, errMessage(error, 'Could not save settings.'));
     } finally {
       if (submit) submit.disabled = false;
@@ -830,7 +1232,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
     if (loadingEl) loadingEl.hidden = true;
     if (contentEl) contentEl.hidden = false;
 
-    await Promise.all([loadUsers(), loadMerchants(), loadAudit(), loadSettings(), loadAnalytics(), loadKycQueue()]);
+    await Promise.all([loadUsers(), loadMerchants(), loadAudit(), loadSettings(), loadAnalytics(), loadKycQueue(), loadDisputes()]);
   }
 
   void init();
