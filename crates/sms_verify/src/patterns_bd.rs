@@ -36,7 +36,33 @@ const BD_GATEWAY_KEYWORDS: &[(&str, GatewayId)] = &[
     ("upay", GatewayId::Upay),
     ("surecash", GatewayId::Surecash),
     ("mycash", GatewayId::Surecash),
+    // Challenge Wave 5 wallets. Cellfin is Islami Bank's wallet
+    // app and must be matched before the IBBL bank keywords below:
+    // a Cellfin message is a Cellfin payment even when its sign-off
+    // mentions Islami Bank.
+    ("cellfin", GatewayId::Cellfin),
+    ("okwallet", GatewayId::OkWallet),
+    ("ok wallet", GatewayId::OkWallet),
+    ("trust axiata", GatewayId::Tap),
+    // Challenge Wave 5 banks with a clear public SMS format:
+    // IBBL alerts arrive from the "IBBL" / Islami Bank sender, and
+    // BRAC Bank credit alerts from "BRAC BANK" / "BRACBANK" (the
+    // same format the brac-bank-sms plugin parses). DBBL Bank and
+    // Agrani have no distinct native marker — "DBBL" stays the
+    // Rocket alias above — so those two gateways remain
+    // manual-verify.
+    ("bracbank", GatewayId::BracBank),
+    ("brac bank", GatewayId::BracBank),
+    ("ibbl", GatewayId::Ibbl),
+    ("islami bank", GatewayId::Ibbl),
 ];
+
+/// Sender-only keywords: matched against the sender ID but never
+/// against the body, because the word is too common in ordinary
+/// message text to attribute a payment by itself. TAP's sender ID
+/// is the bare brand `"TAP"` (Trust Axiata Pay); its full brand
+/// name is body-safe and lives in [`BD_GATEWAY_KEYWORDS`].
+const BD_SENDER_ONLY_KEYWORDS: &[(&str, GatewayId)] = &[("tap", GatewayId::Tap)];
 
 /// Body keywords that mark an SMS as a payment notification: money
 /// arriving in the account, as opposed to an OTP, a balance enquiry,
@@ -57,7 +83,18 @@ const BD_PAYMENT_KEYWORDS: &[&str] = &["received", "payment", "cash in", "credit
 /// recognised by [`detect_bd_gateway`] even though they are not
 /// listed here verbatim.
 const BD_SENDER_IDS: &[&str] = &[
-    "bKash", "Nagad", "Rocket", "DBBL", "Upay", "SureCash", "MyCash",
+    "bKash",
+    "Nagad",
+    "Rocket",
+    "DBBL",
+    "Upay",
+    "SureCash",
+    "MyCash",
+    "Cellfin",
+    "TAP",
+    "OKWallet",
+    "IBBL",
+    "BRAC BANK",
 ];
 
 /// The known sender IDs of Bangladesh gateways.
@@ -87,6 +124,11 @@ fn gateway_for_keyword(haystack: &str) -> Option<GatewayId> {
 /// - `"rocket"` or `"dbbl"` → [`GatewayId::Rocket`]
 /// - `"upay"` → [`GatewayId::Upay`]
 /// - `"surecash"` or `"mycash"` → [`GatewayId::Surecash`]
+/// - `"cellfin"` → [`GatewayId::Cellfin`]
+/// - `"tap"` (sender only) or `"trust axiata"` → [`GatewayId::Tap`]
+/// - `"okwallet"` or `"ok wallet"` → [`GatewayId::OkWallet`]
+/// - `"ibbl"` or `"islami bank"` → [`GatewayId::Ibbl`]
+/// - `"bracbank"` or `"brac bank"` → [`GatewayId::BracBank`]
 ///
 /// Only if the sender ID matches no gateway is the body consulted,
 /// with the same keywords (so a body mentioning "bKash", "Nagad",
@@ -99,6 +141,13 @@ fn gateway_for_keyword(haystack: &str) -> Option<GatewayId> {
 pub fn detect_bd_gateway(sender_id: &str, body: &str) -> Option<GatewayId> {
     let sender_lower = sender_id.to_ascii_lowercase();
     if let Some(gateway) = gateway_for_keyword(&sender_lower) {
+        return Some(gateway);
+    }
+    if let Some(gateway) = BD_SENDER_ONLY_KEYWORDS
+        .iter()
+        .find(|(keyword, _)| sender_lower.contains(keyword))
+        .map(|(_, gateway)| *gateway)
+    {
         return Some(gateway);
     }
 
@@ -256,10 +305,120 @@ mod tests {
     fn bd_sender_ids_lists_every_gateway_brand() {
         let ids = bd_sender_ids();
         for expected in [
-            "bKash", "Nagad", "Rocket", "DBBL", "Upay", "SureCash", "MyCash",
+            "bKash",
+            "Nagad",
+            "Rocket",
+            "DBBL",
+            "Upay",
+            "SureCash",
+            "MyCash",
+            "Cellfin",
+            "TAP",
+            "OKWallet",
+            "IBBL",
+            "BRAC BANK",
         ] {
             assert!(ids.contains(&expected), "missing sender id {expected}");
         }
+    }
+
+    // --- Challenge Wave 5: new wallets + banks -------------------
+
+    #[test]
+    fn detects_wave5_wallets_by_sender_id() {
+        assert_eq!(
+            detect_bd_gateway("Cellfin", "You have received Tk 500.00"),
+            Some(GatewayId::Cellfin)
+        );
+        assert_eq!(
+            detect_bd_gateway("TAP", "You have received Tk 500.00"),
+            Some(GatewayId::Tap)
+        );
+        assert_eq!(
+            detect_bd_gateway("OKWallet", "You have received Tk 500.00"),
+            Some(GatewayId::OkWallet)
+        );
+        assert_eq!(
+            detect_bd_gateway("OK Wallet", "You have received Tk 500.00"),
+            Some(GatewayId::OkWallet)
+        );
+    }
+
+    #[test]
+    fn detects_wave5_banks_by_sender_id() {
+        assert_eq!(
+            detect_bd_gateway("IBBL", "Your account has been credited"),
+            Some(GatewayId::Ibbl)
+        );
+        assert_eq!(
+            detect_bd_gateway("BRAC BANK", "Your account has been credited"),
+            Some(GatewayId::BracBank)
+        );
+        assert_eq!(
+            detect_bd_gateway("BRACBANK", "Your account has been credited"),
+            Some(GatewayId::BracBank)
+        );
+    }
+
+    #[test]
+    fn cellfin_wins_over_ibbl_bank_mention() {
+        // Cellfin is IBBL's app: the sender attributes the wallet,
+        // not the parent bank, even when the sign-off names it.
+        assert_eq!(
+            detect_bd_gateway("Cellfin", "Received Tk 500.00. - Cellfin, Islami Bank"),
+            Some(GatewayId::Cellfin)
+        );
+    }
+
+    #[test]
+    fn tap_body_word_alone_does_not_attribute() {
+        // "tap" in ordinary body text must not attribute a payment
+        // to TAP; only the sender ID (or the full brand) may.
+        assert_eq!(
+            detect_bd_gateway("Grameenphone", "Tap to activate your new internet pack"),
+            None
+        );
+        assert_eq!(
+            detect_bd_gateway("Unknown", "Trust Axiata Pay: you have received Tk 100.00"),
+            Some(GatewayId::Tap)
+        );
+    }
+
+    #[test]
+    fn dbbl_sender_still_attributes_to_rocket_not_dbbl_bank() {
+        assert_eq!(
+            detect_bd_gateway("DBBL", "Your account has been credited with Tk 750.00"),
+            Some(GatewayId::Rocket)
+        );
+    }
+
+    #[test]
+    fn wave5_payment_sms_detection() {
+        assert!(is_bd_payment_sms(
+            "Cellfin",
+            "You have received Tk 1,500.00 from 01712345678. TrxID CFN8X2K9P1"
+        ));
+        assert!(is_bd_payment_sms(
+            "TAP",
+            "You have received Tk 750.00 from 01812345678. TrxID TAP5K9X2M7"
+        ));
+        assert!(is_bd_payment_sms(
+            "OKWallet",
+            "You have received Tk 2,500.00 from 01912345678. TrxID OKW7M3X9K2"
+        ));
+        assert!(is_bd_payment_sms(
+            "BRAC BANK",
+            "Your account has been credited with BDT 25,300.50"
+        ));
+        // Negative: an OTP from a Wave 5 wallet is not a payment.
+        assert!(!is_bd_payment_sms(
+            "Cellfin",
+            "Your Cellfin OTP is 483920. Do not share it with anyone."
+        ));
+        assert!(!is_bd_payment_sms(
+            "TAP",
+            "Your TAP verification code is 112233."
+        ));
     }
 
     #[test]

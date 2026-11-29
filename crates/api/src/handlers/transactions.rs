@@ -324,8 +324,13 @@ pub async fn get_transaction(
 /// gateway that processed the transaction (looked up through the
 /// merchant's gateway registry) when that gateway is registered:
 ///
-/// * on success the refund moves to `Processing` and stores the
-///   provider's refund identifier;
+/// * on success the refund stores the provider's refund
+///   identifier and moves to `Succeeded` when the provider reports
+///   a terminal status (Stripe `"succeeded"`, Razorpay
+///   `"processed"`, PayPal `"COMPLETED"` — see
+///   [`refund_status_for_provider`]; Challenge Wave 5 wired real
+///   adapter refunds for those three gateways), or to `Processing`
+///   while the provider's verdict is still in flight;
 /// * when the gateway does not support refunds (or is not
 ///   registered / configured for the merchant) the refund stays
 ///   `Pending` and the response carries a `"manual processing"`
@@ -408,7 +413,7 @@ pub async fn create_refund(
     if gateway.is_none() && crate::plugins::plugin_provides_gateway(&state, &tx.gateway).await {
         match crate::plugins::plugin_refund(&state, &tx.gateway, &gateway_request).await {
             Ok(result) => {
-                refund.status = RefundStatus::Processing;
+                refund.status = refund_status_for_provider(&result.status);
                 refund.provider_refund_id = Some(result.provider_refund_id);
             }
             Err(_) => {
@@ -419,7 +424,7 @@ pub async fn create_refund(
     match gateway {
         Some(gateway) => match gateway.refund(&gateway_request).await {
             Ok(result) => {
-                refund.status = RefundStatus::Processing;
+                refund.status = refund_status_for_provider(&result.status);
                 refund.provider_refund_id = Some(result.provider_refund_id);
             }
             Err(GatewayError::Unsupported(_)) | Err(GatewayError::NotConfigured(_)) => {
@@ -440,18 +445,22 @@ pub async fn create_refund(
         }
     }
 
-    // Wave 17: the transaction's status reflects *settled* refunds
-    // only. This new refund is Pending/Processing, so recomputing
-    // leaves the status unchanged until the refund actually settles
-    // (see `settle_refund`) — previously a merely-created refund
-    // flipped the transaction straight to Refunded.
-    recompute_tx_refund_status(&state, &tx_id).await;
-
     // Persist the refund itself.
     {
         let mut refunds = state.refunds.write().await;
         refunds.insert(refund.id.clone(), refund.clone());
     }
+
+    // Wave 17: the transaction's status reflects *settled* refunds
+    // only. A Pending/Processing refund leaves the status unchanged
+    // until the refund actually settles (see `settle_refund`) —
+    // previously a merely-created refund flipped the transaction
+    // straight to Refunded. Challenge Wave 5: an adapter refund
+    // whose provider already reported a terminal status is
+    // persisted as Succeeded above, so recomputing *after* the
+    // insert lets a completed provider refund complete the
+    // transaction's refund status in the same request.
+    recompute_tx_refund_status(&state, &tx_id).await;
 
     // Tell the merchant, through the webhook pipeline, that a refund
     // was issued against one of their payments.
@@ -494,6 +503,20 @@ pub async fn create_refund(
 /// (and so this module needs no logging dependency of its own).
 fn tracing_note(error: &GatewayError) {
     eprintln!("miraclepay: gateway refund failed, falling back to manual processing: {error}");
+}
+
+/// Map a provider's refund status string to the platform refund
+/// status (Challenge Wave 5). Providers report terminal success
+/// in their own vocabulary — Stripe `"succeeded"`, Razorpay
+/// `"processed"`, PayPal `"COMPLETED"` — and only those complete
+/// the refund immediately; anything else (`"pending"`,
+/// `"processing"`, …) stays in flight as `Processing` until
+/// `settle_refund` records the final verdict.
+pub fn refund_status_for_provider(provider_status: &str) -> RefundStatus {
+    match provider_status.trim().to_ascii_lowercase().as_str() {
+        "succeeded" | "processed" | "completed" | "success" => RefundStatus::Succeeded,
+        _ => RefundStatus::Processing,
+    }
 }
 
 /// Recompute a transaction's refund status from its *settled*
@@ -676,6 +699,37 @@ mod search_filter_tests {
             created_at: at,
             updated_at: at,
         }
+    }
+
+    #[test]
+    fn provider_refund_status_mapping() {
+        // Terminal provider vocabularies complete the refund.
+        assert_eq!(
+            refund_status_for_provider("succeeded"),
+            RefundStatus::Succeeded
+        );
+        assert_eq!(
+            refund_status_for_provider("processed"),
+            RefundStatus::Succeeded
+        );
+        assert_eq!(
+            refund_status_for_provider("COMPLETED"),
+            RefundStatus::Succeeded
+        );
+        // In-flight statuses stay Processing until settle_refund.
+        assert_eq!(
+            refund_status_for_provider("pending"),
+            RefundStatus::Processing
+        );
+        assert_eq!(
+            refund_status_for_provider("PENDING"),
+            RefundStatus::Processing
+        );
+        assert_eq!(refund_status_for_provider(""), RefundStatus::Processing);
+        assert_eq!(
+            refund_status_for_provider("failed"),
+            RefundStatus::Processing
+        );
     }
 
     #[test]

@@ -161,6 +161,35 @@ pub fn manual_instructions(
     )
 }
 
+/// Build the payer-facing bank-transfer instructions used by the
+/// Bangladesh bank gateways (Challenge Wave 5).
+///
+/// The payer is told to transfer exactly `amount_display` to the
+/// merchant's account `number` at `bank_name`, putting `reference`
+/// in the transfer narration / reference field — the reference is
+/// what lets the incoming transfer be matched back to the payment,
+/// so the instructions stress copying it exactly and keeping the
+/// bank's confirmation until the payment is marked complete.
+pub fn bank_instructions(
+    bank_name: &str,
+    number: &str,
+    amount_display: &str,
+    reference: &str,
+) -> String {
+    format!(
+        "Pay by bank transfer ({bank_name}):\n\
+         1. Open your bank's app or visit a branch of any bank that can transfer to {bank_name}.\n\
+         2. Transfer to this {bank_name} account number: {number}\n\
+         3. Enter this exact amount: {amount_display}\n\
+         4. In the narration / reference field, enter this code exactly as shown: {reference}\n\
+         5. Check the account number, amount, and reference once more, then confirm the transfer.\n\
+         6. Keep the transfer confirmation — your payment is complete once the \
+            transfer with reference {reference} has been received and matched.\n\
+         Do not send a different amount and do not change the reference code: either one \
+         will prevent your payment from being matched automatically."
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

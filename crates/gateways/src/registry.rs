@@ -115,6 +115,30 @@ impl GatewayRegistry {
                 GatewayId::Surecash => Arc::new(crate::surecash::SurecashGateway::with_config(
                     config.clone(),
                 )),
+                GatewayId::Cellfin => Arc::new(crate::bd_wallets::CellfinGateway::with_config(
+                    config.clone(),
+                )),
+                GatewayId::Tap => {
+                    Arc::new(crate::bd_wallets::TapGateway::with_config(config.clone()))
+                }
+                GatewayId::OkWallet => Arc::new(crate::bd_wallets::OkWalletGateway::with_config(
+                    config.clone(),
+                )),
+                GatewayId::Ibbl => {
+                    Arc::new(crate::bd_banks::IbblGateway::with_config(config.clone()))
+                }
+                GatewayId::DbblBank => Arc::new(crate::bd_banks::DbblBankGateway::with_config(
+                    config.clone(),
+                )),
+                GatewayId::BracBank => Arc::new(crate::bd_banks::BracBankGateway::with_config(
+                    config.clone(),
+                )),
+                GatewayId::Agrani => {
+                    Arc::new(crate::bd_banks::AgraniGateway::with_config(config.clone()))
+                }
+                GatewayId::Sslcommerz => Arc::new(
+                    crate::sslcommerz::SslcommerzGateway::with_config(config.clone()),
+                ),
                 GatewayId::Upi => Arc::new(crate::upi::UpiGateway::with_config(config.clone())),
                 GatewayId::Paytm => {
                     Arc::new(crate::paytm::PaytmGateway::with_config(config.clone()))
@@ -150,7 +174,7 @@ impl GatewayRegistry {
     /// unconfigured.
     ///
     /// This is the starting point for a merchant who has not set
-    /// up any gateway yet: all fourteen gateways are listed (so
+    /// up any gateway yet: all twenty-two gateways are listed (so
     /// they can be offered for setup) but none of them reports
     /// itself as configured or can take a payment.
     pub fn all_unconfigured() -> GatewayRegistry {
@@ -161,6 +185,24 @@ impl GatewayRegistry {
         registry.register(Arc::new(crate::upay::UpayGateway::new_unconfigured()));
         registry.register(Arc::new(
             crate::surecash::SurecashGateway::new_unconfigured(),
+        ));
+        registry.register(Arc::new(
+            crate::bd_wallets::CellfinGateway::new_unconfigured(),
+        ));
+        registry.register(Arc::new(crate::bd_wallets::TapGateway::new_unconfigured()));
+        registry.register(Arc::new(
+            crate::bd_wallets::OkWalletGateway::new_unconfigured(),
+        ));
+        registry.register(Arc::new(crate::bd_banks::IbblGateway::new_unconfigured()));
+        registry.register(Arc::new(
+            crate::bd_banks::DbblBankGateway::new_unconfigured(),
+        ));
+        registry.register(Arc::new(
+            crate::bd_banks::BracBankGateway::new_unconfigured(),
+        ));
+        registry.register(Arc::new(crate::bd_banks::AgraniGateway::new_unconfigured()));
+        registry.register(Arc::new(
+            crate::sslcommerz::SslcommerzGateway::new_unconfigured(),
         ));
         registry.register(Arc::new(crate::upi::UpiGateway::new_unconfigured()));
         registry.register(Arc::new(crate::paytm::PaytmGateway::new_unconfigured()));
@@ -227,10 +269,10 @@ mod tests {
     }
 
     #[test]
-    fn all_unconfigured_registers_all_fourteen_gateways_none_configured() {
+    fn all_unconfigured_registers_all_twentytwo_gateways_none_configured() {
         let registry = GatewayRegistry::all_unconfigured();
 
-        assert_eq!(registry.list().len(), 14);
+        assert_eq!(registry.list().len(), 22);
         assert_eq!(
             registry.list(),
             GatewayId::all().to_vec(),

@@ -17,6 +17,10 @@
 //!   forwarded SMS without matching or mutating anything, so the app
 //!   (or a merchant debugging a device) can see what the server
 //!   extracts from a message.
+//! * `recent_sms` — JWT merchant surface (Challenge Wave 5): the
+//!   caller's own SMS log entries (latest 50, newest first) plus
+//!   the latest parsed balance per gateway, so the dashboard can
+//!   show "last balance from SMS" on each gateway card.
 //!
 //! # Authentication
 //!
@@ -523,4 +527,81 @@ pub async fn parse_preview(
         Ok(parsed) => Ok(Json(serde_json::to_value(&parsed).unwrap_or(Value::Null))),
         Err(error) => Ok(Json(json!({ "error": error.to_string() }))),
     }
+}
+
+// ---------------------------------------------------------------------------
+// GET — the caller's recent SMS log + last balance per gateway
+// ---------------------------------------------------------------------------
+
+/// `GET /api/v1/sms/recent` (Challenge Wave 5) — JWT merchant
+/// surface over the SMS ingest log (the merchant counterpart of
+/// the admin view in Challenge Wave 3).
+///
+/// The caller sees only their own merchants' entries: every
+/// merchant whose `owner_user_id` is the caller, plus the token's
+/// scoped merchant when it adds one. Response:
+///
+/// ```json
+/// {
+///   "items": [ …latest 50 entries, newest first… ],
+///   "last_balance_by_gateway": {
+///     "bkash": { "balance_minor": 543050, "received_at": "…" }
+///   }
+/// }
+/// ```
+///
+/// `last_balance_by_gateway` carries, per gateway, the balance
+/// parsed from the most recent SMS that stated one — the figure
+/// the dashboard renders as "Last balance from SMS" on the
+/// gateway card.
+pub async fn recent_sms(
+    auth: crate::auth_middleware::AuthUser,
+    State(state): State<AppState>,
+) -> Result<Json<Value>, ApiError> {
+    let merchant_ids: Vec<String> = {
+        let merchants = state.merchants.read().await;
+        let mut ids: Vec<String> = merchants
+            .values()
+            .filter(|merchant| merchant.owner_user_id == auth.user_id)
+            .map(|merchant| merchant.id.clone())
+            .collect();
+        if let Some(scoped) = auth.merchant_id.as_deref() {
+            if !ids.iter().any(|id| id == scoped) {
+                ids.push(scoped.to_string());
+            }
+        }
+        ids
+    };
+
+    let log = state.sms_log.read().await;
+    let own: Vec<&crate::state::SmsLogEntry> = log
+        .iter()
+        .rev()
+        .filter(|entry| merchant_ids.iter().any(|id| id == &entry.merchant_id))
+        .collect();
+
+    let mut last_balance_by_gateway = serde_json::Map::new();
+    for entry in &own {
+        if let (Some(gateway), Some(balance_minor)) = (&entry.gateway, entry.balance_minor) {
+            last_balance_by_gateway
+                .entry(gateway.clone())
+                .or_insert_with(|| {
+                    json!({
+                        "balance_minor": balance_minor,
+                        "received_at": entry.received_at,
+                    })
+                });
+        }
+    }
+
+    let items: Vec<Value> = own
+        .iter()
+        .take(50)
+        .map(|entry| serde_json::to_value(entry).unwrap_or(Value::Null))
+        .collect();
+
+    Ok(Json(json!({
+        "items": items,
+        "last_balance_by_gateway": last_balance_by_gateway,
+    })))
 }

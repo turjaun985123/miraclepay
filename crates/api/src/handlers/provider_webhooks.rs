@@ -17,6 +17,15 @@
 //!   an execute verdict of `Completed` settles the transaction.
 //!   Without credentials the callback is recorded and answered
 //!   `verified: false` — accepted, never settled on trust.
+//! - `POST /api/v1/webhooks/razorpay` (Challenge Wave 5) —
+//!   Razorpay events, verified with the `X-Razorpay-Signature`
+//!   HMAC of the raw body against `RAZORPAY_WEBHOOK_SECRET`;
+//!   unconfigured → 503, bad signature → 400, nothing settles.
+//! - `POST /api/v1/webhooks/sslcommerz` (Challenge Wave 5) —
+//!   SSLCommerz IPN. The IPN is re-validated server-to-server via
+//!   the validation API and settles only on a `VALID` /
+//!   `VALIDATED` verdict with matching `tran_id` + amount;
+//!   anything else is recorded with `verified: false`.
 //!
 //! Settlement mirrors the SMS path: status → Completed,
 //! `provider_trx_id` recorded, audit entry + `payment.completed`
@@ -216,6 +225,270 @@ pub async fn stripe_webhook(
     ))
 }
 
+/// Verify a Razorpay `X-Razorpay-Signature` header: the hex
+/// HMAC-SHA256 of the *raw* request body, keyed with the webhook
+/// secret. Pure function — unit-tested.
+pub fn verify_razorpay_signature(secret: &str, body: &str, signature_hex: &str) -> bool {
+    let Ok(mut mac) = HmacSha256::new_from_slice(secret.as_bytes()) else {
+        return false;
+    };
+    mac.update(body.as_bytes());
+    let expected = mac.finalize().into_bytes();
+    let Ok(bytes) = hex_decode(signature_hex.trim()) else {
+        return false;
+    };
+    bytes.len() == expected.len()
+        && bytes
+            .iter()
+            .zip(expected.iter())
+            .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+            == 0
+}
+
+/// `POST /api/v1/webhooks/razorpay` (Challenge Wave 5).
+///
+/// Razorpay signs the raw body with `RAZORPAY_WEBHOOK_SECRET`;
+/// without the secret the endpoint answers 503 (mirror of the
+/// Stripe receiver: an unverifiable webhook must never settle
+/// money), and a bad signature answers 400 and settles nothing.
+/// On `payment.captured` / `payment_link.paid` events the open
+/// transaction is settled by provider reference through the same
+/// idempotent path as every other receiver.
+pub async fn razorpay_webhook(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: String,
+) -> Result<impl IntoResponse, ApiError> {
+    let secret = std::env::var("RAZORPAY_WEBHOOK_SECRET").unwrap_or_default();
+    if secret.trim().is_empty() {
+        return Ok((
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error": "razorpay webhook not configured (RAZORPAY_WEBHOOK_SECRET)"})),
+        ));
+    }
+    let signature = headers
+        .get("x-razorpay-signature")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    if !verify_razorpay_signature(&secret, &body, signature) {
+        return Ok((
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "razorpay webhook: invalid signature"})),
+        ));
+    }
+    let event: Value = serde_json::from_str(&body)
+        .map_err(|_| ApiError::BadRequest("razorpay webhook: invalid JSON".to_string()))?;
+    let mut settled = None;
+    match event["event"].as_str() {
+        Some("payment.captured") => {
+            let entity = &event["payload"]["payment"]["entity"];
+            let reference = entity["notes"]["reference"]
+                .as_str()
+                .or_else(|| entity["order_id"].as_str())
+                .or_else(|| entity["id"].as_str());
+            if let Some(reference) = reference {
+                settled = settle_by_reference(
+                    &state,
+                    reference,
+                    entity["id"].as_str().map(str::to_string),
+                )
+                .await;
+            }
+        }
+        Some("payment_link.paid") => {
+            let link = &event["payload"]["payment_link"]["entity"];
+            let payment = &event["payload"]["payment"]["entity"];
+            let reference = link["reference_id"]
+                .as_str()
+                .or_else(|| payment["order_id"].as_str())
+                .or_else(|| payment["id"].as_str());
+            if let Some(reference) = reference {
+                settled = settle_by_reference(
+                    &state,
+                    reference,
+                    payment["id"].as_str().map(str::to_string),
+                )
+                .await;
+            }
+        }
+        _ => {}
+    }
+    Ok((
+        StatusCode::OK,
+        Json(json!({"received": true, "settled": settled})),
+    ))
+}
+
+/// Parse an `application/x-www-form-urlencoded` body into
+/// (name, value) pairs, percent-decoding values and treating `+`
+/// as a space, per the form-encoding rules. Pairs without an `=`
+/// get an empty value.
+pub fn parse_form_body(body: &str) -> Vec<(String, String)> {
+    body.split('&')
+        .filter(|pair| !pair.is_empty())
+        .map(|pair| {
+            let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
+            (percent_decode(name), percent_decode(value))
+        })
+        .collect()
+}
+
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'%' if i + 2 < bytes.len() => {
+                let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("");
+                match u8::from_str_radix(hex, 16) {
+                    Ok(byte) => {
+                        out.push(byte);
+                        i += 3;
+                    }
+                    Err(_) => {
+                        out.push(bytes[i]);
+                        i += 1;
+                    }
+                }
+            }
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            byte => {
+                out.push(byte);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// The SSLCommerz settle decision (Challenge Wave 5): the
+/// server-to-server validation verdict must carry an explicit
+/// `VALID` / `VALIDATED` status, the same `tran_id` as the IPN,
+/// and an amount equal to the transaction's expected amount.
+/// Anything else settles nothing.
+pub fn sslcommerz_settle_decision(
+    verdict: &Value,
+    expected_tran_id: &str,
+    expected_amount_minor: i64,
+) -> bool {
+    let status = verdict["status"].as_str().unwrap_or_default();
+    if status != "VALID" && status != "VALIDATED" {
+        return false;
+    }
+    if verdict["tran_id"].as_str() != Some(expected_tran_id) {
+        return false;
+    }
+    let amount = verdict["amount"].as_str().unwrap_or_default();
+    miraclepay_sms_verify::parser::parse_amount_str(amount) == Some(expected_amount_minor)
+}
+
+/// `POST /api/v1/webhooks/sslcommerz` (Challenge Wave 5) — the
+/// SSLCommerz IPN receiver.
+///
+/// The IPN itself is never trusted: the payment is re-validated
+/// server-to-server through SSLCommerz's validation API
+/// (`val_id` + store credentials from `SSLCOMMERZ_STORE_ID` /
+/// `SSLCOMMERZ_STORE_PASSWORD`, sandbox host unless
+/// `SSLCOMMERZ_SANDBOX=0`), and settlement happens only when
+/// [`sslcommerz_settle_decision`] approves the verdict against
+/// the open transaction's reference and amount. Without
+/// credentials the IPN is recorded and answered
+/// `verified: false` — accepted, never settled on trust (the
+/// bKash callback's honesty rule).
+pub async fn sslcommerz_ipn(
+    State(state): State<AppState>,
+    body: String,
+) -> Result<impl IntoResponse, ApiError> {
+    use miraclepay_gateways::transport as gateway_transport;
+
+    let fields = parse_form_body(&body);
+    let field = |name: &str| {
+        fields
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+            .unwrap_or_default()
+    };
+    let tran_id = field("tran_id").to_string();
+    let val_id = field("val_id").to_string();
+    let ipn_status = field("status").to_string();
+
+    let not_settled = |reason: String| {
+        Ok((
+            StatusCode::ACCEPTED,
+            Json(json!({"accepted": true, "verified": false, "reason": reason})),
+        ))
+    };
+
+    if ipn_status != "VALID" && ipn_status != "VALIDATED" {
+        return not_settled(format!("ipn status: {ipn_status}"));
+    }
+    if tran_id.is_empty() || val_id.is_empty() {
+        return not_settled("ipn missing tran_id or val_id".to_string());
+    }
+
+    // The open transaction this IPN claims to pay, and the amount
+    // it must match. No open transaction → nothing to settle.
+    let expected = {
+        let transactions = state.transactions.read().await;
+        transactions
+            .values()
+            .find(|tx| {
+                tx.reference.as_deref() == Some(tran_id.as_str())
+                    || tx.id == tran_id
+                    || tx.provider_trx_id.as_deref() == Some(tran_id.as_str())
+            })
+            .filter(|tx| tx.status == TxStatus::Pending || tx.status == TxStatus::Processing)
+            .map(|tx| tx.amount.amount_minor)
+    };
+    let Some(expected_amount_minor) = expected else {
+        return not_settled("no open transaction matches tran_id".to_string());
+    };
+
+    let config = gateway_transport::SslcommerzConfig::from_env();
+    let Ok(config) = config else {
+        state.audit(
+            None,
+            None,
+            "payment.sslcommerz_ipn_unverified",
+            "transaction",
+            Some(tran_id.clone()),
+        );
+        return not_settled("sslcommerz credentials not configured; not settled".to_string());
+    };
+    let verdict = tokio::task::spawn_blocking(move || {
+        let transport = gateway_transport::ReqwestTransport::new()?;
+        gateway_transport::sslcommerz_validate(&transport, &config, &val_id)
+    })
+    .await
+    .map_err(|_| ApiError::Internal("sslcommerz validate task failed".to_string()))?
+    .map_err(|e| ApiError::BadRequest(format!("sslcommerz validate: {e}")))?;
+
+    if sslcommerz_settle_decision(&verdict, &tran_id, expected_amount_minor) {
+        let settled = settle_by_reference(
+            &state,
+            &tran_id,
+            verdict["bank_tran_id"]
+                .as_str()
+                .or_else(|| verdict["val_id"].as_str())
+                .map(str::to_string),
+        )
+        .await;
+        return Ok((
+            StatusCode::OK,
+            Json(json!({"accepted": true, "verified": true, "settled": settled})),
+        ));
+    }
+    not_settled(format!(
+        "validation verdict: status {} / tran_id {} / amount {}",
+        verdict["status"], verdict["tran_id"], verdict["amount"]
+    ))
+}
+
 /// `POST /api/v1/webhooks/paypal` (Wave 81).
 pub async fn paypal_webhook(
     State(state): State<AppState>,
@@ -407,6 +680,65 @@ mod tests {
             .map(|b| format!("{b:02x}"))
             .collect::<String>();
         format!("t={timestamp},v1={sig}")
+    }
+
+    fn razorpay_sign(secret: &str, body: &str) -> String {
+        let mut mac = HmacSha256::new_from_slice(secret.as_bytes()).unwrap();
+        mac.update(body.as_bytes());
+        mac.finalize()
+            .into_bytes()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
+    #[test]
+    fn razorpay_signature_round_trip_and_tamper() {
+        let body = r#"{"event":"payment.captured"}"#;
+        let sig = razorpay_sign("rzp_secret", body);
+        assert!(verify_razorpay_signature("rzp_secret", body, &sig));
+        // Tampered body fails.
+        assert!(!verify_razorpay_signature("rzp_secret", "{}", &sig));
+        // Wrong secret fails.
+        assert!(!verify_razorpay_signature("other_secret", body, &sig));
+        // Garbage signature fails.
+        assert!(!verify_razorpay_signature("rzp_secret", body, "zzzz"));
+        assert!(!verify_razorpay_signature("rzp_secret", body, ""));
+    }
+
+    #[test]
+    fn form_body_parsing_decodes_pairs() {
+        let fields =
+            parse_form_body("status=VALID&tran_id=MP-1&val_id=VAL%2042&name=John+Doe&empty=");
+        let get = |name: &str| {
+            fields
+                .iter()
+                .find(|(k, _)| k == name)
+                .map(|(_, v)| v.as_str())
+        };
+        assert_eq!(get("status"), Some("VALID"));
+        assert_eq!(get("tran_id"), Some("MP-1"));
+        assert_eq!(get("val_id"), Some("VAL 42"));
+        assert_eq!(get("name"), Some("John Doe"));
+        assert_eq!(get("empty"), Some(""));
+        assert_eq!(get("missing"), None);
+    }
+
+    #[test]
+    fn sslcommerz_decision_requires_valid_status_tran_and_amount() {
+        let verdict = json!({"status": "VALID", "tran_id": "MP-1", "amount": "500.00"});
+        assert!(sslcommerz_settle_decision(&verdict, "MP-1", 50_000));
+        let validated = json!({"status": "VALIDATED", "tran_id": "MP-1", "amount": "500"});
+        assert!(sslcommerz_settle_decision(&validated, "MP-1", 50_000));
+        // Wrong status settles nothing.
+        let failed = json!({"status": "INVALID", "tran_id": "MP-1", "amount": "500.00"});
+        assert!(!sslcommerz_settle_decision(&failed, "MP-1", 50_000));
+        // Mismatched tran_id settles nothing.
+        let other = json!({"status": "VALID", "tran_id": "MP-2", "amount": "500.00"});
+        assert!(!sslcommerz_settle_decision(&other, "MP-1", 50_000));
+        // Mismatched amount settles nothing.
+        let cheap = json!({"status": "VALID", "tran_id": "MP-1", "amount": "5.00"});
+        assert!(!sslcommerz_settle_decision(&cheap, "MP-1", 50_000));
     }
 
     #[test]

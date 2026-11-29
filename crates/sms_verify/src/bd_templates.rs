@@ -116,6 +116,100 @@ mod tests {
         assert_eq!(outcome, VerificationOutcome::Verified("tx-u1".to_string()));
     }
 
+    // --- Challenge Wave 5 wallets --------------------------------
+
+    const CELLFIN_BODY: &str = "You have received Tk 1,500.00 from 01712-345678. \
+        TrxID: CFN8X2K9P1. Your new balance is Tk 6,200.50. - Cellfin";
+
+    #[test]
+    fn cellfin_template_parses_all_fields() {
+        let parsed = parse_incoming(&sms("Cellfin", CELLFIN_BODY)).unwrap();
+        assert_eq!(parsed.gateway, Some(GatewayId::Cellfin));
+        assert_eq!(parsed.amount_minor, Some(150_000));
+        assert_eq!(parsed.trx_id.as_deref(), Some("CFN8X2K9P1"));
+        assert_eq!(parsed.balance_minor, Some(620_050));
+        assert_eq!(parsed.currency, Some(Currency::BDT));
+    }
+
+    #[test]
+    fn cellfin_template_verifies_matching_payment() {
+        let tx = pending(
+            "tx-c1",
+            "cellfin",
+            150_000,
+            "01712345678",
+            Some("CFN8X2K9P1"),
+        );
+        let outcome = verify_sms(&sms("Cellfin", CELLFIN_BODY), &[tx], &HashSet::new());
+        assert_eq!(outcome, VerificationOutcome::Verified("tx-c1".to_string()));
+    }
+
+    const TAP_BODY: &str = "You have received Tk 750.00 from 01812-345678. \
+        TrxID: TAP5K9X2M7. Balance: Tk 3,410.00. - TAP (Trust Axiata Pay)";
+
+    #[test]
+    fn tap_template_parses_all_fields() {
+        let parsed = parse_incoming(&sms("TAP", TAP_BODY)).unwrap();
+        assert_eq!(parsed.gateway, Some(GatewayId::Tap));
+        assert_eq!(parsed.amount_minor, Some(75_000));
+        assert_eq!(parsed.trx_id.as_deref(), Some("TAP5K9X2M7"));
+        assert_eq!(parsed.balance_minor, Some(341_000));
+    }
+
+    #[test]
+    fn tap_template_verifies_matching_payment() {
+        let tx = pending("tx-t1", "tap", 75_000, "01812345678", Some("TAP5K9X2M7"));
+        let outcome = verify_sms(&sms("TAP", TAP_BODY), &[tx], &HashSet::new());
+        assert_eq!(outcome, VerificationOutcome::Verified("tx-t1".to_string()));
+    }
+
+    const OKWALLET_BODY: &str = "You have received Tk 2,500.00 from 01912-345678. \
+        TrxID: OKW7M3X9K2. New Balance: Tk 11,050.25. - OK Wallet";
+
+    #[test]
+    fn okwallet_template_parses_all_fields() {
+        let parsed = parse_incoming(&sms("OKWallet", OKWALLET_BODY)).unwrap();
+        assert_eq!(parsed.gateway, Some(GatewayId::OkWallet));
+        assert_eq!(parsed.amount_minor, Some(250_000));
+        assert_eq!(parsed.trx_id.as_deref(), Some("OKW7M3X9K2"));
+        assert_eq!(parsed.balance_minor, Some(1_105_025));
+    }
+
+    #[test]
+    fn okwallet_template_verifies_matching_payment() {
+        let tx = pending(
+            "tx-o1",
+            "okwallet",
+            250_000,
+            "01912345678",
+            Some("OKW7M3X9K2"),
+        );
+        let outcome = verify_sms(&sms("OKWallet", OKWALLET_BODY), &[tx], &HashSet::new());
+        assert_eq!(outcome, VerificationOutcome::Verified("tx-o1".to_string()));
+    }
+
+    #[test]
+    fn wave5_wallet_otp_never_verifies_anything() {
+        // Negative corpus case: an OTP from a Wave 5 wallet sender
+        // carries no amount and no TrxID — not a payment, and it
+        // can never settle the pending Cellfin payment below.
+        let otp = sms(
+            "Cellfin",
+            "Your Cellfin OTP is 483920. Do not share it with anyone.",
+        );
+        let tx = pending(
+            "tx-c2",
+            "cellfin",
+            150_000,
+            "01712345678",
+            Some("CFN8X2K9P1"),
+        );
+        assert_eq!(
+            verify_sms(&otp, &[tx], &HashSet::new()),
+            VerificationOutcome::NotPayment
+        );
+    }
+
     #[test]
     fn wrong_amount_does_not_verify() {
         // Same Nagad SMS, but the pending payment expects Tk 999.00.

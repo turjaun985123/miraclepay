@@ -14,7 +14,7 @@
 //! (initiate / verify / refund) over JSON, so the payments and
 //! refund paths can fall through from the native registry to an
 //! enabled plugin that `provides` the requested gateway id. The
-//! native 14 gateways are untouched.
+//! native 22 gateways are untouched.
 
 use std::collections::HashMap;
 use std::path::Path;

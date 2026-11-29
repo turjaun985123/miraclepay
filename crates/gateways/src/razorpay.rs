@@ -12,13 +12,18 @@
 //! real implementation checks the HMAC signature Razorpay returns
 //! with a completed payment before anything is marked verified.
 //!
-//! In this version the adapter enforces its configuration contract
-//! and returns a placeholder checkout URL; it never claims a payment
-//! is verified, and refunds report themselves as not yet wired.
+//! The adapter enforces its configuration contract; it never
+//! claims a payment is verified. Refunds are wired (Challenge
+//! Wave 5): `refund` calls Razorpay's payment-refund API through
+//! the shared transport using the stored payment id.
+
+use std::sync::Arc;
 
 use async_trait::async_trait;
 
+use crate::razorpay_orders::RazorpayConfig;
 use crate::traits::PaymentGateway;
+use crate::transport::{call_blocking, HttpTransport, ReqwestTransport};
 use crate::types::{
     GatewayConfig, GatewayError, GatewayId, InitiatedPayment, PaymentRequest, RefundRequest,
     RefundResult, VerifyResult,
@@ -35,19 +40,46 @@ use crate::types::{
 /// secret.
 pub struct RazorpayGateway {
     config: Option<GatewayConfig>,
+    /// Transport override (Challenge Wave 5): tests inject a mock
+    /// so the refund flow runs without a network; production uses
+    /// [`ReqwestTransport`].
+    transport: Option<Arc<dyn HttpTransport>>,
 }
 
 impl RazorpayGateway {
     /// A gateway with no configuration. Every operation that needs a
     /// configuration fails with [`GatewayError::NotConfigured`].
     pub fn new_unconfigured() -> Self {
-        RazorpayGateway { config: None }
+        RazorpayGateway {
+            config: None,
+            transport: None,
+        }
     }
 
     /// A gateway using the given configuration.
     pub fn with_config(config: GatewayConfig) -> Self {
         RazorpayGateway {
             config: Some(config),
+            transport: None,
+        }
+    }
+
+    /// A gateway using the given configuration and a caller-supplied
+    /// transport (used by tests; production code uses
+    /// [`RazorpayGateway::with_config`]).
+    pub fn with_transport(config: GatewayConfig, transport: Arc<dyn HttpTransport>) -> Self {
+        RazorpayGateway {
+            config: Some(config),
+            transport: Some(transport),
+        }
+    }
+
+    /// The transport refunds are sent over: the injected one when
+    /// present, otherwise a fresh production transport.
+    fn transport(&self) -> Result<Arc<dyn HttpTransport>, GatewayError> {
+        match &self.transport {
+            Some(transport) => Ok(transport.clone()),
+            None => Ok(Arc::new(ReqwestTransport::new()?)),
         }
     }
 
@@ -139,18 +171,29 @@ impl PaymentGateway for RazorpayGateway {
         })
     }
 
-    async fn refund(&self, _req: &RefundRequest) -> Result<RefundResult, GatewayError> {
+    async fn refund(&self, req: &RefundRequest) -> Result<RefundResult, GatewayError> {
         if !self.is_configured() {
             return Err(GatewayError::NotConfigured("razorpay".into()));
         }
 
-        // Razorpay does expose a refunds API, but it is not wired
-        // into this adapter yet, so a configured gateway reports the
-        // operation as unsupported rather than pretending a refund
-        // was issued.
-        Err(GatewayError::Unsupported(
-            "razorpay refund API not wired".into(),
-        ))
+        // Challenge Wave 5: real refund via the shared transport
+        // (`POST /v1/payments/{payment_id}/refund`); the provider
+        // reference is the Razorpay payment id. Credentials come
+        // from the stored config (`api_key` = key id, `api_secret`
+        // = key secret). The blocking transport runs off the async
+        // runtime via `call_blocking`.
+        let config = self.config.clone().expect("configured above");
+        let key_id = config.api_key.expect("configured gateway carries a key id");
+        let provider = RazorpayConfig {
+            live: key_id.starts_with("rzp_live_"),
+            key_id,
+            key_secret: config
+                .api_secret
+                .expect("configured gateway carries a key secret"),
+        };
+        let transport = self.transport()?;
+        let req = req.clone();
+        call_blocking(move || crate::transport::razorpay_refund(&transport, &provider, &req))
     }
 }
 
@@ -272,10 +315,26 @@ mod tests {
         assert!(!result.verified);
     }
 
+    /// Scripted transport for the refund flow tests.
+    struct MockTransport {
+        responses: std::sync::Mutex<Vec<(u16, String)>>,
+        requests: std::sync::Mutex<Vec<crate::bkash_tokenized::HttpRequestSpec>>,
+    }
+
+    impl crate::transport::HttpTransport for MockTransport {
+        fn send(
+            &self,
+            spec: &crate::bkash_tokenized::HttpRequestSpec,
+        ) -> Result<(u16, String), GatewayError> {
+            self.requests.lock().unwrap().push(spec.clone());
+            Ok(self.responses.lock().unwrap().remove(0))
+        }
+    }
+
     #[tokio::test]
-    async fn refund_requires_configuration_then_is_unsupported() {
+    async fn refund_requires_configuration() {
         let refund = RefundRequest {
-            provider_ref: "MP-TEST-001".to_string(),
+            provider_ref: "pay_123".to_string(),
             amount_minor: 50_000,
             reason: None,
         };
@@ -289,15 +348,35 @@ mod tests {
             matches!(&err, GatewayError::NotConfigured(name) if name == "razorpay"),
             "expected NotConfigured(\"razorpay\"), got: {err:?}"
         );
+    }
 
-        let gateway = configured_gateway();
-        let err = gateway
-            .refund(&refund)
+    #[tokio::test]
+    async fn refund_completes_with_mock_transport() {
+        let transport = Arc::new(MockTransport {
+            responses: std::sync::Mutex::new(vec![(
+                200,
+                r#"{"id":"rfnd_123","status":"processed"}"#.to_string(),
+            )]),
+            requests: std::sync::Mutex::new(Vec::new()),
+        });
+        let gateway = RazorpayGateway::with_transport(
+            config(true, Some("rzp_test_key"), Some("rzp_test_secret")),
+            transport.clone(),
+        );
+        let result = gateway
+            .refund(&RefundRequest {
+                provider_ref: "pay_123".to_string(),
+                amount_minor: 50_000,
+                reason: None,
+            })
             .await
-            .expect_err("razorpay refund API is not wired yet");
-        assert!(
-            matches!(&err, GatewayError::Unsupported(msg) if msg == "razorpay refund API not wired"),
-            "expected Unsupported(\"razorpay refund API not wired\"), got: {err:?}"
+            .expect("configured gateway with a working transport refunds");
+        assert_eq!(result.provider_refund_id, "rfnd_123");
+        assert_eq!(result.status, "processed");
+        let requests = transport.requests.lock().unwrap();
+        assert_eq!(
+            requests[0].url,
+            "https://api.razorpay.com/v1/payments/pay_123/refund"
         );
     }
 }

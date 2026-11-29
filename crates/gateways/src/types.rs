@@ -36,6 +36,23 @@ pub enum GatewayId {
     Upay,
     /// SureCash mobile money (Bangladesh).
     Surecash,
+    /// Cellfin mobile banking by Islami Bank (Bangladesh).
+    Cellfin,
+    /// TAP — Trust Axiata Pay mobile money (Bangladesh).
+    Tap,
+    /// OK Wallet mobile money by ONE Bank (Bangladesh).
+    OkWallet,
+    /// Islami Bank Bangladesh (IBBL) bank transfer (Bangladesh).
+    Ibbl,
+    /// Dutch-Bangla Bank (DBBL) bank transfer (Bangladesh).
+    /// Distinct from [`GatewayId::Rocket`], DBBL's mobile banking.
+    DbblBank,
+    /// BRAC Bank bank transfer (Bangladesh).
+    BracBank,
+    /// Agrani Bank bank transfer (Bangladesh).
+    Agrani,
+    /// SSLCommerz hosted card/wallet aggregator (Bangladesh).
+    Sslcommerz,
     /// Unified Payments Interface bank transfer (India).
     Upi,
     /// Paytm wallet / payments (India).
@@ -71,6 +88,14 @@ impl GatewayId {
             GatewayId::Rocket => "rocket",
             GatewayId::Upay => "upay",
             GatewayId::Surecash => "surecash",
+            GatewayId::Cellfin => "cellfin",
+            GatewayId::Tap => "tap",
+            GatewayId::OkWallet => "okwallet",
+            GatewayId::Ibbl => "ibbl",
+            GatewayId::DbblBank => "dbblbank",
+            GatewayId::BracBank => "bracbank",
+            GatewayId::Agrani => "agrani",
+            GatewayId::Sslcommerz => "sslcommerz",
             GatewayId::Upi => "upi",
             GatewayId::Paytm => "paytm",
             GatewayId::Phonepe => "phonepe",
@@ -92,6 +117,14 @@ impl GatewayId {
             GatewayId::Rocket => "Rocket",
             GatewayId::Upay => "Upay",
             GatewayId::Surecash => "SureCash",
+            GatewayId::Cellfin => "Cellfin",
+            GatewayId::Tap => "TAP",
+            GatewayId::OkWallet => "OK Wallet",
+            GatewayId::Ibbl => "IBBL",
+            GatewayId::DbblBank => "DBBL Bank",
+            GatewayId::BracBank => "BRAC Bank",
+            GatewayId::Agrani => "Agrani Bank",
+            GatewayId::Sslcommerz => "SSLCommerz",
             GatewayId::Upi => "UPI",
             GatewayId::Paytm => "Paytm",
             GatewayId::Phonepe => "PhonePe",
@@ -114,7 +147,15 @@ impl GatewayId {
             | GatewayId::Nagad
             | GatewayId::Rocket
             | GatewayId::Upay
-            | GatewayId::Surecash => "BD",
+            | GatewayId::Surecash
+            | GatewayId::Cellfin
+            | GatewayId::Tap
+            | GatewayId::OkWallet
+            | GatewayId::Ibbl
+            | GatewayId::DbblBank
+            | GatewayId::BracBank
+            | GatewayId::Agrani
+            | GatewayId::Sslcommerz => "BD",
             GatewayId::Upi | GatewayId::Paytm | GatewayId::Phonepe | GatewayId::Razorpay => "IN",
             GatewayId::Easypaisa | GatewayId::Jazzcash => "PK",
             GatewayId::Stripe | GatewayId::Paypal | GatewayId::Manual => "GLOBAL",
@@ -138,6 +179,17 @@ impl GatewayId {
             "rocket" => Some(GatewayId::Rocket),
             "upay" => Some(GatewayId::Upay),
             "surecash" => Some(GatewayId::Surecash),
+            "cellfin" => Some(GatewayId::Cellfin),
+            "tap" => Some(GatewayId::Tap),
+            "okwallet" | "ok_wallet" | "ok-wallet" => Some(GatewayId::OkWallet),
+            "ibbl" => Some(GatewayId::Ibbl),
+            // NB: bare "dbbl" is NOT accepted here — it stays the
+            // Rocket SMS sender alias in the sms_verify crate. The
+            // DBBL *bank transfer* gateway is "dbblbank".
+            "dbblbank" | "dbbl_bank" | "dbbl-bank" => Some(GatewayId::DbblBank),
+            "bracbank" | "brac_bank" | "brac-bank" => Some(GatewayId::BracBank),
+            "agrani" => Some(GatewayId::Agrani),
+            "sslcommerz" => Some(GatewayId::Sslcommerz),
             "upi" => Some(GatewayId::Upi),
             "paytm" => Some(GatewayId::Paytm),
             "phonepe" => Some(GatewayId::Phonepe),
@@ -159,6 +211,14 @@ impl GatewayId {
             GatewayId::Rocket,
             GatewayId::Upay,
             GatewayId::Surecash,
+            GatewayId::Cellfin,
+            GatewayId::Tap,
+            GatewayId::OkWallet,
+            GatewayId::Ibbl,
+            GatewayId::DbblBank,
+            GatewayId::BracBank,
+            GatewayId::Agrani,
+            GatewayId::Sslcommerz,
             GatewayId::Upi,
             GatewayId::Paytm,
             GatewayId::Phonepe,
@@ -354,7 +414,7 @@ mod tests {
     #[test]
     fn gateway_id_all_covers_every_variant_once() {
         let all = GatewayId::all();
-        assert_eq!(all.len(), 14);
+        assert_eq!(all.len(), 22);
         assert_eq!(all.first(), Some(&GatewayId::Bkash));
         assert_eq!(all.last(), Some(&GatewayId::Manual));
         // No duplicates: every entry roundtrips to a distinct as_str.
@@ -363,6 +423,27 @@ mod tests {
                 assert_ne!(a.as_str(), b.as_str());
             }
         }
+    }
+
+    #[test]
+    fn gateway_id_wave5_bd_additions() {
+        // Challenge Wave 5: BD wallets, banks and the aggregator.
+        assert_eq!(GatewayId::Cellfin.as_str(), "cellfin");
+        assert_eq!(GatewayId::Tap.as_str(), "tap");
+        assert_eq!(GatewayId::OkWallet.as_str(), "okwallet");
+        assert_eq!(GatewayId::OkWallet.display_name(), "OK Wallet");
+        assert_eq!(GatewayId::from_str("OK Wallet"), None);
+        assert_eq!(GatewayId::from_str("ok_wallet"), Some(GatewayId::OkWallet));
+        assert_eq!(GatewayId::Ibbl.as_str(), "ibbl");
+        assert_eq!(GatewayId::DbblBank.as_str(), "dbblbank");
+        assert_eq!(GatewayId::DbblBank.display_name(), "DBBL Bank");
+        assert_eq!(GatewayId::BracBank.as_str(), "bracbank");
+        assert_eq!(GatewayId::Agrani.as_str(), "agrani");
+        assert_eq!(GatewayId::Sslcommerz.as_str(), "sslcommerz");
+        assert_eq!(GatewayId::Sslcommerz.display_name(), "SSLCommerz");
+        // Bare "dbbl" must NOT resolve to the bank gateway: it is
+        // the Rocket SMS sender alias (see sms_verify).
+        assert_eq!(GatewayId::from_str("dbbl"), None);
     }
 
     #[test]
@@ -388,6 +469,14 @@ mod tests {
             GatewayId::Rocket,
             GatewayId::Upay,
             GatewayId::Surecash,
+            GatewayId::Cellfin,
+            GatewayId::Tap,
+            GatewayId::OkWallet,
+            GatewayId::Ibbl,
+            GatewayId::DbblBank,
+            GatewayId::BracBank,
+            GatewayId::Agrani,
+            GatewayId::Sslcommerz,
         ] {
             assert_eq!(gateway.country(), "BD", "{gateway:?}");
         }

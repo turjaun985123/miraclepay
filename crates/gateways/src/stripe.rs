@@ -13,13 +13,17 @@
 //! from Stripe (or verifies the webhook signature on Stripe's
 //! completion event) before anything is marked verified.
 //!
-//! In this version the adapter enforces its configuration contract
-//! and returns a placeholder checkout URL; it never claims a payment
-//! is verified, and refunds report themselves as not yet wired.
+//! The adapter enforces its configuration contract; it never
+//! claims a payment is verified. Refunds are wired (Challenge
+//! Wave 5): `refund` calls Stripe's refunds API through the shared
+//! transport using the stored payment-intent reference.
+
+use std::sync::Arc;
 
 use async_trait::async_trait;
 
 use crate::traits::PaymentGateway;
+use crate::transport::{call_blocking, HttpTransport, ReqwestTransport};
 use crate::types::{
     GatewayConfig, GatewayError, GatewayId, InitiatedPayment, PaymentRequest, RefundRequest,
     RefundResult, VerifyResult,
@@ -36,19 +40,46 @@ use crate::types::{
 /// key) and a non-empty API secret (Stripe's secret key).
 pub struct StripeGateway {
     config: Option<GatewayConfig>,
+    /// Transport override (Challenge Wave 5): tests inject a mock
+    /// so the refund flow runs without a network; production uses
+    /// [`ReqwestTransport`].
+    transport: Option<Arc<dyn HttpTransport>>,
 }
 
 impl StripeGateway {
     /// A gateway with no configuration. Every operation that needs a
     /// configuration fails with [`GatewayError::NotConfigured`].
     pub fn new_unconfigured() -> Self {
-        StripeGateway { config: None }
+        StripeGateway {
+            config: None,
+            transport: None,
+        }
     }
 
     /// A gateway using the given configuration.
     pub fn with_config(config: GatewayConfig) -> Self {
         StripeGateway {
             config: Some(config),
+            transport: None,
+        }
+    }
+
+    /// A gateway using the given configuration and a caller-supplied
+    /// transport (used by tests; production code uses
+    /// [`StripeGateway::with_config`]).
+    pub fn with_transport(config: GatewayConfig, transport: Arc<dyn HttpTransport>) -> Self {
+        StripeGateway {
+            config: Some(config),
+            transport: Some(transport),
+        }
+    }
+
+    /// The transport refunds are sent over: the injected one when
+    /// present, otherwise a fresh production transport.
+    fn transport(&self) -> Result<Arc<dyn HttpTransport>, GatewayError> {
+        match &self.transport {
+            Some(transport) => Ok(transport.clone()),
+            None => Ok(Arc::new(ReqwestTransport::new()?)),
         }
     }
 
@@ -136,18 +167,26 @@ impl PaymentGateway for StripeGateway {
         })
     }
 
-    async fn refund(&self, _req: &RefundRequest) -> Result<RefundResult, GatewayError> {
+    async fn refund(&self, req: &RefundRequest) -> Result<RefundResult, GatewayError> {
         if !self.is_configured() {
             return Err(GatewayError::NotConfigured("stripe".into()));
         }
 
-        // Stripe does expose a refunds API, but it is not wired
-        // into this adapter yet, so a configured gateway reports the
-        // operation as unsupported rather than pretending a refund
-        // was issued.
-        Err(GatewayError::Unsupported(
-            "stripe refund API not wired".into(),
-        ))
+        // Challenge Wave 5: real refund via the shared transport
+        // (`POST /v1/refunds` against the stored payment-intent
+        // reference). The secret key is the config's `api_secret`,
+        // falling back to `api_key` (the same mapping the
+        // connection test uses). The blocking transport runs off
+        // the async runtime via `call_blocking`.
+        let config = self.config.clone().expect("configured above");
+        let secret = config
+            .api_secret
+            .filter(|v| !v.trim().is_empty())
+            .or_else(|| config.api_key.filter(|v| !v.trim().is_empty()))
+            .expect("configured gateway carries a secret");
+        let transport = self.transport()?;
+        let req = req.clone();
+        call_blocking(move || crate::transport::stripe_refund(&transport, &secret, &req))
     }
 }
 
@@ -265,10 +304,26 @@ mod tests {
         assert!(!result.verified);
     }
 
+    /// Scripted transport for the refund flow tests.
+    struct MockTransport {
+        responses: std::sync::Mutex<Vec<(u16, String)>>,
+        requests: std::sync::Mutex<Vec<crate::bkash_tokenized::HttpRequestSpec>>,
+    }
+
+    impl crate::transport::HttpTransport for MockTransport {
+        fn send(
+            &self,
+            spec: &crate::bkash_tokenized::HttpRequestSpec,
+        ) -> Result<(u16, String), GatewayError> {
+            self.requests.lock().unwrap().push(spec.clone());
+            Ok(self.responses.lock().unwrap().remove(0))
+        }
+    }
+
     #[tokio::test]
-    async fn refund_requires_configuration_then_is_unsupported() {
+    async fn refund_requires_configuration() {
         let refund = RefundRequest {
-            provider_ref: "MP-TEST-001".to_string(),
+            provider_ref: "pi_123".to_string(),
             amount_minor: 50_000,
             reason: None,
         };
@@ -282,15 +337,60 @@ mod tests {
             matches!(&err, GatewayError::NotConfigured(name) if name == "stripe"),
             "expected NotConfigured(\"stripe\"), got: {err:?}"
         );
+    }
 
-        let gateway = configured_gateway();
-        let err = gateway
-            .refund(&refund)
-            .await
-            .expect_err("stripe refund API is not wired yet");
-        assert!(
-            matches!(&err, GatewayError::Unsupported(msg) if msg == "stripe refund API not wired"),
-            "expected Unsupported(\"stripe refund API not wired\"), got: {err:?}"
+    #[tokio::test]
+    async fn refund_completes_end_to_end_with_mock_transport() {
+        // Challenge Wave 5 flow test: config → adapter refund →
+        // transport → provider refund id + terminal status.
+        let transport = Arc::new(MockTransport {
+            responses: std::sync::Mutex::new(vec![(
+                200,
+                r#"{"id":"re_123","status":"succeeded"}"#.to_string(),
+            )]),
+            requests: std::sync::Mutex::new(Vec::new()),
+        });
+        let gateway = StripeGateway::with_transport(
+            config(true, Some("pk_test_key"), Some("sk_test_secret")),
+            transport.clone(),
         );
+        let result = gateway
+            .refund(&RefundRequest {
+                provider_ref: "pi_123".to_string(),
+                amount_minor: 50_000,
+                reason: None,
+            })
+            .await
+            .expect("configured gateway with a working transport refunds");
+        assert_eq!(result.provider_refund_id, "re_123");
+        assert_eq!(result.status, "succeeded");
+        let requests = transport.requests.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].url, "https://api.stripe.com/v1/refunds");
+        assert!(requests[0].body.contains("payment_intent=pi_123"));
+    }
+
+    #[tokio::test]
+    async fn refund_provider_error_is_not_a_success() {
+        let transport = Arc::new(MockTransport {
+            responses: std::sync::Mutex::new(vec![(
+                402,
+                r#"{"error":{"message":"charge already refunded"}}"#.to_string(),
+            )]),
+            requests: std::sync::Mutex::new(Vec::new()),
+        });
+        let gateway = StripeGateway::with_transport(
+            config(true, Some("pk_test_key"), Some("sk_test_secret")),
+            transport,
+        );
+        let err = gateway
+            .refund(&RefundRequest {
+                provider_ref: "pi_123".to_string(),
+                amount_minor: 50_000,
+                reason: None,
+            })
+            .await
+            .expect_err("a provider rejection must not read as a refund");
+        assert!(matches!(err, GatewayError::Provider(_)), "got: {err:?}");
     }
 }

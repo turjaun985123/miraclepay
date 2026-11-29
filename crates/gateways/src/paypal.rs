@@ -13,13 +13,18 @@
 //! belongs to PayPal: the real implementation captures / verifies
 //! the order with PayPal before anything is marked verified.
 //!
-//! In this version the adapter enforces its configuration contract
-//! and returns a placeholder checkout URL; it never claims a payment
-//! is verified, and refunds report themselves as not yet wired.
+//! The adapter enforces its configuration contract; it never
+//! claims a payment is verified. Refunds are wired (Challenge
+//! Wave 5): `refund` calls PayPal's capture-refund API through the
+//! shared transport using the stored capture id.
+
+use std::sync::Arc;
 
 use async_trait::async_trait;
 
+use crate::paypal_checkout::PayPalConfig;
 use crate::traits::PaymentGateway;
+use crate::transport::{call_blocking, HttpTransport, ReqwestTransport};
 use crate::types::{
     GatewayConfig, GatewayError, GatewayId, InitiatedPayment, PaymentRequest, RefundRequest,
     RefundResult, VerifyResult,
@@ -36,19 +41,46 @@ use crate::types::{
 /// id) and a non-empty API secret (the PayPal client secret).
 pub struct PaypalGateway {
     config: Option<GatewayConfig>,
+    /// Transport override (Challenge Wave 5): tests inject a mock
+    /// so the refund flow runs without a network; production uses
+    /// [`ReqwestTransport`].
+    transport: Option<Arc<dyn HttpTransport>>,
 }
 
 impl PaypalGateway {
     /// A gateway with no configuration. Every operation that needs a
     /// configuration fails with [`GatewayError::NotConfigured`].
     pub fn new_unconfigured() -> Self {
-        PaypalGateway { config: None }
+        PaypalGateway {
+            config: None,
+            transport: None,
+        }
     }
 
     /// A gateway using the given configuration.
     pub fn with_config(config: GatewayConfig) -> Self {
         PaypalGateway {
             config: Some(config),
+            transport: None,
+        }
+    }
+
+    /// A gateway using the given configuration and a caller-supplied
+    /// transport (used by tests; production code uses
+    /// [`PaypalGateway::with_config`]).
+    pub fn with_transport(config: GatewayConfig, transport: Arc<dyn HttpTransport>) -> Self {
+        PaypalGateway {
+            config: Some(config),
+            transport: Some(transport),
+        }
+    }
+
+    /// The transport refunds are sent over: the injected one when
+    /// present, otherwise a fresh production transport.
+    fn transport(&self) -> Result<Arc<dyn HttpTransport>, GatewayError> {
+        match &self.transport {
+            Some(transport) => Ok(transport.clone()),
+            None => Ok(Arc::new(ReqwestTransport::new()?)),
         }
     }
 
@@ -141,18 +173,31 @@ impl PaymentGateway for PaypalGateway {
         })
     }
 
-    async fn refund(&self, _req: &RefundRequest) -> Result<RefundResult, GatewayError> {
+    async fn refund(&self, req: &RefundRequest) -> Result<RefundResult, GatewayError> {
         if !self.is_configured() {
             return Err(GatewayError::NotConfigured("paypal".into()));
         }
 
-        // PayPal does expose a refunds API, but it is not wired
-        // into this adapter yet, so a configured gateway reports the
-        // operation as unsupported rather than pretending a refund
-        // was issued.
-        Err(GatewayError::Unsupported(
-            "paypal refund API not wired".into(),
-        ))
+        // Challenge Wave 5: real capture refund via the shared
+        // transport (`POST /v2/payments/captures/{id}/refund`); the
+        // provider reference is the PayPal capture id. Credentials
+        // come from the stored config (`api_key` = client id,
+        // `api_secret` = client secret, `sandbox` picks the host).
+        // The blocking transport runs off the async runtime via
+        // `call_blocking`.
+        let config = self.config.clone().expect("configured above");
+        let provider = PayPalConfig {
+            client_id: config
+                .api_key
+                .expect("configured gateway carries a client id"),
+            client_secret: config
+                .api_secret
+                .expect("configured gateway carries a client secret"),
+            sandbox: config.sandbox,
+        };
+        let transport = self.transport()?;
+        let req = req.clone();
+        call_blocking(move || crate::transport::paypal_refund_capture(&transport, &provider, &req))
     }
 }
 
@@ -292,10 +337,26 @@ mod tests {
         assert!(!result.verified);
     }
 
+    /// Scripted transport for the refund flow tests.
+    struct MockTransport {
+        responses: std::sync::Mutex<Vec<(u16, String)>>,
+        requests: std::sync::Mutex<Vec<crate::bkash_tokenized::HttpRequestSpec>>,
+    }
+
+    impl crate::transport::HttpTransport for MockTransport {
+        fn send(
+            &self,
+            spec: &crate::bkash_tokenized::HttpRequestSpec,
+        ) -> Result<(u16, String), GatewayError> {
+            self.requests.lock().unwrap().push(spec.clone());
+            Ok(self.responses.lock().unwrap().remove(0))
+        }
+    }
+
     #[tokio::test]
-    async fn refund_requires_configuration_then_is_unsupported() {
+    async fn refund_requires_configuration() {
         let refund = RefundRequest {
-            provider_ref: "MP-TEST-001".to_string(),
+            provider_ref: "CAP1".to_string(),
             amount_minor: 50_000,
             reason: None,
         };
@@ -309,15 +370,48 @@ mod tests {
             matches!(&err, GatewayError::NotConfigured(name) if name == "paypal"),
             "expected NotConfigured(\"paypal\"), got: {err:?}"
         );
+    }
 
-        let gateway = configured_gateway();
-        let err = gateway
-            .refund(&refund)
-            .await
-            .expect_err("paypal refund API is not wired yet");
-        assert!(
-            matches!(&err, GatewayError::Unsupported(msg) if msg == "paypal refund API not wired"),
-            "expected Unsupported(\"paypal refund API not wired\"), got: {err:?}"
+    #[tokio::test]
+    async fn refund_completes_with_mock_transport() {
+        let transport = Arc::new(MockTransport {
+            responses: std::sync::Mutex::new(vec![
+                (
+                    200,
+                    r#"{"access_token":"pp-tok","token_type":"Bearer","expires_in":3600}"#
+                        .to_string(),
+                ),
+                (
+                    200,
+                    r#"{"id":"CAP1","status":"COMPLETED","amount":{"value":"500.00","currency_code":"USD"}}"#
+                        .to_string(),
+                ),
+                (201, r#"{"id":"REF1","status":"COMPLETED"}"#.to_string()),
+            ]),
+            requests: std::sync::Mutex::new(Vec::new()),
+        });
+        let gateway = PaypalGateway::with_transport(
+            config(
+                true,
+                Some("paypal_test_client_id"),
+                Some("paypal_test_client_secret"),
+            ),
+            transport.clone(),
         );
+        let result = gateway
+            .refund(&RefundRequest {
+                provider_ref: "CAP1".to_string(),
+                amount_minor: 50_000,
+                reason: None,
+            })
+            .await
+            .expect("configured gateway with a working transport refunds");
+        assert_eq!(result.provider_refund_id, "REF1");
+        assert_eq!(result.status, "COMPLETED");
+        let requests = transport.requests.lock().unwrap();
+        assert_eq!(requests.len(), 3);
+        assert!(requests[2]
+            .url
+            .ends_with("/v2/payments/captures/CAP1/refund"));
     }
 }

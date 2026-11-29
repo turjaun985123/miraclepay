@@ -389,6 +389,18 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/webhooks/paypal",
             post(provider_webhooks::paypal_webhook),
         )
+        // Challenge Wave 5 receivers, same prefix: Razorpay
+        // (HMAC-signed events) and the SSLCommerz IPN
+        // (server-to-server validation before settling).
+        .route(
+            "/api/v1/webhooks/razorpay",
+            post(provider_webhooks::razorpay_webhook),
+        )
+        .route(
+            "/api/v1/webhooks/sslcommerz",
+            post(provider_webhooks::sslcommerz_ipn),
+        )
+        .route("/api/v1/sms/recent", get(sms::recent_sms))
         .route(
             "/api/v1/callbacks/bkash",
             post(provider_webhooks::bkash_callback),

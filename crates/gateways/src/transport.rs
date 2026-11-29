@@ -33,6 +33,16 @@ pub trait HttpTransport: Send + Sync {
     fn send(&self, spec: &HttpRequestSpec) -> Result<(u16, String), GatewayError>;
 }
 
+/// An `Arc<dyn HttpTransport>` is itself a transport (Challenge
+/// Wave 5): adapters hold their transport behind an `Arc` so tests
+/// can inject a mock, and the generic flow functions below accept
+/// it directly.
+impl HttpTransport for std::sync::Arc<dyn HttpTransport> {
+    fn send(&self, spec: &HttpRequestSpec) -> Result<(u16, String), GatewayError> {
+        (**self).send(spec)
+    }
+}
+
 /// Production transport backed by reqwest (blocking, rustls).
 pub struct ReqwestTransport {
     client: reqwest::blocking::Client,
@@ -295,6 +305,449 @@ pub fn nagad_verify_payment<T: HttpTransport>(
         .map_err(|e| GatewayError::Provider(format!("nagad verify parse: {e}")))
 }
 
+/// Run a blocking transport closure on a dedicated OS thread and
+/// join it (Challenge Wave 5). Gateway adapters are async, but the
+/// shared transport is blocking; calling it on a runtime worker
+/// thread can panic inside reqwest's blocking client, so adapter
+/// refund / initiate paths route through here. A panicked closure
+/// is reported as a network error, never a success.
+pub fn call_blocking<T, F>(f: F) -> Result<T, GatewayError>
+where
+    F: FnOnce() -> Result<T, GatewayError> + Send + 'static,
+    T: Send + 'static,
+{
+    std::thread::spawn(f)
+        .join()
+        .map_err(|_| GatewayError::Network("gateway transport thread panicked".to_string()))?
+}
+
+/// Minimal `application/x-www-form-urlencoded` encoder (same
+/// convention as `stripe_checkout::form_encode`).
+fn form_encode(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for b in value.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char)
+            }
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+fn form_body(fields: &[(&str, &str)]) -> String {
+    fields
+        .iter()
+        .map(|(k, v)| format!("{}={}", form_encode(k), form_encode(v)))
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+/// Format a minor-unit amount as a provider major-unit decimal
+/// string (`125050` → `"1250.50"`), exactly, with no float math.
+pub fn major_amount(amount_minor: i64) -> String {
+    let sign = if amount_minor < 0 { "-" } else { "" };
+    let magnitude = amount_minor.unsigned_abs();
+    format!("{sign}{}.{:02}", magnitude / 100, magnitude % 100)
+}
+
+// ---------------------------------------------------------------------
+// SSLCommerz (Challenge Wave 5)
+// ---------------------------------------------------------------------
+
+/// SSLCommerz hosted-checkout configuration. Credentials are the
+/// store id / store password pair SSLCommerz issues per store.
+/// From the environment: `SSLCOMMERZ_STORE_ID` /
+/// `SSLCOMMERZ_STORE_PASSWORD`, with `SSLCOMMERZ_SANDBOX=0`
+/// selecting the live host (sandbox is the default). From a stored
+/// gateway config: `api_key` = store id, `api_secret` = store
+/// password, and the config's own `sandbox` flag picks the host.
+#[derive(Debug, Clone)]
+pub struct SslcommerzConfig {
+    pub store_id: String,
+    pub store_passwd: String,
+    pub sandbox: bool,
+}
+
+impl SslcommerzConfig {
+    pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, GatewayError> {
+        let mut missing: Vec<&str> = Vec::new();
+        let mut take = |name: &'static str| match get(name) {
+            Some(v) if !v.trim().is_empty() => v,
+            _ => {
+                missing.push(name);
+                String::new()
+            }
+        };
+        let store_id = take("SSLCOMMERZ_STORE_ID");
+        let store_passwd = take("SSLCOMMERZ_STORE_PASSWORD");
+        if !missing.is_empty() {
+            return Err(GatewayError::NotConfigured(format!(
+                "sslcommerz: missing env {}",
+                missing.join(", ")
+            )));
+        }
+        let sandbox = get("SSLCOMMERZ_SANDBOX")
+            .map(|v| v != "0" && v.to_lowercase() != "false")
+            .unwrap_or(true);
+        Ok(Self {
+            store_id,
+            store_passwd,
+            sandbox,
+        })
+    }
+
+    pub fn from_env() -> Result<Self, GatewayError> {
+        Self::from_lookup(|name| std::env::var(name).ok())
+    }
+
+    /// Build from a merchant's stored gateway configuration.
+    pub fn from_gateway_config(config: &crate::types::GatewayConfig) -> Result<Self, GatewayError> {
+        let need = |value: &Option<String>, name: &str| -> Result<String, GatewayError> {
+            value
+                .clone()
+                .filter(|v| !v.trim().is_empty())
+                .ok_or_else(|| {
+                    GatewayError::NotConfigured(format!(
+                        "sslcommerz: missing {name} in gateway config"
+                    ))
+                })
+        };
+        Ok(Self {
+            store_id: need(&config.api_key, "api_key (store id)")?,
+            store_passwd: need(&config.api_secret, "api_secret (store password)")?,
+            sandbox: config.sandbox,
+        })
+    }
+
+    /// API base URL for the configured environment.
+    pub fn base_url(&self) -> &'static str {
+        if self.sandbox {
+            "https://sandbox.sslcommerz.com"
+        } else {
+            "https://securepay.sslcommerz.com"
+        }
+    }
+
+    /// Shape the session-init request
+    /// (`POST {base}/gwprocess/v4/api.php`, form-encoded).
+    /// `tran_id` is the caller's payment reference: SSLCommerz
+    /// echoes it in the IPN, which is how the callback is matched
+    /// back to the transaction.
+    #[allow(clippy::too_many_arguments)] // mirrors the provider's field list
+    pub fn session_init_request(
+        &self,
+        amount_major: &str,
+        currency: &str,
+        tran_id: &str,
+        success_url: &str,
+        fail_url: &str,
+        cancel_url: &str,
+        ipn_url: &str,
+        product_name: &str,
+    ) -> HttpRequestSpec {
+        HttpRequestSpec {
+            method: "POST",
+            url: format!("{}/gwprocess/v4/api.php", self.base_url()),
+            headers: vec![(
+                "Content-Type".to_string(),
+                "application/x-www-form-urlencoded".to_string(),
+            )],
+            body: form_body(&[
+                ("store_id", &self.store_id),
+                ("store_passwd", &self.store_passwd),
+                ("total_amount", amount_major),
+                ("currency", currency),
+                ("tran_id", tran_id),
+                ("success_url", success_url),
+                ("fail_url", fail_url),
+                ("cancel_url", cancel_url),
+                ("ipn_url", ipn_url),
+                ("product_name", product_name),
+                ("product_category", "general"),
+                ("product_profile", "general"),
+                ("cus_name", "MiraclePay customer"),
+                ("cus_email", "customer@miraclepay.local"),
+                ("cus_add1", "Dhaka"),
+                ("cus_city", "Dhaka"),
+                ("cus_country", "Bangladesh"),
+                ("cus_phone", "01700000000"),
+                ("ship_name", "MiraclePay customer"),
+                ("ship_add1", "Dhaka"),
+                ("ship_city", "Dhaka"),
+                ("ship_country", "Bangladesh"),
+            ]),
+        }
+    }
+
+    /// Shape the server-to-server validation request
+    /// (`GET {base}/validator/api/validationserverAPI.php`).
+    /// SSLCommerz's documented validation API takes the store
+    /// credentials as query parameters; the request goes only to
+    /// SSLCommerz's own host.
+    pub fn validation_request(&self, val_id: &str) -> HttpRequestSpec {
+        HttpRequestSpec {
+            method: "GET",
+            url: format!(
+                "{}/validator/api/validationserverAPI.php?val_id={}&store_id={}&store_passwd={}&format=json",
+                self.base_url(),
+                form_encode(val_id),
+                form_encode(&self.store_id),
+                form_encode(&self.store_passwd),
+            ),
+            headers: vec![("Accept".to_string(), "application/json".to_string())],
+            body: String::new(),
+        }
+    }
+}
+
+/// A created SSLCommerz session: the hosted page the payer must be
+/// redirected to, plus SSLCommerz's session key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SslcommerzSession {
+    pub gateway_page_url: String,
+    pub session_key: Option<String>,
+}
+
+/// Create an SSLCommerz hosted session (live HTTP). Only a
+/// provider response with `status: "SUCCESS"` and a non-empty
+/// `GatewayPageURL` counts — anything else is a provider error,
+/// never a fabricated redirect.
+#[allow(clippy::too_many_arguments)] // mirrors the provider's field list
+pub fn sslcommerz_create_session<T: HttpTransport>(
+    transport: &T,
+    config: &SslcommerzConfig,
+    amount_major: &str,
+    currency: &str,
+    tran_id: &str,
+    success_url: &str,
+    fail_url: &str,
+    cancel_url: &str,
+    ipn_url: &str,
+    product_name: &str,
+) -> Result<SslcommerzSession, GatewayError> {
+    let body = execute(
+        transport,
+        &config.session_init_request(
+            amount_major,
+            currency,
+            tran_id,
+            success_url,
+            fail_url,
+            cancel_url,
+            ipn_url,
+            product_name,
+        ),
+        "sslcommerz",
+    )?;
+    let verdict: serde_json::Value = serde_json::from_str(&body)
+        .map_err(|e| GatewayError::Provider(format!("sslcommerz session parse: {e}")))?;
+    if verdict["status"] != "SUCCESS" {
+        return Err(GatewayError::Provider(format!(
+            "sslcommerz session status: {} ({})",
+            verdict["status"], verdict["failedreason"]
+        )));
+    }
+    let url = verdict["GatewayPageURL"]
+        .as_str()
+        .filter(|u| !u.trim().is_empty())
+        .ok_or_else(|| {
+            GatewayError::Provider("sslcommerz session: missing GatewayPageURL".to_string())
+        })?;
+    Ok(SslcommerzSession {
+        gateway_page_url: url.to_string(),
+        session_key: verdict["sessionkey"].as_str().map(str::to_string),
+    })
+}
+
+/// Validate a completed SSLCommerz payment server-to-server by
+/// its `val_id` (live HTTP). Returns the provider's raw verdict
+/// JSON — the caller settles only on an explicit `VALID` /
+/// `VALIDATED` status with matching `tran_id` and amount.
+pub fn sslcommerz_validate<T: HttpTransport>(
+    transport: &T,
+    config: &SslcommerzConfig,
+    val_id: &str,
+) -> Result<serde_json::Value, GatewayError> {
+    let body = execute(transport, &config.validation_request(val_id), "sslcommerz")?;
+    serde_json::from_str(&body)
+        .map_err(|e| GatewayError::Provider(format!("sslcommerz validation parse: {e}")))
+}
+
+// ---------------------------------------------------------------------
+// Adapter refunds (Challenge Wave 5)
+// ---------------------------------------------------------------------
+
+/// Refund a Stripe payment (`POST /v1/refunds`, form-encoded:
+/// `payment_intent` + `amount` in minor units). `secret` is the
+/// merchant's Stripe secret key. Returns the provider refund id
+/// and Stripe's own status string (`"pending"` / `"succeeded"` /
+/// `"failed"` / `"canceled"`).
+pub fn stripe_refund<T: HttpTransport>(
+    transport: &T,
+    secret: &str,
+    req: &crate::types::RefundRequest,
+) -> Result<crate::types::RefundResult, GatewayError> {
+    let mut fields: Vec<(&str, &str)> = vec![("payment_intent", req.provider_ref.as_str())];
+    let amount = req.amount_minor.to_string();
+    fields.push(("amount", amount.as_str()));
+    if let Some(reason) = req.reason.as_deref().filter(|r| !r.trim().is_empty()) {
+        // Stripe only accepts a fixed reason vocabulary; free text
+        // goes in metadata instead of the `reason` field.
+        fields.push(("metadata[reason]", reason));
+    }
+    let spec = HttpRequestSpec {
+        method: "POST",
+        url: "https://api.stripe.com/v1/refunds".to_string(),
+        headers: vec![
+            ("Authorization".to_string(), format!("Bearer {secret}")),
+            (
+                "Content-Type".to_string(),
+                "application/x-www-form-urlencoded".to_string(),
+            ),
+        ],
+        body: form_body(&fields),
+    };
+    let body = execute(transport, &spec, "stripe")?;
+    let verdict: serde_json::Value = serde_json::from_str(&body)
+        .map_err(|e| GatewayError::Provider(format!("stripe refund parse: {e}")))?;
+    let id = verdict["id"]
+        .as_str()
+        .filter(|v| !v.trim().is_empty())
+        .ok_or_else(|| GatewayError::Provider("stripe refund: missing id".to_string()))?;
+    Ok(crate::types::RefundResult {
+        provider_refund_id: id.to_string(),
+        status: verdict["status"].as_str().unwrap_or_default().to_string(),
+    })
+}
+
+/// Refund a PayPal capture (`POST /v2/payments/captures/{id}/refund`).
+///
+/// The refund amount's currency is read back from the capture
+/// itself first (`GET /v2/payments/captures/{id}`), because a
+/// [`crate::types::RefundRequest`] carries minor units but no
+/// currency and PayPal requires the currency code beside the
+/// value — guessing a currency for a money movement is not an
+/// option. Returns the provider refund id and PayPal's status
+/// (`"COMPLETED"` / `"PENDING"` / …).
+pub fn paypal_refund_capture<T: HttpTransport>(
+    transport: &T,
+    config: &PayPalConfig,
+    req: &crate::types::RefundRequest,
+) -> Result<crate::types::RefundResult, GatewayError> {
+    let token_body = execute(transport, &config.token_request(), "paypal")?;
+    let token = parse_token(&token_body)?;
+    let capture_url = format!(
+        "{}/v2/payments/captures/{}",
+        config.base_url(),
+        form_encode(&req.provider_ref)
+    );
+    let capture_body = execute(
+        transport,
+        &HttpRequestSpec {
+            method: "GET",
+            url: capture_url.clone(),
+            headers: vec![(
+                "Authorization".to_string(),
+                format!("Bearer {}", token.access_token),
+            )],
+            body: String::new(),
+        },
+        "paypal",
+    )?;
+    let capture: serde_json::Value = serde_json::from_str(&capture_body)
+        .map_err(|e| GatewayError::Provider(format!("paypal capture parse: {e}")))?;
+    let currency = capture["amount"]["currency_code"]
+        .as_str()
+        .filter(|v| !v.trim().is_empty())
+        .ok_or_else(|| {
+            GatewayError::Provider("paypal capture: missing amount.currency_code".to_string())
+        })?;
+    let mut refund_body = serde_json::json!({
+        "amount": {
+            "value": major_amount(req.amount_minor),
+            "currency_code": currency,
+        }
+    });
+    if let Some(reason) = req.reason.as_deref().filter(|r| !r.trim().is_empty()) {
+        refund_body["note_to_payer"] =
+            serde_json::Value::String(reason.chars().take(255).collect());
+    }
+    let body = execute(
+        transport,
+        &HttpRequestSpec {
+            method: "POST",
+            url: format!("{capture_url}/refund"),
+            headers: vec![
+                (
+                    "Authorization".to_string(),
+                    format!("Bearer {}", token.access_token),
+                ),
+                ("Content-Type".to_string(), "application/json".to_string()),
+            ],
+            body: refund_body.to_string(),
+        },
+        "paypal",
+    )?;
+    let verdict: serde_json::Value = serde_json::from_str(&body)
+        .map_err(|e| GatewayError::Provider(format!("paypal refund parse: {e}")))?;
+    let id = verdict["id"]
+        .as_str()
+        .filter(|v| !v.trim().is_empty())
+        .ok_or_else(|| GatewayError::Provider("paypal refund: missing id".to_string()))?;
+    Ok(crate::types::RefundResult {
+        provider_refund_id: id.to_string(),
+        status: verdict["status"].as_str().unwrap_or_default().to_string(),
+    })
+}
+
+/// Refund a Razorpay payment
+/// (`POST /v1/payments/{payment_id}/refund`, Basic auth with the
+/// key pair, JSON body with the amount in minor units). Returns
+/// the provider refund id and Razorpay's status (`"pending"` /
+/// `"processed"` / `"failed"`).
+pub fn razorpay_refund<T: HttpTransport>(
+    transport: &T,
+    config: &RazorpayConfig,
+    req: &crate::types::RefundRequest,
+) -> Result<crate::types::RefundResult, GatewayError> {
+    use crate::paypal_checkout::base64_encode;
+    let mut payload = serde_json::json!({ "amount": req.amount_minor });
+    if let Some(reason) = req.reason.as_deref().filter(|r| !r.trim().is_empty()) {
+        payload["notes"] = serde_json::json!({ "reason": reason });
+    }
+    let spec = HttpRequestSpec {
+        method: "POST",
+        url: format!(
+            "https://api.razorpay.com/v1/payments/{}/refund",
+            form_encode(&req.provider_ref)
+        ),
+        headers: vec![
+            (
+                "Authorization".to_string(),
+                format!(
+                    "Basic {}",
+                    base64_encode(format!("{}:{}", config.key_id, config.key_secret).as_bytes())
+                ),
+            ),
+            ("Content-Type".to_string(), "application/json".to_string()),
+        ],
+        body: payload.to_string(),
+    };
+    let body = execute(transport, &spec, "razorpay")?;
+    let verdict: serde_json::Value = serde_json::from_str(&body)
+        .map_err(|e| GatewayError::Provider(format!("razorpay refund parse: {e}")))?;
+    let id = verdict["id"]
+        .as_str()
+        .filter(|v| !v.trim().is_empty())
+        .ok_or_else(|| GatewayError::Provider("razorpay refund: missing id".to_string()))?;
+    Ok(crate::types::RefundResult {
+        provider_refund_id: id.to_string(),
+        status: verdict["status"].as_str().unwrap_or_default().to_string(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -474,6 +927,195 @@ mod tests {
         .expect("config");
         let verdict = nagad_verify_payment(&transport, &config, "REF1").expect("verify");
         assert_eq!(verdict["status"], "Success");
+    }
+
+    // --- Challenge Wave 5: SSLCommerz + adapter refunds ---------
+
+    fn sslcommerz_config() -> SslcommerzConfig {
+        SslcommerzConfig::from_lookup(|name| match name {
+            "SSLCOMMERZ_STORE_ID" => Some("store123".to_string()),
+            "SSLCOMMERZ_STORE_PASSWORD" => Some("pass123".to_string()),
+            _ => None,
+        })
+        .expect("config")
+    }
+
+    #[test]
+    fn sslcommerz_requires_credentials() {
+        let err = SslcommerzConfig::from_lookup(|_| None).unwrap_err();
+        assert!(matches!(err, GatewayError::NotConfigured(_)), "{err}");
+        // Sandbox is the default host.
+        assert!(sslcommerz_config()
+            .session_init_request(
+                "500.00",
+                "BDT",
+                "MP-1",
+                "https://shop.example/ok",
+                "https://shop.example/fail",
+                "https://shop.example/cancel",
+                "https://shop.example/ipn",
+                "Order",
+            )
+            .url
+            .contains("sandbox.sslcommerz.com"));
+    }
+
+    #[test]
+    fn sslcommerz_session_create_returns_gateway_page_url() {
+        let transport = MockTransport::new(vec![(
+            200,
+            r#"{"status":"SUCCESS","sessionkey":"SK1","GatewayPageURL":"https://sandbox.sslcommerz.com/gwprocess/v4/gw.php?Q=pay&SESSIONKEY=SK1"}"#
+                .to_string(),
+        )]);
+        let session = sslcommerz_create_session(
+            &transport,
+            &sslcommerz_config(),
+            "500.00",
+            "BDT",
+            "MP-1",
+            "https://shop.example/ok",
+            "https://shop.example/fail",
+            "https://shop.example/cancel",
+            "https://shop.example/ipn",
+            "Order MP-1",
+        )
+        .expect("session");
+        assert!(session.gateway_page_url.contains("sslcommerz.com"));
+        assert_eq!(session.session_key.as_deref(), Some("SK1"));
+        let requests = transport.requests.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert!(requests[0].body.contains("store_id=store123"));
+        assert!(requests[0].body.contains("tran_id=MP-1"));
+        assert!(requests[0].body.contains("total_amount=500.00"));
+    }
+
+    #[test]
+    fn sslcommerz_session_failure_is_never_a_success() {
+        let transport = MockTransport::new(vec![(
+            200,
+            r#"{"status":"FAILED","failedreason":"Invalid Store"}"#.to_string(),
+        )]);
+        let err = sslcommerz_create_session(
+            &transport,
+            &sslcommerz_config(),
+            "500.00",
+            "BDT",
+            "MP-1",
+            "https://shop.example/ok",
+            "https://shop.example/fail",
+            "https://shop.example/cancel",
+            "https://shop.example/ipn",
+            "Order MP-1",
+        )
+        .unwrap_err();
+        assert!(matches!(err, GatewayError::Provider(_)), "{err}");
+    }
+
+    #[test]
+    fn sslcommerz_validate_returns_raw_verdict() {
+        let transport = MockTransport::new(vec![(
+            200,
+            r#"{"status":"VALID","tran_id":"MP-1","amount":"500.00","currency":"BDT"}"#.to_string(),
+        )]);
+        let verdict =
+            sslcommerz_validate(&transport, &sslcommerz_config(), "VAL1").expect("validate");
+        assert_eq!(verdict["status"], "VALID");
+        assert_eq!(verdict["tran_id"], "MP-1");
+        let requests = transport.requests.lock().unwrap();
+        assert!(requests[0].url.contains("val_id=VAL1"));
+    }
+
+    fn refund_req() -> crate::types::RefundRequest {
+        crate::types::RefundRequest {
+            provider_ref: "pi_123".to_string(),
+            amount_minor: 50_000,
+            reason: Some("customer asked".to_string()),
+        }
+    }
+
+    #[test]
+    fn stripe_refund_posts_payment_intent_and_amount() {
+        let transport = MockTransport::new(vec![(
+            200,
+            r#"{"id":"re_123","status":"succeeded"}"#.to_string(),
+        )]);
+        let result = stripe_refund(&transport, "sk_test_123", &refund_req()).expect("refund");
+        assert_eq!(result.provider_refund_id, "re_123");
+        assert_eq!(result.status, "succeeded");
+        let requests = transport.requests.lock().unwrap();
+        assert_eq!(requests[0].url, "https://api.stripe.com/v1/refunds");
+        assert!(requests[0].body.contains("payment_intent=pi_123"));
+        assert!(requests[0].body.contains("amount=50000"));
+    }
+
+    #[test]
+    fn paypal_refund_reads_capture_currency_then_refunds() {
+        let transport = MockTransport::new(vec![
+            (
+                200,
+                r#"{"access_token":"pp-tok","token_type":"Bearer","expires_in":3600}"#.to_string(),
+            ),
+            (
+                200,
+                r#"{"id":"CAP1","status":"COMPLETED","amount":{"value":"500.00","currency_code":"USD"}}"#
+                    .to_string(),
+            ),
+            (
+                201,
+                r#"{"id":"REF1","status":"COMPLETED"}"#.to_string(),
+            ),
+        ]);
+        let config = PayPalConfig::from_lookup(|name| match name {
+            "PAYPAL_CLIENT_ID" => Some("cid".to_string()),
+            "PAYPAL_CLIENT_SECRET" => Some("secret".to_string()),
+            _ => None,
+        })
+        .expect("config");
+        let mut req = refund_req();
+        req.provider_ref = "CAP1".to_string();
+        let result = paypal_refund_capture(&transport, &config, &req).expect("refund");
+        assert_eq!(result.provider_refund_id, "REF1");
+        assert_eq!(result.status, "COMPLETED");
+        let requests = transport.requests.lock().unwrap();
+        assert_eq!(requests.len(), 3);
+        assert!(requests[2]
+            .url
+            .ends_with("/v2/payments/captures/CAP1/refund"));
+        assert!(requests[2].body.contains("\"currency_code\":\"USD\""));
+        assert!(requests[2].body.contains("\"value\":\"500.00\""));
+    }
+
+    #[test]
+    fn razorpay_refund_posts_to_payment_refund_endpoint() {
+        let transport = MockTransport::new(vec![(
+            200,
+            r#"{"id":"rfnd_123","status":"processed"}"#.to_string(),
+        )]);
+        let config = RazorpayConfig::from_lookup(|name| match name {
+            "RAZORPAY_KEY_ID" => Some("rzp_test_abc".to_string()),
+            "RAZORPAY_KEY_SECRET" => Some("secret".to_string()),
+            _ => None,
+        })
+        .expect("config");
+        let mut req = refund_req();
+        req.provider_ref = "pay_123".to_string();
+        let result = razorpay_refund(&transport, &config, &req).expect("refund");
+        assert_eq!(result.provider_refund_id, "rfnd_123");
+        assert_eq!(result.status, "processed");
+        let requests = transport.requests.lock().unwrap();
+        assert_eq!(
+            requests[0].url,
+            "https://api.razorpay.com/v1/payments/pay_123/refund"
+        );
+        assert!(requests[0].body.contains("\"amount\":50000"));
+    }
+
+    #[test]
+    fn major_amount_formats_minor_units_exactly() {
+        assert_eq!(major_amount(50_000), "500.00");
+        assert_eq!(major_amount(125_050), "1250.50");
+        assert_eq!(major_amount(5), "0.05");
+        assert_eq!(major_amount(0), "0.00");
     }
 }
 
