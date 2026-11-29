@@ -459,6 +459,17 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/admin/plugins/:id/logs",
             get(plugins_admin::plugin_logs),
         )
+        // Challenge Wave 3: admin parity lists + gateway summary.
+        .route(
+            "/api/v1/admin/transactions",
+            get(admin::list_admin_transactions),
+        )
+        .route("/api/v1/admin/sms", get(admin::list_admin_sms))
+        .route("/api/v1/admin/disputes", get(admin::list_admin_disputes))
+        .route(
+            "/api/v1/admin/gateways/summary",
+            get(admin::gateway_summary),
+        )
         .route("/api/v1/admin/audit", get(admin::list_audit))
         .route(
             "/api/v1/admin/settings",

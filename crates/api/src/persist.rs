@@ -27,7 +27,7 @@
 //! payment_links, invoices, webhook_events, deliveries, plans,
 //! subscriptions, refunds, settlements, disputes, notifications,
 //! audit_log, used_trx, risk_assessments, kyc_profiles,
-//! merchant_settings, refresh_tokens.
+//! merchant_settings, refresh_tokens, sms_log.
 
 use std::collections::HashMap;
 
@@ -69,6 +69,7 @@ pub const COLLECTIONS: &[&str] = &[
     "plugin_configs",
     "plugin_enabled",
     "plugin_kv",
+    "sms_log",
 ];
 
 fn to_value<T: Serialize>(item: &T) -> serde_json::Value {
@@ -260,6 +261,7 @@ pub async fn collect(state: &AppState) -> Vec<(&'static str, CollectionData)> {
             .map(|(k, v)| (k.clone(), serde_json::Value::String(v.clone())))
             .collect(),
     ));
+    out.push(("sms_log", vec_entries(&state.sms_log.read().await)));
     out
 }
 
@@ -453,6 +455,7 @@ pub async fn apply(state: &AppState, collection: &str, entries: &CollectionData)
                 }
             }
         }
+        "sms_log" => apply_vec(&state.sms_log, entries).await,
         _ => {}
     }
 }

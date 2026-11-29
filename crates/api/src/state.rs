@@ -42,6 +42,53 @@ use miraclepay_domain::{transaction, webhook};
 use miraclepay_gateways::registry::GatewayRegistry;
 use miraclepay_gateways::types::GatewayConfig;
 
+/// Maximum number of entries kept in the SMS ingest log
+/// (Challenge Wave 3). The log is an operator debugging aid, not an
+/// archive: once it holds this many entries the oldest are dropped
+/// (FIFO) so memory stays bounded.
+pub const SMS_LOG_CAP: usize = 5000;
+
+/// One recorded SMS ingest (Challenge Wave 3): every authenticated
+/// `POST /api/v1/sms` call lands here with the structured parse and
+/// the verification outcome, so administrators can inspect what a
+/// merchant's device forwarded — including the parsed balance —
+/// from the admin SMS viewer. The body is truncated to 500
+/// characters at record time.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SmsLogEntry {
+    /// Unique identifier of this log entry (`sms_…`).
+    pub id: String,
+    /// Merchant whose device key authenticated the ingest.
+    pub merchant_id: String,
+    /// The message's sender, exactly as forwarded.
+    pub sender: String,
+    /// The message body, truncated to at most 500 characters.
+    pub body: String,
+    /// Gateway identified by the parser, when one was recognised.
+    pub gateway: Option<String>,
+    /// Parsed payment amount in minor units, when stated.
+    pub amount_minor: Option<i64>,
+    /// Parsed provider transaction id, when carried.
+    pub trx_id: Option<String>,
+    /// Parsed post-transaction balance in minor units, when stated.
+    pub balance_minor: Option<i64>,
+    /// Verification outcome: `verified`, `probable`, `duplicate`,
+    /// `unmatched`, or `not_payment`.
+    pub outcome: String,
+    /// When the message was received on the device (as forwarded).
+    pub received_at: chrono::DateTime<Utc>,
+}
+
+/// Append `entry` to the SMS log, dropping the oldest entries so
+/// the log never exceeds [`SMS_LOG_CAP`] (FIFO trim).
+pub fn push_sms_log(log: &mut Vec<SmsLogEntry>, entry: SmsLogEntry) {
+    log.push(entry);
+    if log.len() > SMS_LOG_CAP {
+        let excess = log.len() - SMS_LOG_CAP;
+        log.drain(0..excess);
+    }
+}
+
 /// The canonical shared state of the MiraclePay API.
 ///
 /// See the module documentation for the storage model. Every field
@@ -87,6 +134,9 @@ pub struct AppState {
     pub notifications: Arc<RwLock<Vec<notification::Notification>>>,
     /// Append-only audit log, oldest first.
     pub audit_log: Arc<RwLock<Vec<audit::AuditEntry>>>,
+    /// SMS ingest log (Challenge Wave 3), oldest first, capped at
+    /// [`SMS_LOG_CAP`] entries with FIFO trim (see [`push_sms_log`]).
+    pub sms_log: Arc<RwLock<Vec<SmsLogEntry>>>,
     /// Refresh tokens (Wave 25), keyed by the SHA-256 hash of the
     /// raw token; the raw token is never stored.
     pub refresh_tokens: Arc<RwLock<HashMap<String, crate::refresh::RefreshRecord>>>,
@@ -165,6 +215,7 @@ impl AppState {
             deliveries: Arc::new(RwLock::new(Vec::new())),
             notifications: Arc::new(RwLock::new(Vec::new())),
             audit_log: Arc::new(RwLock::new(Vec::new())),
+            sms_log: Arc::new(RwLock::new(Vec::new())),
             refresh_tokens: Arc::new(RwLock::new(HashMap::new())),
             auth_tokens: Arc::new(RwLock::new(HashMap::new())),
             merchant_members: Arc::new(RwLock::new(HashMap::new())),
@@ -392,5 +443,49 @@ impl AppState {
             created_at: Utc::now(),
         };
         users.insert(id, admin);
+    }
+}
+
+#[cfg(test)]
+mod sms_log_tests {
+    use super::*;
+
+    fn entry(n: usize) -> SmsLogEntry {
+        SmsLogEntry {
+            id: format!("sms_{n}"),
+            merchant_id: "mch_1".to_string(),
+            sender: "bKash".to_string(),
+            body: "body".to_string(),
+            gateway: Some("bkash".to_string()),
+            amount_minor: Some(100_00),
+            trx_id: None,
+            balance_minor: None,
+            outcome: "unmatched".to_string(),
+            received_at: Utc::now(),
+        }
+    }
+
+    #[test]
+    fn push_sms_log_caps_with_fifo_trim() {
+        let mut log = Vec::new();
+        for n in 0..(SMS_LOG_CAP + 5) {
+            push_sms_log(&mut log, entry(n));
+        }
+        assert_eq!(log.len(), SMS_LOG_CAP);
+        // The five oldest entries were dropped, in order.
+        assert_eq!(log.first().map(|e| e.id.as_str()), Some("sms_5"));
+        assert_eq!(
+            log.last().map(|e| e.id.as_str()),
+            Some(format!("sms_{}", SMS_LOG_CAP + 4)).as_deref()
+        );
+    }
+
+    #[test]
+    fn push_sms_log_under_cap_keeps_everything() {
+        let mut log = Vec::new();
+        push_sms_log(&mut log, entry(1));
+        push_sms_log(&mut log, entry(2));
+        assert_eq!(log.len(), 2);
+        assert_eq!(log[0].id, "sms_1");
     }
 }

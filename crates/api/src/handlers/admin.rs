@@ -22,10 +22,13 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
 use miraclepay_domain::audit::AuditEntry;
+use miraclepay_domain::kyc::KycStatus;
 use miraclepay_domain::merchant::{Merchant, MerchantStatus};
 use miraclepay_domain::money::Currency;
+use miraclepay_domain::refund::RefundStatus;
 use miraclepay_domain::settings::{PlatformSettings, MAX_FEE_BPS};
 use miraclepay_domain::stats::{compute_stats, DashboardStats};
+use miraclepay_domain::transaction::Transaction;
 use miraclepay_domain::user::User;
 
 use crate::auth_middleware::AuthUser;
@@ -79,6 +82,19 @@ pub struct PlatformStats {
     pub total_users: u64,
     /// Total number of registered merchants.
     pub total_merchants: u64,
+    /// Challenge Wave 3 attention counter: KYC profiles still
+    /// waiting for an admin decision.
+    pub pending_kyc_count: u64,
+    /// Challenge Wave 3 attention counter: disputes that are not
+    /// yet decided (opened or under review).
+    pub open_disputes_count: u64,
+    /// Challenge Wave 3 attention counter: transactions whose risk
+    /// score is ≥ 30 (the same threshold as
+    /// [`fraud_flagged`]).
+    pub fraud_flagged_count: u64,
+    /// Challenge Wave 3 attention counter: refunds still in the
+    /// `pending` state.
+    pub pending_refunds_count: u64,
 }
 
 /// `GET /admin/stats` — platform-wide statistics for administrators.
@@ -101,11 +117,43 @@ pub async fn platform_stats(
     let stats = compute_stats(&txs, &rfs, Currency::BDT);
     let total_users = state.users.read().await.len() as u64;
     let total_merchants = state.merchants.read().await.len() as u64;
+    // Challenge Wave 3: attention counters — the queues an operator
+    // must act on, counted with the same rules as their list
+    // endpoints so a card and its page can never disagree.
+    let pending_kyc_count = state
+        .kyc_profiles
+        .read()
+        .await
+        .values()
+        .filter(|profile| profile.status == KycStatus::Pending)
+        .count() as u64;
+    let open_disputes_count = state
+        .disputes
+        .read()
+        .await
+        .values()
+        .filter(|dispute| !dispute.status.is_terminal())
+        .count() as u64;
+    let fraud_flagged_count = state
+        .risk_assessments
+        .read()
+        .await
+        .values()
+        .filter(|assessment| assessment.score >= 30)
+        .count() as u64;
+    let pending_refunds_count = rfs
+        .iter()
+        .filter(|refund| refund.status == RefundStatus::Pending)
+        .count() as u64;
 
     Ok(Json(PlatformStats {
         stats,
         total_users,
         total_merchants,
+        pending_kyc_count,
+        open_disputes_count,
+        fraud_flagged_count,
+        pending_refunds_count,
     }))
 }
 
@@ -369,6 +417,268 @@ pub async fn list_audit(
         entries.truncate(query.limit.unwrap_or(DEFAULT_LIMIT));
     }
     Ok(Json(entries))
+}
+
+/// Serialised (snake_case) status label of a transaction, for the
+/// `status` filter — same approach as the disputes list.
+fn tx_status_label(tx: &Transaction) -> String {
+    serde_json::to_value(tx.status)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .unwrap_or_default()
+}
+
+/// Query parameters for [`list_admin_transactions`].
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct AdminTransactionsQuery {
+    /// Only transactions in this status (serialised snake_case,
+    /// e.g. `"completed"`).
+    pub status: Option<String>,
+    /// Only transactions on this gateway id (e.g. `"bkash"`).
+    pub gateway: Option<String>,
+    /// Only transactions of this merchant.
+    pub merchant_id: Option<String>,
+    /// Case-insensitive substring matched against the transaction
+    /// id, customer email / phone, and provider transaction id.
+    pub q: Option<String>,
+    /// Maximum number of records to return (default 50, clamped
+    /// to 1..=200).
+    pub limit: Option<usize>,
+    /// Number of records to skip from the start of the list.
+    pub offset: Option<usize>,
+}
+
+/// `GET /admin/transactions` (Challenge Wave 3) — the platform-wide
+/// transaction list for administrators: every merchant's
+/// transactions, newest first, with `status` / `gateway` /
+/// `merchant_id` / `q` filters and `limit`/`offset` pagination.
+/// Each item is the stored transaction plus `merchant_name` and
+/// `fraud_score` (the Wave 39 risk score, when one was assessed).
+/// Response: `{ items, total, limit, offset }` where `total` is
+/// the filtered count before pagination.
+pub async fn list_admin_transactions(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(query): Query<AdminTransactionsQuery>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&auth)?;
+
+    let mut txs: Vec<Transaction> = state.transactions.read().await.values().cloned().collect();
+    if let Some(status) = query.status.as_deref() {
+        let wanted = status.trim().to_ascii_lowercase();
+        txs.retain(|tx| tx_status_label(tx) == wanted);
+    }
+    if let Some(gateway) = query.gateway.as_deref() {
+        let wanted = gateway.trim().to_ascii_lowercase();
+        txs.retain(|tx| tx.gateway.to_ascii_lowercase() == wanted);
+    }
+    if let Some(merchant_id) = query.merchant_id.as_deref() {
+        txs.retain(|tx| tx.merchant_id == merchant_id);
+    }
+    if let Some(q) = query.q.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
+        let needle = q.to_ascii_lowercase();
+        txs.retain(|tx| {
+            tx.id.to_ascii_lowercase().contains(&needle)
+                || tx
+                    .customer_email
+                    .as_deref()
+                    .map(|v| v.to_ascii_lowercase().contains(&needle))
+                    .unwrap_or(false)
+                || tx
+                    .customer_phone
+                    .as_deref()
+                    .map(|v| v.to_ascii_lowercase().contains(&needle))
+                    .unwrap_or(false)
+                || tx
+                    .provider_trx_id
+                    .as_deref()
+                    .map(|v| v.to_ascii_lowercase().contains(&needle))
+                    .unwrap_or(false)
+        });
+    }
+    txs.sort_by_key(|tx| std::cmp::Reverse(tx.created_at));
+    let total = txs.len();
+    let limit = query.limit.unwrap_or(50).clamp(1, 200);
+    let offset = query.offset.unwrap_or(0);
+
+    let merchants = state.merchants.read().await;
+    let assessments = state.risk_assessments.read().await;
+    let items: Vec<serde_json::Value> = txs
+        .into_iter()
+        .skip(offset)
+        .take(limit)
+        .map(|tx| {
+            let mut item = serde_json::to_value(&tx).unwrap_or(serde_json::Value::Null);
+            if let Some(object) = item.as_object_mut() {
+                object.insert(
+                    "merchant_name".to_string(),
+                    merchants
+                        .get(&tx.merchant_id)
+                        .map(|merchant| serde_json::json!(merchant.business_name))
+                        .unwrap_or(serde_json::Value::Null),
+                );
+                object.insert(
+                    "fraud_score".to_string(),
+                    assessments
+                        .get(&tx.id)
+                        .map(|assessment| serde_json::json!(assessment.score))
+                        .unwrap_or(serde_json::Value::Null),
+                );
+            }
+            item
+        })
+        .collect();
+    Ok(Json(serde_json::json!({
+        "items": items,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+    })))
+}
+
+/// Query parameters for [`list_admin_sms`].
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct AdminSmsQuery {
+    /// Only entries ingested for this merchant.
+    pub merchant_id: Option<String>,
+    /// Only entries with this verification outcome (e.g.
+    /// `"verified"`, `"unmatched"`, `"not_payment"`).
+    pub outcome: Option<String>,
+    /// Maximum number of records to return (default 50, clamped
+    /// to 1..=200).
+    pub limit: Option<usize>,
+    /// Number of records to skip from the start of the list.
+    pub offset: Option<usize>,
+}
+
+/// `GET /admin/sms` (Challenge Wave 3) — the SMS ingest log for
+/// administrators, newest first, with `merchant_id` / `outcome`
+/// filters and `limit`/`offset` pagination. Response:
+/// `{ items, total, limit, offset }`.
+pub async fn list_admin_sms(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(query): Query<AdminSmsQuery>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&auth)?;
+
+    let log = state.sms_log.read().await;
+    let mut entries: Vec<crate::state::SmsLogEntry> = log
+        .iter()
+        .rev()
+        .filter(|entry| match query.merchant_id.as_deref() {
+            Some(mid) => entry.merchant_id == mid,
+            None => true,
+        })
+        .filter(|entry| match query.outcome.as_deref() {
+            Some(outcome) => entry.outcome == outcome,
+            None => true,
+        })
+        .cloned()
+        .collect();
+    let total = entries.len();
+    let limit = query.limit.unwrap_or(50).clamp(1, 200);
+    let offset = query.offset.unwrap_or(0);
+    entries = entries.into_iter().skip(offset).take(limit).collect();
+    Ok(Json(serde_json::json!({
+        "items": entries,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+    })))
+}
+
+/// Query parameters for [`list_admin_disputes`].
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct AdminDisputesQuery {
+    /// Only disputes in this status (serialised snake_case, e.g.
+    /// `"opened"`, `"under_review"`, `"won"`, `"lost"`).
+    pub status: Option<String>,
+    /// Maximum number of records to return (default 50, clamped
+    /// to 1..=200).
+    pub limit: Option<usize>,
+    /// Number of records to skip from the start of the list.
+    pub offset: Option<usize>,
+}
+
+/// `GET /admin/disputes` (Challenge Wave 3) — every dispute on the
+/// platform for administrators, newest first, with an optional
+/// `status` filter and `limit`/`offset` pagination. Items are the
+/// same `DisputeView` shape the merchant dispute list returns, so
+/// the admin UI can feed a row straight into the existing
+/// `POST /admin/disputes/:id/decide` endpoint. Response:
+/// `{ items, total, limit, offset }`.
+pub async fn list_admin_disputes(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(query): Query<AdminDisputesQuery>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&auth)?;
+
+    let mut disputes: Vec<miraclepay_domain::dispute::Dispute> =
+        state.disputes.read().await.values().cloned().collect();
+    if let Some(status) = query.status.as_deref() {
+        let wanted = status.trim().to_ascii_lowercase();
+        disputes
+            .retain(|dispute| crate::handlers::disputes::status_label(dispute.status) == wanted);
+    }
+    disputes.sort_by_key(|dispute| std::cmp::Reverse(dispute.opened_at));
+    let total = disputes.len();
+    let limit = query.limit.unwrap_or(50).clamp(1, 200);
+    let offset = query.offset.unwrap_or(0);
+    let mut items = Vec::new();
+    for dispute in disputes.into_iter().skip(offset).take(limit) {
+        items.push(crate::handlers::disputes::dispute_view(&state, dispute).await);
+    }
+    Ok(Json(serde_json::json!({
+        "items": items,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+    })))
+}
+
+/// `GET /admin/gateways/summary` (Challenge Wave 3) — the platform
+/// gateway view: for every gateway id that at least one merchant
+/// has configured, how many merchants configured it and on how
+/// many of those configurations it is enabled. Aggregated over
+/// the stored `gateway_configs`; gateways nobody configured are
+/// absent (they have no platform footprint yet). Response:
+/// `{ gateways: [{ gateway, merchants_configured, enabled_count }] }`,
+/// sorted by gateway id.
+pub async fn gateway_summary(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&auth)?;
+
+    let configs = state.gateway_configs.read().await;
+    let mut by_gateway: std::collections::BTreeMap<
+        String,
+        (std::collections::HashSet<String>, u64),
+    > = std::collections::BTreeMap::new();
+    for (merchant_id, merchant_configs) in configs.iter() {
+        for config in merchant_configs {
+            let entry = by_gateway
+                .entry(config.gateway.as_str().to_string())
+                .or_default();
+            entry.0.insert(merchant_id.clone());
+            if config.enabled {
+                entry.1 += 1;
+            }
+        }
+    }
+    let gateways: Vec<serde_json::Value> = by_gateway
+        .into_iter()
+        .map(|(gateway, (merchants, enabled_count))| {
+            serde_json::json!({
+                "gateway": gateway,
+                "merchants_configured": merchants.len(),
+                "enabled_count": enabled_count,
+            })
+        })
+        .collect();
+    Ok(Json(serde_json::json!({ "gateways": gateways })))
 }
 
 /// `GET /admin/settings` — read the current platform settings.

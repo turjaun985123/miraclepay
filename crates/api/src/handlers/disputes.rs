@@ -33,7 +33,7 @@ use crate::state::AppState;
 
 /// Serialised (snake_case) form of a dispute status, used for the
 /// `status` query filter (same approach as `transactions`).
-fn status_label(status: DisputeStatus) -> String {
+pub(crate) fn status_label(status: DisputeStatus) -> String {
     serde_json::to_value(status)
         .ok()
         .and_then(|value| value.as_str().map(str::to_owned))
@@ -67,7 +67,7 @@ pub struct DisputeView {
 
 /// Build a [`DisputeView`] by joining the transaction + merchant
 /// display fields onto `dispute` (missing joins yield `null`s).
-async fn dispute_view(state: &AppState, dispute: Dispute) -> DisputeView {
+pub(crate) async fn dispute_view(state: &AppState, dispute: Dispute) -> DisputeView {
     let merchant_name = {
         let merchants = state.merchants.read().await;
         merchants

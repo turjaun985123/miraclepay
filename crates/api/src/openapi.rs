@@ -742,6 +742,34 @@ const ROUTES: &[(&str, &[&str], &str, &str, bool)] = &[
         true,
     ),
     (
+        "/api/v1/admin/transactions",
+        &["get"],
+        "Platform transaction list with filters (admin)",
+        "Admin",
+        true,
+    ),
+    (
+        "/api/v1/admin/sms",
+        &["get"],
+        "SMS ingest log (admin)",
+        "Admin",
+        true,
+    ),
+    (
+        "/api/v1/admin/disputes",
+        &["get"],
+        "All disputes, status-filterable (admin)",
+        "Admin",
+        true,
+    ),
+    (
+        "/api/v1/admin/gateways/summary",
+        &["get"],
+        "Per-gateway configured / enabled merchant counts (admin)",
+        "Admin",
+        true,
+    ),
+    (
         "/api/v1/admin/audit",
         &["get"],
         "Audit log (admin)",
@@ -968,10 +996,12 @@ mod tests {
         // Wave 113 — 111 operations in this table plus
         // GET /openapi.json itself and the pre-existing admin
         // user list counted once. v0.0.4 Stream C added one route
-        // (GET /settlements/{id}) and its table entry.
+        // (GET /settlements/{id}) and its table entry. Challenge
+        // Wave 3 added four admin GET operations (transactions,
+        // sms, disputes, gateways summary).
         // If you add a route, add it to ROUTES above and update
         // this number.
-        assert_eq!(operation_count(), 123);
+        assert_eq!(operation_count(), 127);
     }
 
     #[test]

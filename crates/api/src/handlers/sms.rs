@@ -156,6 +156,65 @@ pub async fn receive_sms(
     let api_key = authenticate_device(&state, &headers).await?;
     let merchant_id = api_key.merchant_id.clone();
 
+    // Challenge Wave 3: parse once for the SMS log; the inner
+    // handler re-parses where it needs the fields for settlement.
+    let parsed = parse_incoming(&sms).ok();
+    let result = receive_sms_inner(&state, &merchant_id, &sms).await;
+    if let Ok((_, body)) = &result {
+        let reported = body["outcome"].as_str().unwrap_or("unmatched");
+        // The plugin fallback reports a natively not-payment SMS
+        // as "unmatched" when no plugin matches either; the log
+        // keeps the more precise native label (an unparseable
+        // message is exactly the not-payment case).
+        let outcome = if reported == "unmatched" && parsed.is_none() {
+            "not_payment"
+        } else {
+            reported
+        };
+        record_sms_log(&state, &merchant_id, &sms, parsed.as_ref(), outcome).await;
+    }
+    result
+}
+
+/// Record one authenticated ingest in the SMS log (Challenge
+/// Wave 3). Logging never fails the ingest: the verification
+/// result is already decided by the time this runs.
+async fn record_sms_log(
+    state: &AppState,
+    merchant_id: &str,
+    sms: &IncomingSms,
+    parsed: Option<&miraclepay_sms_verify::types::ParsedSms>,
+    outcome: &str,
+) {
+    let entry = crate::state::SmsLogEntry {
+        id: ids::new_id("sms"),
+        merchant_id: merchant_id.to_string(),
+        sender: sms.sender.clone(),
+        body: sms.body.chars().take(500).collect(),
+        gateway: parsed
+            .and_then(|p| p.gateway)
+            .map(|g| g.as_str().to_string()),
+        amount_minor: parsed.and_then(|p| p.amount_minor),
+        trx_id: parsed.and_then(|p| p.trx_id.clone()),
+        balance_minor: parsed.and_then(|p| p.balance_minor),
+        outcome: outcome.to_string(),
+        received_at: sms.received_at,
+    };
+    let mut log = state.sms_log.write().await;
+    crate::state::push_sms_log(&mut log, entry);
+}
+
+/// The verification pipeline proper, split out of [`receive_sms`]
+/// so the wrapper can log every authenticated ingest uniformly.
+async fn receive_sms_inner(
+    state: &AppState,
+    merchant_id: &str,
+    sms: &IncomingSms,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
+    let merchant_id = merchant_id.to_string();
+    let state = state.clone();
+    let sms = sms.clone();
+
     // Snapshot the merchant's open transactions: only payments still
     // awaiting confirmation (Pending or Processing) can be settled
     // by an SMS. Transactions of every other merchant are invisible
