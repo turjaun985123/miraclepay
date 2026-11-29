@@ -141,6 +141,13 @@ public final class SmsReceiver extends BroadcastReceiver {
             // are counted as filtered (Wave 110) and ignored.
             if (!config.isSenderAllowed(entry.getKey())) {
                 stats.recordFiltered();
+                // Challenge Wave 7: filtered messages are completed
+                // attempts too — log them to the history screen at the
+                // same point the stats counter is updated.
+                new HistoryStore(context).record(entry.getKey(),
+                        entry.getValue().body.toString(),
+                        HistoryStore.OUTCOME_FILTERED,
+                        context.getString(R.string.history_filtered_reason));
                 Log.i(TAG, "SMS from " + entry.getKey()
                         + " skipped by the allowed-senders filter");
                 continue;

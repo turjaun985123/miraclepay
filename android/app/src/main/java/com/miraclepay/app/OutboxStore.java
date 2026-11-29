@@ -115,6 +115,21 @@ public final class OutboxStore {
         return out;
     }
 
+    /** The entry with this id, or null if it is no longer queued. */
+    public synchronized Entry getById(String id) {
+        for (Entry entry : list()) {
+            if (entry.id.equals(id)) {
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    /** Remove an entry outright (Challenge Wave 7 per-item Delete). */
+    public synchronized void remove(String id) {
+        markDone(id);
+    }
+
     /** Remove an entry (delivered). */
     public synchronized void markDone(String id) {
         List<Entry> entries = list();

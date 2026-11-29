@@ -122,6 +122,9 @@ public class SmsForwardWorker extends Worker {
         // Wave 110: cumulative history counters, updated alongside
         // the outbox outcome reporting below.
         StatsStore stats = new StatsStore(getApplicationContext());
+        // Challenge Wave 7: completed attempts are also logged to the
+        // delivered-history screen, at the same points stats update.
+        HistoryStore history = new HistoryStore(getApplicationContext());
 
         // A forward with no sender or no body is not a real SMS and
         // the backend can only reject it; fail permanently instead of
@@ -129,8 +132,11 @@ public class SmsForwardWorker extends Worker {
         if (sender == null || sender.trim().isEmpty()
                 || body == null || body.trim().isEmpty()) {
             Log.w(TAG, "Dropping SMS forward with missing sender or body");
-            stats.recordFailure(getApplicationContext()
-                    .getString(R.string.failure_missing_sender_or_body));
+            String missingReason = getApplicationContext()
+                    .getString(R.string.failure_missing_sender_or_body);
+            stats.recordFailure(missingReason);
+            history.record(sender, body, HistoryStore.OUTCOME_FAILED, missingReason);
+            Notify.notifyFailure(getApplicationContext(), missingReason);
             return Result.failure();
         }
 
@@ -155,6 +161,8 @@ public class SmsForwardWorker extends Worker {
                 outbox.markFailed(outboxId, notConfigured);
             }
             stats.recordFailure(notConfigured);
+            history.record(sender, body, HistoryStore.OUTCOME_FAILED, notConfigured);
+            Notify.notifyFailure(getApplicationContext(), notConfigured);
             return Result.failure();
         }
 
@@ -171,6 +179,7 @@ public class SmsForwardWorker extends Worker {
                 outbox.markDone(outboxId);
             }
             stats.recordSuccess();
+            history.record(sender, body, HistoryStore.OUTCOME_DELIVERED, null);
             return Result.success();
         }
 
@@ -188,6 +197,8 @@ public class SmsForwardWorker extends Worker {
                 outbox.markFailed(outboxId, httpFailure);
             }
             stats.recordFailure(httpFailure);
+            history.record(sender, body, HistoryStore.OUTCOME_FAILED, httpFailure);
+            Notify.notifyFailure(getApplicationContext(), httpFailure);
             return Result.failure();
         }
 

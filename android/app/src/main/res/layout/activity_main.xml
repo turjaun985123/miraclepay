@@ -152,6 +152,14 @@
                     </LinearLayout>
 
                     <TextView
+                        android:id="@+id/statsTodayText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_12"
+                        android:textAppearance="?attr/textAppearanceBodyMedium"
+                        tools:text="Today — Forwarded 2 · Failed 0 · Filtered 1" />
+
+                    <TextView
                         android:id="@+id/statsLastText"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -223,6 +231,14 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="@dimen/space_12"
                         android:text="@string/grant_sms_permission" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/permissionSettingsButton"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_8"
+                        android:text="@string/open_app_settings" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -352,8 +368,17 @@
                     style="@style/Widget.Material3.Button.TonalButton"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:layout_marginEnd="@dimen/space_8"
                     android:layout_weight="1"
                     android:text="@string/test_connection" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/historyButton"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/history" />
             </LinearLayout>
         </LinearLayout>
     </ScrollView>

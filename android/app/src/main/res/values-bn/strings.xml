@@ -86,4 +86,27 @@
     <string name="notify_channel_name">SMS ফরওয়ার্ডিং</string>
     <string name="notify_channel_description">MiraclePay যখন একটি পেমেন্ট SMS ফরওয়ার্ড করে তখন দেখানো হয়।</string>
     <string name="notify_forwarding_text">পেমেন্ট SMS ফরওয়ার্ড করা হচ্ছে…</string>
+
+    <!-- Challenge Wave 7: history, failure alerts, permission
+         rationale, per-item outbox actions, daily stats -->
+    <string name="history">ইতিহাস</string>
+    <string name="history_title">ফরওয়ার্ডিং ইতিহাস</string>
+    <string name="history_empty">এখনো কোনো ফরওয়ার্ডিং ইতিহাস নেই। সম্পন্ন ফরওয়ার্ডগুলো এখানে দেখা যাবে।</string>
+    <string name="history_delivered">পৌঁছেছে</string>
+    <string name="history_failed">ব্যর্থ</string>
+    <string name="history_filtered">বাদ পড়েছে</string>
+    <string name="history_filtered_reason">প্রেরক অনুমোদিত তালিকায় নেই</string>
+    <string name="notify_alerts_channel_name">ফরওয়ার্ডিং সতর্কতা</string>
+    <string name="notify_alerts_channel_description">একটি পেমেন্ট SMS ফরওয়ার্ড করা না গেলে দেখানো হয়।</string>
+    <string name="notify_failure_title">ফরওয়ার্ডিং ব্যর্থ হয়েছে</string>
+    <string name="permission_rationale_title">MiraclePay-এর কেন SMS অ্যাক্সেস প্রয়োজন</string>
+    <string name="permission_rationale_body">MiraclePay এই ফোনে আসা পেমেন্ট SMS পড়ে আপনার নিজের সার্ভারে ফরওয়ার্ড করে, যাতে পেমেন্ট স্বয়ংক্রিয়ভাবে যাচাই করা যায়। মেসেজ শুধু Settings-এ আপনার কনফিগার করা সার্ভারেই পাঠানো হয়।</string>
+    <string name="permission_rationale_continue">চালিয়ে যান</string>
+    <string name="cancel">বাতিল</string>
+    <string name="open_app_settings">অ্যাপ সেটিংস খুলুন</string>
+    <string name="delete">মুছে ফেলুন</string>
+    <string name="copy">কপি করুন</string>
+    <string name="body_copied">মেসেজ কপি হয়েছে।</string>
+    <string name="outbox_item_deleted">কিউ থেকে সরানো হয়েছে।</string>
+    <string name="stats_today_summary">আজ — ফরওয়ার্ড হয়েছে %1$d · ব্যর্থ %2$d · বাদ পড়েছে %3$d</string>
 </resources>

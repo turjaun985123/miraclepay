@@ -18,9 +18,14 @@ package com.miraclepay.app;
 //     statusCode and errorMessage. Always call it off the UI thread.
 
 import android.Manifest;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.view.View;
 import android.text.format.DateUtils;
 import android.widget.Button;
@@ -55,6 +60,7 @@ public class MainActivity extends AppCompatActivity {
     private TextView statsFailedText;
     private TextView statsFilteredText;
     private TextView statsLastText;
+    private TextView statsTodayText;
     private View permissionBanner;
     private View batteryBanner;
     private TextView queueEmptyText;
@@ -66,6 +72,8 @@ public class MainActivity extends AppCompatActivity {
     private Button settingsButton;
     private Button testButton;
     private Button permissionButton;
+    private Button permissionSettingsButton;
+    private Button historyButton;
     private Button batteryButton;
     private Button retryButton;
 
@@ -83,11 +91,43 @@ public class MainActivity extends AppCompatActivity {
         statsFailedText = findViewById(R.id.statsFailedText);
         statsFilteredText = findViewById(R.id.statsFilteredText);
         statsLastText = findViewById(R.id.statsLastText);
+        statsTodayText = findViewById(R.id.statsTodayText);
         permissionBanner = findViewById(R.id.permissionBanner);
         batteryBanner = findViewById(R.id.batteryBanner);
         queueEmptyText = findViewById(R.id.queueEmptyText);
         outboxList = findViewById(R.id.outboxList);
         outboxAdapter = new OutboxAdapter();
+        // Challenge Wave 7: per-item outbox actions.
+        outboxAdapter.setListener(new OutboxAdapter.Listener() {
+            @Override
+            public void onRetryItem(OutboxStore.Entry entry) {
+                OutboxStore store = new OutboxStore(MainActivity.this);
+                store.markRetrying(entry.id);
+                Forwarder.enqueue(MainActivity.this, entry.id, entry.sender,
+                        entry.body, entry.receivedAtMillis, entry.simSlot);
+                showSnackbar(getResources().getQuantityString(
+                        R.plurals.retrying_messages, 1, 1));
+                refreshStatus();
+            }
+
+            @Override
+            public void onDeleteItem(OutboxStore.Entry entry) {
+                new OutboxStore(MainActivity.this).remove(entry.id);
+                showSnackbar(getString(R.string.outbox_item_deleted));
+                refreshStatus();
+            }
+
+            @Override
+            public void onCopyItem(OutboxStore.Entry entry) {
+                ClipboardManager clipboard = (ClipboardManager)
+                        getSystemService(Context.CLIPBOARD_SERVICE);
+                if (clipboard != null) {
+                    clipboard.setPrimaryClip(ClipData.newPlainText(
+                            getString(R.string.history_title), entry.body));
+                    showSnackbar(getString(R.string.body_copied));
+                }
+            }
+        });
         outboxList.setLayoutManager(new LinearLayoutManager(this));
         outboxList.setAdapter(outboxAdapter);
         testProgress = findViewById(R.id.testProgress);
@@ -96,6 +136,8 @@ public class MainActivity extends AppCompatActivity {
         settingsButton = findViewById(R.id.settingsButton);
         testButton = findViewById(R.id.testButton);
         permissionButton = findViewById(R.id.permissionButton);
+        permissionSettingsButton = findViewById(R.id.permissionSettingsButton);
+        historyButton = findViewById(R.id.historyButton);
         batteryButton = findViewById(R.id.batteryButton);
         retryButton = findViewById(R.id.retryButton);
 
@@ -105,6 +147,9 @@ public class MainActivity extends AppCompatActivity {
         testButton.setOnClickListener(v -> testConnection());
 
         permissionButton.setOnClickListener(v -> requestSmsPermissions());
+        permissionSettingsButton.setOnClickListener(v -> openAppSettings());
+        historyButton.setOnClickListener(v ->
+                startActivity(new Intent(this, HistoryActivity.class)));
         batteryButton.setOnClickListener(v -> requestBatteryExemption());
         retryButton.setOnClickListener(v -> retryOutbox());
 
@@ -206,6 +251,12 @@ public class MainActivity extends AppCompatActivity {
         // Activity tiles (Wave 110 counters, redesigned 189-194):
         // each value is set individually — no string concatenation.
         StatsStore stats = new StatsStore(this);
+        // Challenge Wave 7: today's counters (per-day keys in
+        // StatsStore) above the last-event line; lifetime tiles below
+        // keep their existing meaning.
+        statsTodayText.setText(getString(R.string.stats_today_summary,
+                stats.getTodayForwarded(), stats.getTodayFailed(),
+                stats.getTodayFiltered()));
         statsForwardedText.setText(String.valueOf(stats.getTotalForwarded()));
         statsFailedText.setText(String.valueOf(stats.getTotalFailed()));
         statsFilteredText.setText(String.valueOf(stats.getTotalFiltered()));
@@ -328,6 +379,38 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void requestSmsPermissions() {
+        // Challenge Wave 7: when the system says a rationale should
+        // be shown (the user denied once before), explain first with
+        // a Material dialog, then ask. First-time asks go straight to
+        // the system dialog.
+        boolean rationale = false;
+        for (String permission : SMS_PERMISSIONS) {
+            if (ActivityCompat.shouldShowRequestPermissionRationale(this, permission)) {
+                rationale = true;
+                break;
+            }
+        }
+        if (rationale) {
+            new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.permission_rationale_title)
+                    .setMessage(R.string.permission_rationale_body)
+                    .setNegativeButton(R.string.cancel, null)
+                    .setPositiveButton(R.string.permission_rationale_continue,
+                            (dialog, which) -> doRequestSmsPermissions())
+                    .show();
+            return;
+        }
+        doRequestSmsPermissions();
+    }
+
+    /** Open this app's system settings page (Challenge Wave 7). */
+    private void openAppSettings() {
+        Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+        intent.setData(Uri.fromParts("package", getPackageName(), null));
+        startActivity(intent);
+    }
+
+    private void doRequestSmsPermissions() {
         // Android 13+ (Wave 42): POST_NOTIFICATIONS is a runtime
         // permission too — without it the forwarding notification
         // (and foreground-service notice) cannot be shown. Ask for

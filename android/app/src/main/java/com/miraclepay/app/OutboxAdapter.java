@@ -1,10 +1,12 @@
 package com.miraclepay.app;
 
-// MiraclePay — OutboxAdapter (Waves 189-194).
-// Read-only RecyclerView adapter over OutboxStore.list(): the queue
-// becomes a list of real messages (sender, snippet, relative time,
-// Waiting/Failed status) instead of a count in a paragraph. Retry
-// stays with the existing Retry-all button; no data-layer changes.
+// MiraclePay — OutboxAdapter (Waves 189-194 + Challenge Wave 7).
+// RecyclerView adapter over OutboxStore.list(): the queue becomes a
+// list of real messages (sender, snippet, relative time,
+// Waiting/Failed status) instead of a count in a paragraph. The
+// Retry-all button still exists; Challenge Wave 7 adds per-item
+// Retry / Delete / Copy actions, delegated to the hosting activity
+// through Listener so the adapter stays free of store/work writes.
 
 import android.content.Context;
 import android.text.format.DateUtils;
@@ -22,7 +24,19 @@ import androidx.recyclerview.widget.RecyclerView;
 
 public class OutboxAdapter extends RecyclerView.Adapter<OutboxAdapter.Holder> {
 
+    /** Per-item action callbacks (Challenge Wave 7). */
+    public interface Listener {
+        void onRetryItem(OutboxStore.Entry entry);
+        void onDeleteItem(OutboxStore.Entry entry);
+        void onCopyItem(OutboxStore.Entry entry);
+    }
+
     private final List<OutboxStore.Entry> entries = new ArrayList<>();
+    private Listener listener;
+
+    public void setListener(Listener listener) {
+        this.listener = listener;
+    }
 
     public void submitList(List<OutboxStore.Entry> list) {
         entries.clear();
@@ -68,6 +82,22 @@ public class OutboxAdapter extends RecyclerView.Adapter<OutboxAdapter.Holder> {
         holder.statusText.setTextColor(resolveColor(context,
                 failed ? com.google.android.material.R.attr.colorError
                         : com.google.android.material.R.attr.colorPrimary));
+
+        holder.retryButton.setOnClickListener(v -> {
+            if (listener != null) {
+                listener.onRetryItem(entry);
+            }
+        });
+        holder.deleteButton.setOnClickListener(v -> {
+            if (listener != null) {
+                listener.onDeleteItem(entry);
+            }
+        });
+        holder.copyButton.setOnClickListener(v -> {
+            if (listener != null) {
+                listener.onCopyItem(entry);
+            }
+        });
     }
 
     @Override
@@ -87,6 +117,9 @@ public class OutboxAdapter extends RecyclerView.Adapter<OutboxAdapter.Holder> {
         final TextView bodyText;
         final TextView metaText;
         final TextView statusText;
+        final View retryButton;
+        final View deleteButton;
+        final View copyButton;
 
         Holder(@NonNull View itemView) {
             super(itemView);
@@ -95,6 +128,9 @@ public class OutboxAdapter extends RecyclerView.Adapter<OutboxAdapter.Holder> {
             bodyText = itemView.findViewById(R.id.bodyText);
             metaText = itemView.findViewById(R.id.metaText);
             statusText = itemView.findViewById(R.id.statusText);
+            retryButton = itemView.findViewById(R.id.retryItemButton);
+            deleteButton = itemView.findViewById(R.id.deleteItemButton);
+            copyButton = itemView.findViewById(R.id.copyItemButton);
         }
     }
 }

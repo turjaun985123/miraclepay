@@ -57,6 +57,11 @@
             android:exported="false"
             android:parentActivityName=".MainActivity" />
 
+        <activity
+            android:name=".HistoryActivity"
+            android:exported="false"
+            android:parentActivityName=".MainActivity" />
+
         <!--
           Incoming SMS. Exported so the telephony stack can deliver the
           broadcast; guarded by the BROADCAST_SMS permission so only the

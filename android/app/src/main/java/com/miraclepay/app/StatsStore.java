@@ -43,10 +43,26 @@ public final class StatsStore {
                 .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
     }
 
+    // Challenge Wave 7: per-day counters live alongside the lifetime
+    // totals under keys suffixed with the local date (yyyy-MM-dd),
+    // e.g. "forwarded_2026-11-29". Old day keys are simply never read
+    // again; the volume is three longs per day.
+
+    /** Today's date suffix (local time), e.g. "2026-11-29". */
+    private static String todaySuffix() {
+        return new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+                .format(new java.util.Date());
+    }
+
+    private long getDaily(String prefix) {
+        return prefs.getLong(prefix + todaySuffix(), 0L);
+    }
+
     /** Record one message successfully forwarded to the backend. */
     public synchronized void recordSuccess() {
         prefs.edit()
                 .putLong(KEY_TOTAL_FORWARDED, getTotalForwarded() + 1L)
+                .putLong("forwarded_" + todaySuffix(), getTodayForwarded() + 1L)
                 .putLong(KEY_LAST_SUCCESS_AT, System.currentTimeMillis())
                 .apply();
     }
@@ -55,6 +71,7 @@ public final class StatsStore {
     public synchronized void recordFailure(String reason) {
         prefs.edit()
                 .putLong(KEY_TOTAL_FAILED, getTotalFailed() + 1L)
+                .putLong("failed_" + todaySuffix(), getTodayFailed() + 1L)
                 .putLong(KEY_LAST_FAILURE_AT, System.currentTimeMillis())
                 .putString(KEY_LAST_FAILURE_REASON, reason == null ? "" : reason)
                 .apply();
@@ -64,7 +81,23 @@ public final class StatsStore {
     public synchronized void recordFiltered() {
         prefs.edit()
                 .putLong(KEY_TOTAL_FILTERED, getTotalFiltered() + 1L)
+                .putLong("filtered_" + todaySuffix(), getTodayFiltered() + 1L)
                 .apply();
+    }
+
+    /** Messages successfully forwarded today (local date). */
+    public synchronized long getTodayForwarded() {
+        return getDaily("forwarded_");
+    }
+
+    /** Messages that failed permanently today (local date). */
+    public synchronized long getTodayFailed() {
+        return getDaily("failed_");
+    }
+
+    /** Messages skipped by the sender filter today (local date). */
+    public synchronized long getTodayFiltered() {
+        return getDaily("filtered_");
     }
 
     /** Total messages successfully forwarded since install. */
