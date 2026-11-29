@@ -21,6 +21,10 @@ share three rules:
 | PayPal | OAuth → Orders create | `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET` | `api-m.sandbox.paypal.com` | `PAYPAL_SANDBOX=0` |
 | Razorpay | Orders create | `RAZORPAY_KEY_ID` (`rzp_test_…`/`rzp_live_…`), `RAZORPAY_KEY_SECRET` | `rzp_test_` keys | use an `rzp_live_` key |
 | Nagad | Payment verify (GET) | `NAGAD_API_BASE`, `NAGAD_MERCHANT_ID` | none — base URL is merchant-issued, never guessed | set the live base |
+| SSLCommerz | Session init → hosted `GatewayPageURL` redirect; IPN validation (GET) | per-merchant gateway config (`api_key` = store id, `api_secret` = store password) for initiation; `SSLCOMMERZ_STORE_ID`, `SSLCOMMERZ_STORE_PASSWORD` env for the IPN receiver | `sandbox.sslcommerz.com` (config `sandbox` flag / `SSLCOMMERZ_SANDBOX`) | config `sandbox = false` / `SSLCOMMERZ_SANDBOX=0` |
+| Stripe | Refund (`POST /v1/refunds`) | per-merchant gateway config secret key | test keys hit the test API | use an `sk_live_` key |
+| PayPal | Capture refund (`POST /v2/payments/captures/{id}/refund`; capture read first for its currency) | per-merchant gateway config client id/secret | `api-m.sandbox.paypal.com` (config `sandbox` flag) | config `sandbox = false` |
+| Razorpay | Payment refund (`POST /v1/payments/{id}/refund`) | per-merchant gateway config key id/secret | `rzp_test_` keys | use an `rzp_live_` key |
 
 ## Inbound receivers
 
@@ -29,6 +33,30 @@ share three rules:
 | `POST /api/v1/webhooks/stripe` | `Stripe-Signature` HMAC vs `STRIPE_WEBHOOK_SECRET`, 300 s window; unconfigured → 503 |
 | `POST /api/v1/webhooks/paypal` | PayPal `verify-webhook-signature` API verdict `SUCCESS`; needs `PAYPAL_WEBHOOK_ID` + credentials; unconfigured → 503 |
 | `POST /api/v1/callbacks/bkash` | bKash execute call returns `transactionStatus: Completed`; without credentials the callback is recorded, answered `verified: false`, and **nothing settles** |
+| `POST /api/v1/webhooks/razorpay` | `X-Razorpay-Signature` = HMAC-SHA256 of the raw body vs `RAZORPAY_WEBHOOK_SECRET`; unconfigured → 503, bad signature → 400 and **nothing settles**; `payment.captured` / `payment_link.paid` settle by provider reference |
+| `POST /api/v1/webhooks/sslcommerz` | IPN re-validated server-to-server via the validation API (`val_id` + `SSLCOMMERZ_STORE_ID` / `SSLCOMMERZ_STORE_PASSWORD`); settles only on status `VALID`/`VALIDATED` with matching `tran_id` + amount; without credentials the IPN is recorded, answered `verified: false`, and **nothing settles** |
+
+## Manual / SMS gateways (Challenge Wave 5)
+
+Cellfin, TAP and OK Wallet are SMS/manual wallets (send-money
+instructions; verification by the SMS engine — native sender /
+template attribution exists for all three). IBBL, DBBL Bank,
+BRAC Bank and Agrani Bank are manual bank-transfer gateways
+(bank-specific instruction templates; the merchant's account
+number is the config's merchant number). Native SMS sender
+markers exist for IBBL and BRAC Bank; DBBL Bank and Agrani Bank
+have no distinct native SMS marker (the `DBBL` sender attributes
+to Rocket, DBBL's mobile wallet) and stay manual-verify.
+
+## Adapter refunds (Challenge Wave 5)
+
+Stripe, PayPal and Razorpay adapters execute refunds through the
+shared transport using the stored provider reference. When the
+provider reports a terminal status the platform refund completes
+(`Succeeded`) in the same request; an in-flight status stays
+`Processing` until settled; gateways whose adapters return
+`Unsupported` keep today's behaviour — the refund stays `Pending`
+for manual processing.
 
 Settling is by the payment `reference` (Stripe
 `client_reference_id` / PayPal `custom_id` / bKash

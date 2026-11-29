@@ -94,7 +94,7 @@ unset = in-memory state), gateway credentials, `SMTP_*`,
 ## Tests
 
 ```bash
-cargo test --workspace        # 787 tests
+cargo test --workspace        # 867 tests
 cd sdk/js && npm test         # 8 SDK tests (stubbed fetch)
 cd frontend && npm run build  # Astro build
 ```

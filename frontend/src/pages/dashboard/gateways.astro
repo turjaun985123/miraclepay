@@ -1,7 +1,7 @@
 ---
 // MiraclePay v0.0.1 — Dashboard: Gateways (clean-room, original).
 //
-// Lists every gateway the platform supports (all fourteen) as a grid
+// Lists every gateway the platform supports (all twenty-two) as a grid
 // of cards showing the display name, a country badge and whether the
 // current merchant has configured that gateway. Clicking a card opens
 // the configuration form below the grid: merchant number (or UPI VPA),
@@ -229,8 +229,10 @@ import DashboardNav from "../../components/DashboardNav.astro";
     listGateways,
     listMerchants,
     merchantGateways,
+    recentSms,
     testGatewayConnection,
     upsertGateway,
+    type SmsLastBalance,
   } from "../../lib/api";
   import { withBusy } from "../../lib/ui";
 
@@ -320,6 +322,33 @@ import DashboardNav from "../../components/DashboardNav.astro";
   let catalog: GatewaySummary[] = [];
   let viewsByGateway = new Map<string, MerchantGatewayView>();
   let selectedGateway: string | null = null;
+  // Challenge Wave 5: latest SMS-parsed balance per gateway id,
+  // from GET /api/v1/sms/recent (empty when no SMS stated one).
+  let lastBalanceByGateway = new Map<string, SmsLastBalance>();
+
+  /** "৳1,250.50" from minor units, exactly (no float drift). */
+  function formatTaka(minor: number): string {
+    const sign = minor < 0 ? "-" : "";
+    const magnitude = Math.abs(minor);
+    const major = Math.floor(magnitude / 100);
+    const rest = magnitude % 100;
+    const grouped = String(major).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    return `${sign}৳${grouped}.${String(rest).padStart(2, "0")}`;
+  }
+
+  /** Compact relative time: "just now", "5m ago", "3h ago", "2d ago". */
+  function relativeTime(iso: string): string {
+    const then = Date.parse(iso);
+    if (Number.isNaN(then)) return "";
+    const seconds = Math.max(0, Math.floor((Date.now() - then) / 1000));
+    if (seconds < 60) return "just now";
+    const minutes = Math.floor(seconds / 60);
+    if (minutes < 60) return `${minutes}m ago`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return `${hours}h ago`;
+    const days = Math.floor(hours / 24);
+    return `${days}d ago`;
+  }
 
   function showPageError(message: string): void {
     if (!pageErrorEl) return;
@@ -449,6 +478,16 @@ import DashboardNav from "../../components/DashboardNav.astro";
 
       card.appendChild(badges);
 
+      // Challenge Wave 5: last balance parsed from the merchant's
+      // SMS, when one exists for this gateway.
+      const lastBalance = lastBalanceByGateway.get(info.id);
+      if (lastBalance) {
+        const balance = document.createElement("span");
+        balance.className = "muted small";
+        balance.textContent = `Last balance from SMS · ${formatTaka(lastBalance.balance_minor)} · ${relativeTime(lastBalance.received_at)}`;
+        card.appendChild(balance);
+      }
+
       const hint = document.createElement("span");
       hint.className = "muted small";
       hint.textContent = configured
@@ -563,10 +602,16 @@ import DashboardNav from "../../components/DashboardNav.astro";
   async function load(): Promise<void> {
     if (!merchantId) return;
     setStatus("Loading gateways…");
-    const [gatewayList, merchantViews] = await Promise.all([
+    const [gatewayList, merchantViews, smsRecent] = await Promise.all([
       listGateways() as Promise<GatewaySummary[]>,
       merchantGateways(merchantId) as Promise<MerchantGatewayView[]>,
+      // Balance surfacing is best-effort: a failed SMS fetch must
+      // never break the gateway catalogue.
+      recentSms().catch(() => null),
     ]);
+    lastBalanceByGateway = new Map(
+      Object.entries(smsRecent?.last_balance_by_gateway ?? {}),
+    );
     catalog = Array.isArray(gatewayList) ? gatewayList : [];
     viewsByGateway = new Map(
       (Array.isArray(merchantViews) ? merchantViews : []).map((view) => [

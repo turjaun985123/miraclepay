@@ -992,6 +992,27 @@ export function listGateways(): Promise<GatewayInfo[]> {
   return apiFetch<GatewayInfo[]>('/api/v1/gateways', { auth: false });
 }
 
+/** One gateway's latest SMS-parsed balance (Challenge Wave 5). */
+export interface SmsLastBalance {
+  balance_minor: number;
+  received_at: string;
+}
+
+/** `GET /api/v1/sms/recent` response shape (Challenge Wave 5). */
+export interface RecentSms {
+  items: unknown[];
+  last_balance_by_gateway: Record<string, SmsLastBalance>;
+}
+
+/**
+ * The caller's recent SMS log + last parsed balance per gateway.
+ * Used by the dashboard gateways page to show "Last balance from
+ * SMS" on each gateway card.
+ */
+export function recentSms(): Promise<RecentSms> {
+  return apiFetch<RecentSms>('/api/v1/sms/recent');
+}
+
 export function merchantGateways(
   merchantId: string,
 ): Promise<GatewayConfigView[]> {

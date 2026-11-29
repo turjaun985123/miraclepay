@@ -7,10 +7,11 @@ import BaseLayout from "../layouts/BaseLayout.astro";
 import Icon from "../components/Icon.astro";
 
 const gatewayGroups = [
-  { region: "Bangladesh", items: ["bKash", "Nagad", "Rocket", "Upay", "SureCash"] },
+  { region: "Bangladesh", items: ["bKash", "Nagad", "Rocket", "Upay", "SureCash", "Cellfin", "TAP", "OK Wallet"] },
   { region: "India", items: ["UPI", "Paytm", "PhonePe", "Razorpay"] },
   { region: "Pakistan", items: ["Easypaisa", "JazzCash"] },
   { region: "Global cards", items: ["Stripe", "PayPal"] },
+  { region: "Banks & aggregators", items: ["IBBL", "DBBL Bank", "BRAC Bank", "Agrani Bank", "SSLCommerz"] },
   { region: "Bank & manual", items: ["Manual / bank transfer"] },
 ];
 
@@ -45,7 +46,7 @@ const faqs = [
 ];
 
 const stats = [
-  { value: "14", label: "Gateways built in" },
+  { value: "22", label: "Gateways built in" },
   { value: "3", label: "Regions, one checkout" },
   { value: "0%", label: "Per-transaction cut" },
   { value: "100%", label: "Self-hosted, your data" },
@@ -198,7 +199,7 @@ const stats = [
         <a href="https://github.com/turjaun985123/miraclepay/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/turjaun985123/miraclepay/ci.yml?branch=main" alt="CI status" loading="lazy" /></a>
         <a href="https://github.com/turjaun985123/miraclepay/blob/main/LICENSE"><img src="https://img.shields.io/github/license/turjaun985123/miraclepay" alt="Licence: AGPL-3.0" loading="lazy" /></a>
       </div>
-      <p class="muted">787 Rust tests + 8 SDK tests, run in CI on every push · AGPL-3.0 · Developed in public on GitHub.</p>
+      <p class="muted">867 Rust tests + 8 SDK tests, run in CI on every push · AGPL-3.0 · Developed in public on GitHub.</p>
     </section>
   </main>
 

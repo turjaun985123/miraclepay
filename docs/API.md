@@ -167,7 +167,7 @@ Auth key: **JWT** = §2.1 · **API key / JWT** = see §2.2 note · **Device key*
 
 ### 4.4 Gateways
 
-Gateway IDs are lowercase strings: `bkash`, `nagad`, `rocket`, `upay`, `surecash` (BD); `upi`, `paytm`, `phonepe`, `razorpay` (IN); `easypaisa`, `jazzcash` (PK); `stripe`, `paypal`, `manual` (GLOBAL) — 14 gateways in total.
+Gateway IDs are lowercase strings: `bkash`, `nagad`, `rocket`, `upay`, `surecash`, `cellfin`, `tap`, `okwallet` (BD wallets); `ibbl`, `dbblbank`, `bracbank`, `agrani` (BD banks); `sslcommerz` (BD aggregator); `upi`, `paytm`, `phonepe`, `razorpay` (IN); `easypaisa`, `jazzcash` (PK); `stripe`, `paypal`, `manual` (GLOBAL) — 22 gateways in total. Note: bare `dbbl` is **not** a gateway ID — it is the Rocket SMS sender alias; the DBBL bank-transfer gateway is `dbblbank`.
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
@@ -252,6 +252,9 @@ Both endpoints take the `IncomingSms` JSON body shown in §6 and are authenticat
 |---|---|---|---|
 | POST | `/api/v1/sms` | Device key | Ingest one forwarded SMS and verify it against the key's merchant's pending/processing transactions. See the outcome table in §6. Only a `verified` outcome mutates state: the transaction is completed, its provider transaction ID is reserved against reuse, and a `payment.completed` webhook event is queued. |
 | POST | `/api/v1/sms/parse` | Device key | Dry run: return the structured parse of one SMS without matching or mutating anything. A message that does not parse is **not** an API error here — the body is `{"error": "<parser message>"}` so a device can debug what the server extracted. |
+| GET | `/api/v1/sms/recent` | JWT | The caller's own SMS log entries (latest 50, newest first) plus `last_balance_by_gateway`: per gateway, the latest parsed `balance_minor` and its `received_at`. Owner-scoped exactly like the dashboard lists. |
+
+Provider receivers (public by necessity; each verifies the provider's own proof before settling — see `docs/gateways-live.md`): `POST /api/v1/webhooks/stripe`, `POST /api/v1/webhooks/paypal`, `POST /api/v1/webhooks/razorpay` (HMAC vs `RAZORPAY_WEBHOOK_SECRET`; unconfigured → 503, bad signature → 400), `POST /api/v1/webhooks/sslcommerz` (IPN re-validated server-to-server; settles only on a `VALID`/`VALIDATED` verdict with matching `tran_id` + amount), `POST /api/v1/callbacks/bkash`.
 
 ### 4.11 API Keys
 
