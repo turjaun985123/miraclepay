@@ -121,6 +121,10 @@ async fn authenticate_device(state: &AppState, headers: &HeaderMap) -> Result<Ap
     if key.revoked || !scope_ok {
         return Err(ApiError::Unauthorized);
     }
+    // Challenge Wave 6: test keys authenticate only in sandbox mode.
+    if key.test_mode && !state.sandbox_mode {
+        return Err(ApiError::Unauthorized);
+    }
 
     // Device presence (Wave 36): record successful use so the
     // dashboard can show when a device last checked in. Throttled
@@ -332,13 +336,15 @@ async fn receive_sms_inner(
             // Hoisted so the notification below can correlate with
             // this webhook event via `event_id` (spec §2.1).
             let event_id = ids::webhook_event_id();
-            state.webhook_events.write().await.push(WebhookEvent {
-                id: event_id.clone(),
-                merchant_id: merchant_id.clone(),
-                event_type: "payment.completed".to_string(),
-                payload,
-                created_at: Utc::now(),
-            });
+            state
+                .record_webhook_event(WebhookEvent {
+                    id: event_id.clone(),
+                    merchant_id: merchant_id.clone(),
+                    event_type: "payment.completed".to_string(),
+                    payload,
+                    created_at: Utc::now(),
+                })
+                .await;
 
             // Notification: fire-and-forget (spec §2.3).
             // `dispatch_notification` (D2) spawns the delivery task
@@ -472,13 +478,15 @@ async fn plugin_fallback(
     // Hoisted so the notification below can correlate with this
     // webhook event via `event_id` (spec §2.1).
     let event_id = ids::webhook_event_id();
-    state.webhook_events.write().await.push(WebhookEvent {
-        id: event_id.clone(),
-        merchant_id: merchant_id.to_string(),
-        event_type: "payment.completed".to_string(),
-        payload,
-        created_at: Utc::now(),
-    });
+    state
+        .record_webhook_event(WebhookEvent {
+            id: event_id.clone(),
+            merchant_id: merchant_id.to_string(),
+            event_type: "payment.completed".to_string(),
+            payload,
+            created_at: Utc::now(),
+        })
+        .await;
     // Notification: fire-and-forget, exactly as on the native
     // settle path (spec §2.3) — `dispatch_notification` (D2)
     // returns once the delivery task is spawned; the `.await`

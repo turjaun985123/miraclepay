@@ -163,6 +163,12 @@ pub fn webhook_event_id() -> String {
     new_id("evt")
 }
 
+/// Generates a new webhook endpoint identifier (`"whe"` prefix,
+/// Challenge Wave 6).
+pub fn webhook_endpoint_id() -> String {
+    new_id("whe")
+}
+
 /// Generates a new payment link identifier (`"lnk"` prefix).
 pub fn payment_link_id() -> String {
     new_id("lnk")

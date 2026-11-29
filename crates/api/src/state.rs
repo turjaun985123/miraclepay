@@ -79,6 +79,31 @@ pub struct SmsLogEntry {
     pub received_at: chrono::DateTime<Utc>,
 }
 
+/// Build the pending deliveries for one event (Challenge Wave 6):
+/// one per destination URL from
+/// [`webhook::delivery_urls`], each a fresh
+/// [`webhook::DeliveryStatus::Pending`] delivery with zero attempts
+/// and `next_retry_at` set to now — the same shape the redeliver
+/// handler has always queued for the worker.
+pub fn fan_out_deliveries(
+    event: &webhook::WebhookEvent,
+    endpoints: &[webhook::WebhookEndpoint],
+    legacy_url: Option<&str>,
+) -> Vec<webhook::WebhookDelivery> {
+    webhook::delivery_urls(endpoints, &event.merchant_id, legacy_url, &event.event_type)
+        .into_iter()
+        .map(|url| webhook::WebhookDelivery {
+            id: ids::webhook_event_id(),
+            event_id: event.id.clone(),
+            url,
+            status: webhook::DeliveryStatus::Pending,
+            attempts: 0,
+            last_status_code: None,
+            next_retry_at: Some(Utc::now()),
+        })
+        .collect()
+}
+
 /// Append `entry` to the SMS log, dropping the oldest entries so
 /// the log never exceeds [`SMS_LOG_CAP`] (FIFO trim).
 pub fn push_sms_log(log: &mut Vec<SmsLogEntry>, entry: SmsLogEntry) {
@@ -128,6 +153,9 @@ pub struct AppState {
     pub gateway_configs: Arc<RwLock<HashMap<String, Vec<GatewayConfig>>>>,
     /// Append-only log of webhook events, oldest first.
     pub webhook_events: Arc<RwLock<Vec<webhook::WebhookEvent>>>,
+    /// Merchant webhook endpoints with per-event subscription
+    /// filters (Challenge Wave 6), keyed by endpoint id.
+    pub webhook_endpoints: Arc<RwLock<HashMap<String, webhook::WebhookEndpoint>>>,
     /// Append-only log of webhook delivery attempts, oldest first.
     pub deliveries: Arc<RwLock<Vec<webhook::WebhookDelivery>>>,
     /// Append-only log of notifications, oldest first.
@@ -181,6 +209,13 @@ pub struct AppState {
     pub settings: Arc<RwLock<settings::PlatformSettings>>,
     /// Secret used to sign and verify session tokens (JWTs).
     pub jwt_secret: String,
+    /// Sandbox mode (Challenge Wave 6): when true, test API keys
+    /// (`mp_test_…`) authenticate; when false they are rejected.
+    /// Set from the environment by [`AppState::from_env`] (the same
+    /// flag `/health` reports) and directly by tests via
+    /// [`AppState::with_sandbox_mode`], so parallel tests never
+    /// mutate process environment.
+    pub sandbox_mode: bool,
     /// Postgres pool when `DATABASE_URL` was set and migrations
     /// succeeded (Wave 2); `None` means the in-memory store is the
     /// active backend. See [`crate::db`].
@@ -212,6 +247,7 @@ impl AppState {
             api_keys: Arc::new(RwLock::new(HashMap::new())),
             gateway_configs: Arc::new(RwLock::new(HashMap::new())),
             webhook_events: Arc::new(RwLock::new(Vec::new())),
+            webhook_endpoints: Arc::new(RwLock::new(HashMap::new())),
             deliveries: Arc::new(RwLock::new(Vec::new())),
             notifications: Arc::new(RwLock::new(Vec::new())),
             audit_log: Arc::new(RwLock::new(Vec::new())),
@@ -232,6 +268,7 @@ impl AppState {
             used_trx: Arc::new(RwLock::new(HashSet::new())),
             settings: Arc::new(RwLock::new(settings::PlatformSettings::default())),
             jwt_secret,
+            sandbox_mode: false,
             db_pool: None,
             rate_limiter: Arc::new(crate::rate_limit::RateLimiter::new()),
             started_at: std::time::Instant::now(),
@@ -243,6 +280,14 @@ impl AppState {
     /// `AppState::from_env().with_db_pool(init.pool)`.
     pub fn with_db_pool(mut self, pool: Option<sqlx::PgPool>) -> Self {
         self.db_pool = pool;
+        self
+    }
+
+    /// Set sandbox mode (Challenge Wave 6). Builder-style, so tests
+    /// construct states with the flag on or off instead of mutating
+    /// the process environment.
+    pub fn with_sandbox_mode(mut self, sandbox_mode: bool) -> Self {
+        self.sandbox_mode = sandbox_mode;
         self
     }
 
@@ -268,7 +313,11 @@ impl AppState {
         // where JWT_SECRET must be set to a private random value.
         let jwt_secret =
             std::env::var("JWT_SECRET").unwrap_or_else(|_| "dev-secret-change-me".to_string());
-        Self::new(jwt_secret)
+        // Challenge Wave 6: thread the sandbox flag (the same one
+        // `/health` reports via `seed::sandbox_enabled`) into state,
+        // so API-key authentication can gate test keys on it without
+        // re-reading the environment per request.
+        Self::new(jwt_secret).with_sandbox_mode(crate::seed::sandbox_enabled())
     }
 
     /// Record one entry in the audit log.
@@ -383,7 +432,49 @@ impl AppState {
             created_at: Utc::now(),
         };
         if let Ok(mut events) = self.webhook_events.try_write() {
-            events.push(event);
+            events.push(event.clone());
+        }
+        // Challenge Wave 6: fan the event out to deliveries on the
+        // same best-effort basis as the event push above.
+        if let (Ok(endpoints), Ok(merchants), Ok(mut deliveries)) = (
+            self.webhook_endpoints.try_read(),
+            self.merchants.try_read(),
+            self.deliveries.try_write(),
+        ) {
+            let legacy = merchants
+                .get(merchant_id)
+                .and_then(|merchant| merchant.webhook_url.as_deref());
+            let endpoints: Vec<webhook::WebhookEndpoint> = endpoints.values().cloned().collect();
+            deliveries.extend(fan_out_deliveries(&event, &endpoints, legacy));
+        }
+    }
+
+    /// Record a webhook event and fan it out to deliveries
+    /// (Challenge Wave 6). The async counterpart of
+    /// [`AppState::emit_webhook`] for handlers that already hold no
+    /// locks: pushes the event, then creates one
+    /// [`webhook::DeliveryStatus::Pending`] delivery per destination
+    /// URL given by [`webhook::delivery_urls`] — the merchant's
+    /// active, filter-matching endpoints, or the legacy
+    /// `Merchant::webhook_url` when the merchant has no endpoints.
+    pub async fn record_webhook_event(&self, event: webhook::WebhookEvent) {
+        self.webhook_events.write().await.push(event.clone());
+        let endpoints: Vec<webhook::WebhookEndpoint> = self
+            .webhook_endpoints
+            .read()
+            .await
+            .values()
+            .cloned()
+            .collect();
+        let legacy = self
+            .merchants
+            .read()
+            .await
+            .get(&event.merchant_id)
+            .and_then(|merchant| merchant.webhook_url.clone());
+        let new_deliveries = fan_out_deliveries(&event, &endpoints, legacy.as_deref());
+        if !new_deliveries.is_empty() {
+            self.deliveries.write().await.extend(new_deliveries);
         }
     }
 

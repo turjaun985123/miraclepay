@@ -22,14 +22,14 @@ use axum::{
     extract::State,
     http::StatusCode,
     response::IntoResponse,
-    routing::{delete, get, post},
+    routing::{delete, get, post, put},
     Json, Router,
 };
 
 use crate::handlers::{
-    admin, api_keys, auth, auth_flows, dashboard, disputes, fx, gateways, invoices, kyc, merchants,
-    payment_links, payments, plugins_admin, product, provider_webhooks, settlements, sms,
-    subscriptions, transactions, webhooks,
+    admin, api_keys, auth, auth_flows, charges, dashboard, disputes, fx, gateways, invoices, kyc,
+    merchants, payment_links, payments, plugins_admin, product, provider_webhooks, settlements,
+    sms, subscriptions, transactions, webhooks,
 };
 use crate::state::AppState;
 
@@ -245,6 +245,12 @@ pub fn build_router(state: AppState) -> Router {
             post(invoices::cancel_invoice),
         )
         // ---------------------------------------------------------
+        // Charges façade (Challenge Wave 6)
+        // ---------------------------------------------------------
+        .route("/api/v1/charges", post(charges::create_charge))
+        .route("/api/v1/charges/:id", get(charges::get_charge))
+        .route("/api/v1/charges/:id/refund", post(charges::refund_charge))
+        // ---------------------------------------------------------
         // Transactions & refunds
         // ---------------------------------------------------------
         .route("/api/v1/transactions", get(transactions::list_transactions))
@@ -293,6 +299,16 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/webhooks/test-signature",
             post(webhooks::test_signature),
+        )
+        // Webhook endpoints + per-event subscriptions
+        // (Challenge Wave 6).
+        .route(
+            "/api/v1/webhooks/endpoints",
+            post(webhooks::create_endpoint).get(webhooks::list_endpoints),
+        )
+        .route(
+            "/api/v1/webhooks/endpoints/:id",
+            put(webhooks::update_endpoint).delete(webhooks::delete_endpoint),
         )
         // ---------------------------------------------------------
         // Gateways
@@ -452,6 +468,10 @@ pub fn build_router(state: AppState) -> Router {
             post(admin::set_merchant_status),
         )
         .route("/api/v1/admin/plugins", get(plugins_admin::list_plugins))
+        .route(
+            "/api/v1/admin/plugins/install",
+            post(plugins_admin::install_plugin),
+        )
         .route(
             "/api/v1/admin/plugins/:id/enable",
             post(plugins_admin::enable_plugin),

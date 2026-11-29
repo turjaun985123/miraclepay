@@ -33,8 +33,12 @@ use miraclepay_domain::transaction::{Transaction, TxStatus};
 use miraclepay_domain::webhook::WebhookEvent;
 use miraclepay_gateways::types::{GatewayError, RefundRequest};
 
+use axum::http::HeaderMap;
+use miraclepay_domain::api_key::ApiScope;
+
 use crate::auth_middleware::AuthUser;
 use crate::dto::ApiError;
+use crate::key_auth::resolve_caller;
 use crate::state::AppState;
 
 // ---------------------------------------------------------------------------
@@ -209,10 +213,13 @@ fn status_label(status: TxStatus) -> String {
 /// `gateway` parameters filter further. At most `limit`
 /// transactions are returned (default 50, maximum 200).
 pub async fn list_transactions(
-    auth: AuthUser,
+    auth: Option<AuthUser>,
+    headers: HeaderMap,
     State(state): State<AppState>,
     Query(query): Query<ListQ>,
 ) -> Result<Json<Vec<Transaction>>, ApiError> {
+    // Challenge Wave 6: JWT or a PaymentsRead API key.
+    let auth = resolve_caller(&state, auth, &headers, ApiScope::PaymentsRead).await?;
     let limit = match query.limit {
         None | Some(0) => 50,
         Some(limit) => limit.min(200),
@@ -292,10 +299,13 @@ pub async fn list_transactions(
 /// Only the merchant who owns the transaction, or an admin, may read
 /// it; anyone else is refused with `403 Forbidden`.
 pub async fn get_transaction(
-    auth: AuthUser,
+    auth: Option<AuthUser>,
+    headers: HeaderMap,
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<Transaction>, ApiError> {
+    // Challenge Wave 6: JWT or a PaymentsRead API key.
+    let auth = resolve_caller(&state, auth, &headers, ApiScope::PaymentsRead).await?;
     let transactions = state.transactions.read().await;
     let tx = transactions
         .get(&id)
@@ -341,11 +351,14 @@ pub async fn get_transaction(
 /// balance, and a `payment.refunded` webhook event is queued for the
 /// merchant. The created refund is returned with `201 Created`.
 pub async fn create_refund(
-    auth: AuthUser,
+    auth: Option<AuthUser>,
+    headers: HeaderMap,
     State(state): State<AppState>,
     Path(tx_id): Path<String>,
     Json(body): Json<RefundReq>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
+    // Challenge Wave 6: JWT or a RefundsWrite API key.
+    let auth = resolve_caller(&state, auth, &headers, ApiScope::RefundsWrite).await?;
     // Load the transaction and check ownership before revealing or
     // changing anything about it. The lock is dropped before the
     // (potentially slow) gateway call below.
@@ -482,8 +495,7 @@ pub async fn create_refund(
             }),
             created_at: Utc::now(),
         };
-        let mut events = state.webhook_events.write().await;
-        events.push(event);
+        state.record_webhook_event(event).await;
     }
 
     let mut response = serde_json::to_value(&refund)
@@ -632,7 +644,7 @@ pub async fn settle_refund(
             }),
             created_at: Utc::now(),
         };
-        state.webhook_events.write().await.push(event);
+        state.record_webhook_event(event).await;
     }
 
     Ok(Json(json!({

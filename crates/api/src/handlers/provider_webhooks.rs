@@ -166,16 +166,14 @@ pub async fn settle_by_reference(
     .await;
     let event_id = miraclepay_domain::ids::webhook_event_id();
     state
-        .webhook_events
-        .write()
-        .await
-        .push(miraclepay_domain::webhook::WebhookEvent {
+        .record_webhook_event(miraclepay_domain::webhook::WebhookEvent {
             id: event_id.clone(),
             merchant_id: settled.merchant_id.clone(),
             event_type: "payment.completed".to_string(),
             payload,
             created_at: Utc::now(),
-        });
+        })
+        .await;
     crate::plugins::dispatch_notification(
         state,
         crate::plugins::notification_arg("payment.completed", &event_id, &settled, None),

@@ -29,10 +29,15 @@ use axum::{
 use chrono::Utc;
 use miraclepay_domain::{
     ids,
-    webhook::{verify_signature, DeliveryStatus, WebhookDelivery, WebhookEvent},
+    webhook::{verify_signature, WebhookDelivery, WebhookEvent},
 };
 use serde::{Deserialize, Serialize};
 
+use axum::http::HeaderMap;
+use miraclepay_domain::api_key::ApiScope;
+use miraclepay_domain::webhook::{WebhookEndpoint, EVENT_TYPES};
+
+use crate::key_auth::resolve_caller;
 use crate::{auth_middleware::AuthUser, dto::ApiError, state::AppState};
 
 // ---------------------------------------------------------------------------
@@ -251,29 +256,264 @@ pub async fn redeliver(
         ));
     }
 
-    let webhook_url = merchant
-        .webhook_url
-        .as_deref()
-        .map(str::trim)
-        .filter(|url| !url.is_empty())
-        .ok_or_else(|| ApiError::BadRequest("merchant has no webhook_url".to_string()))?
-        .to_string();
+    // Challenge Wave 6: redelivery fans out exactly like a fresh
+    // event — one delivery per matching endpoint, or the legacy
+    // `webhook_url` when the merchant has no endpoints.
+    let endpoints: Vec<WebhookEndpoint> = state
+        .webhook_endpoints
+        .read()
+        .await
+        .values()
+        .cloned()
+        .collect();
+    let deliveries =
+        crate::state::fan_out_deliveries(&event, &endpoints, merchant.webhook_url.as_deref());
+    let first = deliveries
+        .first()
+        .cloned()
+        .ok_or_else(|| ApiError::BadRequest("merchant has no webhook endpoint".to_string()))?;
+    state.deliveries.write().await.extend(deliveries);
 
-    let delivery = WebhookDelivery {
-        id: ids::webhook_event_id(),
-        event_id: event.id.clone(),
-        url: webhook_url,
-        status: DeliveryStatus::Pending,
-        attempts: 0,
-        last_status_code: None,
-        next_retry_at: Some(Utc::now()),
+    // 202 Accepted: the deliveries are queued, not yet sent — the
+    // worker performs the actual HTTP send (see the handler docs
+    // above). The first queued delivery is returned.
+    Ok((StatusCode::ACCEPTED, Json(first)))
+}
+
+// ---------------------------------------------------------------------------
+// Webhook endpoints (Challenge Wave 6): per-merchant endpoints with
+// per-event subscriptions. Management accepts a JWT or an API key
+// carrying `WebhooksManage`, owner-scoped exactly like the event /
+// delivery reads above.
+// ---------------------------------------------------------------------------
+
+/// Body for creating / updating a webhook endpoint.
+#[derive(Debug, Clone, Deserialize)]
+pub struct EndpointReq {
+    /// Merchant the endpoint belongs to (create only; on update the
+    /// stored merchant is kept).
+    pub merchant_id: Option<String>,
+    /// Destination URL; must start with `http://` or `https://`.
+    pub url: Option<String>,
+    /// Subscribed event types; empty (or omitted) = all events.
+    /// Every entry must be in the 12-type catalogue
+    /// ([`EVENT_TYPES`]).
+    #[serde(default)]
+    pub events: Option<Vec<String>>,
+    /// Whether the endpoint receives deliveries (default `true`).
+    pub active: Option<bool>,
+}
+
+/// Query parameters for [`list_endpoints`].
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ListEndpointsQuery {
+    /// Restrict the result to a single merchant.
+    pub merchant_id: Option<String>,
+}
+
+/// Whether the caller may manage content belonging to
+/// `merchant_id`: admins, JWT owners of the merchant, and API keys
+/// scoped to it.
+fn may_manage(auth: &AuthUser, owned: &HashSet<String>, merchant_id: &str) -> bool {
+    is_admin(auth)
+        || owned.contains(merchant_id)
+        || auth.merchant_id.as_deref() == Some(merchant_id)
+}
+
+/// Validate an endpoint URL: non-empty, `http://` or `https://`.
+fn validate_endpoint_url(raw: &str) -> Result<String, ApiError> {
+    let url = raw.trim();
+    if url.is_empty() || !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err(ApiError::BadRequest(
+            "webhook endpoint url must start with http:// or https://".to_string(),
+        ));
+    }
+    Ok(url.to_string())
+}
+
+/// Validate an event-type filter against the 12-type catalogue.
+fn validate_endpoint_events(raw: &[String]) -> Result<Vec<String>, ApiError> {
+    for event in raw {
+        if !EVENT_TYPES.contains(&event.as_str()) {
+            return Err(ApiError::BadRequest(format!(
+                "unknown webhook event type: {event}"
+            )));
+        }
+    }
+    Ok(raw.to_vec())
+}
+
+/// Resolve the caller for endpoint management (JWT or a
+/// `WebhooksManage` API key) — the shared `resolve_caller`
+/// treatment from `key_auth`.
+async fn resolve_endpoint_caller(
+    state: &AppState,
+    auth: Option<AuthUser>,
+    headers: &HeaderMap,
+) -> Result<AuthUser, ApiError> {
+    resolve_caller(state, auth, headers, ApiScope::WebhooksManage).await
+}
+
+/// `GET /webhooks/endpoints` — list the caller's merchants'
+/// endpoints, oldest first.
+pub async fn list_endpoints(
+    auth: Option<AuthUser>,
+    headers: HeaderMap,
+    State(state): State<AppState>,
+    Query(query): Query<ListEndpointsQuery>,
+) -> Result<Json<Vec<WebhookEndpoint>>, ApiError> {
+    let auth = resolve_endpoint_caller(&state, auth, &headers).await?;
+    let owned = owned_merchant_ids(&state, &auth).await;
+    let mut endpoints: Vec<WebhookEndpoint> = state
+        .webhook_endpoints
+        .read()
+        .await
+        .values()
+        .filter(|endpoint| may_manage(&auth, &owned, &endpoint.merchant_id))
+        .filter(|endpoint| {
+            query
+                .merchant_id
+                .as_deref()
+                .is_none_or(|merchant_id| endpoint.merchant_id == merchant_id)
+        })
+        .cloned()
+        .collect();
+    endpoints.sort_by_key(|endpoint| endpoint.created_at);
+    Ok(Json(endpoints))
+}
+
+/// `POST /webhooks/endpoints` — create an endpoint for a merchant
+/// the caller owns (or is key-scoped to). `201 Created`.
+pub async fn create_endpoint(
+    auth: Option<AuthUser>,
+    headers: HeaderMap,
+    State(state): State<AppState>,
+    Json(req): Json<EndpointReq>,
+) -> Result<(StatusCode, Json<WebhookEndpoint>), ApiError> {
+    let auth = resolve_endpoint_caller(&state, auth, &headers).await?;
+    let merchant_id = req
+        .merchant_id
+        .clone()
+        .or_else(|| auth.merchant_id.clone())
+        .ok_or_else(|| ApiError::BadRequest("merchant_id is required".to_string()))?;
+    let owned = owned_merchant_ids(&state, &auth).await;
+    // Existence is checked before ownership, mirroring the invoice
+    // handlers: unknown merchant → 404, someone else's → 403.
+    if !state.merchants.read().await.contains_key(&merchant_id) {
+        return Err(ApiError::NotFound(format!(
+            "merchant not found: {merchant_id}"
+        )));
+    }
+    if !may_manage(&auth, &owned, &merchant_id) {
+        return Err(ApiError::Forbidden(
+            "merchant does not belong to the caller".to_string(),
+        ));
+    }
+    let url = validate_endpoint_url(req.url.as_deref().unwrap_or(""))?;
+    let events = validate_endpoint_events(req.events.as_deref().unwrap_or(&[]))?;
+    let endpoint = WebhookEndpoint {
+        id: ids::webhook_endpoint_id(),
+        merchant_id: merchant_id.clone(),
+        url,
+        events,
+        active: req.active.unwrap_or(true),
+        created_at: Utc::now(),
     };
+    state
+        .webhook_endpoints
+        .write()
+        .await
+        .insert(endpoint.id.clone(), endpoint.clone());
+    state.audit(
+        Some(auth.user_id.clone()),
+        Some(merchant_id),
+        "webhook_endpoint.created",
+        "webhook_endpoint",
+        Some(endpoint.id.clone()),
+    );
+    Ok((StatusCode::CREATED, Json(endpoint)))
+}
 
-    state.deliveries.write().await.push(delivery.clone());
+/// Load an endpoint the caller may manage; invisible endpoints are
+/// `404`, exactly like the invoice handlers hide other merchants'
+/// records.
+async fn load_managed_endpoint(
+    state: &AppState,
+    auth: &AuthUser,
+    id: &str,
+) -> Result<WebhookEndpoint, ApiError> {
+    let endpoint = state
+        .webhook_endpoints
+        .read()
+        .await
+        .get(id)
+        .cloned()
+        .ok_or_else(|| ApiError::NotFound(format!("webhook endpoint not found: {id}")))?;
+    let owned = owned_merchant_ids(state, auth).await;
+    if !may_manage(auth, &owned, &endpoint.merchant_id) {
+        return Err(ApiError::NotFound(format!(
+            "webhook endpoint not found: {id}"
+        )));
+    }
+    Ok(endpoint)
+}
 
-    // 202 Accepted: the delivery is queued, not yet sent — the worker
-    // performs the actual HTTP send (see the handler docs above).
-    Ok((StatusCode::ACCEPTED, Json(delivery)))
+/// `PUT /webhooks/endpoints/:id` — update URL / event filter /
+/// active flag of one of the caller's endpoints. Fields left out
+/// keep their stored values.
+pub async fn update_endpoint(
+    auth: Option<AuthUser>,
+    headers: HeaderMap,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(req): Json<EndpointReq>,
+) -> Result<Json<WebhookEndpoint>, ApiError> {
+    let auth = resolve_endpoint_caller(&state, auth, &headers).await?;
+    load_managed_endpoint(&state, &auth, &id).await?;
+    let url = match req.url.as_deref() {
+        Some(raw) => Some(validate_endpoint_url(raw)?),
+        None => None,
+    };
+    let events = match req.events.as_deref() {
+        Some(raw) => Some(validate_endpoint_events(raw)?),
+        None => None,
+    };
+    let mut endpoints = state.webhook_endpoints.write().await;
+    let endpoint = endpoints
+        .get_mut(&id)
+        .ok_or_else(|| ApiError::NotFound(format!("webhook endpoint not found: {id}")))?;
+    if let Some(url) = url {
+        endpoint.url = url;
+    }
+    if let Some(events) = events {
+        endpoint.events = events;
+    }
+    if let Some(active) = req.active {
+        endpoint.active = active;
+    }
+    Ok(Json(endpoint.clone()))
+}
+
+/// `DELETE /webhooks/endpoints/:id` — remove one of the caller's
+/// endpoints. Once a merchant's last endpoint is removed, its
+/// legacy `webhook_url` becomes the delivery destination again.
+pub async fn delete_endpoint(
+    auth: Option<AuthUser>,
+    headers: HeaderMap,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let auth = resolve_endpoint_caller(&state, auth, &headers).await?;
+    let endpoint = load_managed_endpoint(&state, &auth, &id).await?;
+    state.webhook_endpoints.write().await.remove(&id);
+    state.audit(
+        Some(auth.user_id.clone()),
+        Some(endpoint.merchant_id.clone()),
+        "webhook_endpoint.deleted",
+        "webhook_endpoint",
+        Some(id.clone()),
+    );
+    Ok(Json(serde_json::json!({ "deleted": true, "id": id })))
 }
 
 /// Checks a webhook signature without delivering anything.

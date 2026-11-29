@@ -115,6 +115,75 @@ impl WebhookDelivery {
     }
 }
 
+/// One merchant webhook endpoint with a per-event subscription
+/// filter (Challenge Wave 6).
+///
+/// A merchant may register several endpoints; an event for the
+/// merchant produces one delivery per *active* endpoint whose
+/// filter matches the event type. An empty `events` list means
+/// "all events". When a merchant has no endpoints at all, the
+/// legacy `Merchant::webhook_url` acts as an implicit all-events
+/// endpoint instead (see [`delivery_urls`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WebhookEndpoint {
+    /// Unique identifier for this endpoint.
+    pub id: String,
+    /// Identifier of the merchant this endpoint belongs to.
+    pub merchant_id: String,
+    /// Destination URL events are POSTed to.
+    pub url: String,
+    /// Event types this endpoint subscribes to; empty = all events.
+    /// Entries are validated against [`EVENT_TYPES`] at the API
+    /// layer before an endpoint is stored.
+    pub events: Vec<String>,
+    /// Whether deliveries are created for this endpoint.
+    pub active: bool,
+    /// When the endpoint was created.
+    pub created_at: DateTime<Utc>,
+}
+
+impl WebhookEndpoint {
+    /// Whether this endpoint receives `event_type`: it must be
+    /// active and either subscribed to all events (empty filter)
+    /// or list the type explicitly.
+    pub fn receives(&self, event_type: &str) -> bool {
+        self.active
+            && (self.events.is_empty() || self.events.iter().any(|event| event == event_type))
+    }
+}
+
+/// The destination URLs for one event of one merchant
+/// (Challenge Wave 6 fan-out rule).
+///
+/// * When the merchant has at least one endpoint, the URLs are
+///   exactly the active endpoints whose filter matches
+///   `event_type` — the legacy URL no longer applies.
+/// * When the merchant has no endpoints, the legacy
+///   `legacy_url` (the merchant's `webhook_url`, trimmed, when
+///   non-empty) is the single implicit all-events destination.
+pub fn delivery_urls(
+    endpoints: &[WebhookEndpoint],
+    merchant_id: &str,
+    legacy_url: Option<&str>,
+    event_type: &str,
+) -> Vec<String> {
+    let own: Vec<&WebhookEndpoint> = endpoints
+        .iter()
+        .filter(|endpoint| endpoint.merchant_id == merchant_id)
+        .collect();
+    if own.is_empty() {
+        return legacy_url
+            .map(str::trim)
+            .filter(|url| !url.is_empty())
+            .map(|url| vec![url.to_string()])
+            .unwrap_or_default();
+    }
+    own.iter()
+        .filter(|endpoint| endpoint.receives(event_type))
+        .map(|endpoint| endpoint.url.clone())
+        .collect()
+}
+
 // ---------------------------------------------------------------------------
 // Signing
 // ---------------------------------------------------------------------------
@@ -581,6 +650,65 @@ mod tests {
         let encoded = serde_json::to_string(&delivery).unwrap();
         let decoded: WebhookDelivery = serde_json::from_str(&encoded).unwrap();
         assert_eq!(decoded, delivery);
+    }
+
+    // -- Endpoint fan-out (Challenge Wave 6) -------------------------------
+
+    fn endpoint(id: &str, merchant_id: &str, events: &[&str], active: bool) -> WebhookEndpoint {
+        WebhookEndpoint {
+            id: id.to_string(),
+            merchant_id: merchant_id.to_string(),
+            url: format!("https://example.com/{id}"),
+            events: events.iter().map(|e| e.to_string()).collect(),
+            active,
+            created_at: Utc::now(),
+        }
+    }
+
+    #[test]
+    fn delivery_urls_respects_filters_active_flag_and_merchant() {
+        let endpoints = vec![
+            endpoint("whe_all", "mch_1", &[], true),
+            endpoint("whe_paid", "mch_1", &["payment.completed"], true),
+            endpoint("whe_off", "mch_1", &[], false),
+            endpoint("whe_other", "mch_2", &[], true),
+        ];
+        // Empty filter receives everything; the filtered endpoint
+        // only its type; inactive and other-merchant endpoints none.
+        assert_eq!(
+            delivery_urls(&endpoints, "mch_1", None, "payment.completed"),
+            vec![
+                "https://example.com/whe_all".to_string(),
+                "https://example.com/whe_paid".to_string(),
+            ]
+        );
+        assert_eq!(
+            delivery_urls(&endpoints, "mch_1", None, "payment.created"),
+            vec!["https://example.com/whe_all".to_string()]
+        );
+    }
+
+    #[test]
+    fn delivery_urls_falls_back_to_legacy_only_with_zero_endpoints() {
+        let legacy = Some(" https://legacy.example/hook ");
+        assert_eq!(
+            delivery_urls(&[], "mch_1", legacy, "payment.created"),
+            vec!["https://legacy.example/hook".to_string()]
+        );
+        // Blank legacy URL delivers nowhere.
+        assert!(delivery_urls(&[], "mch_1", Some("  "), "payment.created").is_empty());
+        assert!(delivery_urls(&[], "mch_1", None, "payment.created").is_empty());
+        // Once the merchant has any endpoint, the legacy URL is NOT
+        // used — even when no endpoint matches the event type.
+        let endpoints = vec![endpoint("whe_paid", "mch_1", &["payment.completed"], true)];
+        assert!(delivery_urls(&endpoints, "mch_1", legacy, "payment.created").is_empty());
+    }
+
+    #[test]
+    fn event_types_catalogue_has_twelve_entries_including_disputes() {
+        assert_eq!(EVENT_TYPES.len(), 12);
+        assert!(EVENT_TYPES.contains(&"dispute.opened"));
+        assert!(EVENT_TYPES.contains(&"dispute.closed"));
     }
 
     #[test]

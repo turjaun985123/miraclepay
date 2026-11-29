@@ -128,6 +128,25 @@ pub async fn scan_plugins(state: &AppState, dir: &Path) {
     *state.plugins.write().await = loaded;
 }
 
+/// Load (or reload) a single plugin directory into state
+/// (Challenge Wave 6) — the hot-load path used by the admin zip
+/// install, so a freshly installed plugin appears in the registry
+/// without a process restart. The record's `enabled` flag comes
+/// from the persisted `plugin_enabled` map exactly as at startup;
+/// the install handler sets it to `false` first, so installed
+/// plugins start disabled. Returns the plugin id.
+pub async fn load_plugin_dir(state: &AppState, path: &Path) -> String {
+    let kv: Arc<dyn KvStore> = Arc::new(StateKvStore::new(state.plugin_kv.clone()));
+    let dir_name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let record = load_one(state, path, &dir_name, kv).await;
+    let id = record.id().to_string();
+    state.plugins.write().await.insert(id.clone(), record);
+    id
+}
+
 async fn load_one(
     state: &AppState,
     path: &Path,

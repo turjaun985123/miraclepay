@@ -30,7 +30,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use miraclepay_domain::{
-    api_key::{generate_key, ApiKey, ApiScope},
+    api_key::{generate_key_for, ApiKey, ApiScope},
     ids::api_key_id,
     merchant::Merchant,
 };
@@ -53,6 +53,12 @@ pub struct CreateReq {
     /// Each entry must be one of the names accepted by
     /// [`parse_scope`]; anything else is a `400 Bad Request`.
     pub scopes: Vec<String>,
+    /// Key mode (Challenge Wave 6): `"live"` (the default) mints an
+    /// `mp_live_…` key; `"test"` mints an `mp_test_…` key that only
+    /// authenticates while the platform runs in sandbox mode.
+    /// Anything else is a `400 Bad Request`.
+    #[serde(default)]
+    pub mode: Option<String>,
 }
 
 /// Query parameters for [`list_api_keys`].
@@ -78,6 +84,8 @@ pub struct CreatedApiKey {
     pub key_prefix: String,
     /// Permissions granted to the key.
     pub scopes: Vec<ApiScope>,
+    /// Whether this is a test key (`mp_test_…`).
+    pub test_mode: bool,
 }
 
 /// Public view of a stored [`ApiKey`], used by [`list_api_keys`] and
@@ -96,6 +104,8 @@ pub struct ApiKeyView {
     pub key_prefix: String,
     /// Permissions granted to the key.
     pub scopes: Vec<ApiScope>,
+    /// Whether this is a test key (`mp_test_…`, Challenge Wave 6).
+    pub test_mode: bool,
     /// Whether the key has been revoked.
     pub revoked: bool,
     /// When the key was last used successfully, if ever.
@@ -135,6 +145,7 @@ impl From<&ApiKey> for ApiKeyView {
             name: key.name.clone(),
             key_prefix: key.key_prefix.clone(),
             scopes: key.scopes.clone(),
+            test_mode: key.test_mode,
             revoked: key.revoked,
             last_used_at: key.last_used_at,
             created_at: key.created_at,
@@ -221,7 +232,18 @@ pub async fn create_api_key(
         .map(|scope| parse_scope(scope))
         .collect::<Result<_, _>>()?;
 
-    let (raw, prefix, hash) = generate_key();
+    // Challenge Wave 6: `mode: "test"` mints a sandbox-only key.
+    let test_mode = match req.mode.as_deref() {
+        None | Some("live") => false,
+        Some("test") => true,
+        Some(other) => {
+            return Err(ApiError::BadRequest(format!(
+                "unknown api key mode: {other} (expected \"live\" or \"test\")"
+            )))
+        }
+    };
+
+    let (raw, prefix, hash) = generate_key_for(test_mode);
 
     let key = ApiKey {
         id: api_key_id(),
@@ -232,6 +254,7 @@ pub async fn create_api_key(
         scopes: scopes.clone(),
         last_used_at: None,
         revoked: false,
+        test_mode,
         created_at: Utc::now(),
     };
 
@@ -258,6 +281,7 @@ pub async fn create_api_key(
             key: raw,
             key_prefix: prefix,
             scopes,
+            test_mode,
         }),
     ))
 }
@@ -353,6 +377,7 @@ mod tests {
             scopes: vec![ApiScope::FullAccess],
             last_used_at,
             revoked,
+            test_mode: false,
             created_at: Utc::now(),
         }
     }

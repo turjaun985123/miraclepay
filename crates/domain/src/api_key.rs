@@ -14,6 +14,12 @@ use sha2::{Digest, Sha256};
 /// Prefix that begins every live raw API key.
 pub const KEY_PREFIX: &str = "mp_live_";
 
+/// Prefix that begins every test raw API key (Challenge Wave 6).
+/// Test keys authenticate only while the platform runs in sandbox
+/// mode; on a live deployment they are rejected at authentication
+/// time (see `miraclepay_api::key_auth`).
+pub const TEST_KEY_PREFIX: &str = "mp_test_";
+
 /// Number of hex characters of entropy material in a raw API key,
 /// after [`KEY_PREFIX`].
 pub const KEY_HEX_LEN: usize = 32;
@@ -85,6 +91,12 @@ pub struct ApiKey {
     /// Whether the key has been revoked. Revoked keys must be rejected
     /// even if their hash matches.
     pub revoked: bool,
+    /// Whether this is a test key (raw key carries the
+    /// [`TEST_KEY_PREFIX`] prefix). Test keys are accepted only in
+    /// sandbox mode. Defaults to `false` so records persisted before
+    /// Challenge Wave 6 hydrate as live keys.
+    #[serde(default)]
+    pub test_mode: bool,
     /// When the key record was created.
     pub created_at: DateTime<Utc>,
 }
@@ -150,10 +162,25 @@ fn hex_encode(bytes: &[u8]) -> String {
 /// time/counter/PID SplitMix64 derivation whose seed space was
 /// guessable. The key format is unchanged.
 pub fn generate_key() -> (String, String, String) {
+    generate_key_for(false)
+}
+
+/// Generates a new raw API key, live or test (Challenge Wave 6).
+///
+/// Test keys have the format `"mp_test_"` followed by 32 lowercase
+/// hex characters; live keys keep the `"mp_live_"` format of
+/// [`generate_key`]. The entropy source is the same CSPRNG either
+/// way — only the prefix (and therefore the stored hash) differs.
+pub fn generate_key_for(test_mode: bool) -> (String, String, String) {
     let mut bytes = [0u8; 16];
     OsRng.fill_bytes(&mut bytes);
-    let raw = format!("{KEY_PREFIX}{}", hex_encode(&bytes));
-    debug_assert_eq!(raw.len(), KEY_PREFIX.len() + KEY_HEX_LEN);
+    let key_prefix = if test_mode {
+        TEST_KEY_PREFIX
+    } else {
+        KEY_PREFIX
+    };
+    let raw = format!("{key_prefix}{}", hex_encode(&bytes));
+    debug_assert_eq!(raw.len(), key_prefix.len() + KEY_HEX_LEN);
 
     let prefix = prefix_of(&raw);
     let hash = hash_key(&raw);
@@ -259,6 +286,40 @@ mod tests {
     }
 
     #[test]
+    fn generate_test_key_has_test_prefix_and_roundtrips() {
+        let (raw, prefix, hash) = generate_key_for(true);
+        assert!(raw.starts_with(TEST_KEY_PREFIX), "{raw}");
+        assert_eq!(raw.len(), TEST_KEY_PREFIX.len() + KEY_HEX_LEN);
+        assert_eq!(prefix, prefix_of(&raw));
+        assert_eq!(hash, hash_key(&raw));
+        // A live key never collides with the test format.
+        let (live, _, _) = generate_key_for(false);
+        assert!(live.starts_with(KEY_PREFIX));
+        assert!(!live.starts_with(TEST_KEY_PREFIX));
+    }
+
+    #[test]
+    fn api_key_without_test_mode_field_deserialises_as_live() {
+        // Records persisted before Challenge Wave 6 carry no
+        // `test_mode` field; they must hydrate as live keys.
+        let (raw, prefix, hash) = generate_key();
+        let _ = raw;
+        let json = serde_json::json!({
+            "id": "key_old",
+            "merchant_id": "mch_1",
+            "name": "Legacy",
+            "key_prefix": prefix,
+            "key_hash": hash,
+            "scopes": ["payments_read"],
+            "last_used_at": null,
+            "revoked": false,
+            "created_at": Utc::now(),
+        });
+        let key: ApiKey = serde_json::from_value(json).expect("legacy key parses");
+        assert!(!key.test_mode);
+    }
+
+    #[test]
     fn generate_key_produces_distinct_keys() {
         let (first, _, _) = generate_key();
         let (second, _, _) = generate_key();
@@ -277,6 +338,7 @@ mod tests {
             scopes: vec![ApiScope::PaymentsRead],
             last_used_at: None,
             revoked: false,
+            test_mode: false,
             created_at: Utc::now(),
         };
         assert!(key.allows(ApiScope::PaymentsRead));

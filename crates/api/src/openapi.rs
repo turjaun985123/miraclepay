@@ -420,6 +420,41 @@ const ROUTES: &[(&str, &[&str], &str, &str, bool)] = &[
         true,
     ),
     (
+        "/api/v1/webhooks/endpoints",
+        &["post", "get"],
+        "Create / list webhook endpoints with per-event subscriptions (JWT or WebhooksManage API key)",
+        "Webhooks",
+        true,
+    ),
+    (
+        "/api/v1/webhooks/endpoints/{id}",
+        &["put", "delete"],
+        "Update / delete a webhook endpoint",
+        "Webhooks",
+        true,
+    ),
+    (
+        "/api/v1/charges",
+        &["post"],
+        "Create a charge (simple payment façade; JWT or PaymentsWrite API key)",
+        "Payments",
+        true,
+    ),
+    (
+        "/api/v1/charges/{id}",
+        &["get"],
+        "Get a charge incl. status (JWT or PaymentsRead API key)",
+        "Payments",
+        true,
+    ),
+    (
+        "/api/v1/charges/{id}/refund",
+        &["post"],
+        "Refund a charge (JWT or RefundsWrite API key)",
+        "Payments",
+        true,
+    ),
+    (
         "/api/v1/webhooks/events/{id}/redeliver",
         &["post"],
         "Redeliver a webhook event",
@@ -458,6 +493,13 @@ const ROUTES: &[(&str, &[&str], &str, &str, bool)] = &[
         "/api/v1/admin/plugins",
         &["get"],
         "List scanned plugins with load errors and enabled state",
+        "Admin",
+        true,
+    ),
+    (
+        "/api/v1/admin/plugins/install",
+        &["post"],
+        "Install a plugin from a base64 zip archive (admin)",
         "Admin",
         true,
     ),
@@ -1006,10 +1048,11 @@ mod tests {
         // (GET /settlements/{id}) and its table entry. Challenge
         // Wave 3 added four admin GET operations (transactions,
         // sms, disputes, gateways summary). Challenge Wave 4 added
-        // POST /checkout/{id}/proof.
+        // POST /checkout/{id}/proof. Challenge Wave 6 added eight:
+        // charges (3), webhook endpoints (4), plugin install (1).
         // If you add a route, add it to ROUTES above and update
         // this number.
-        assert_eq!(operation_count(), 128);
+        assert_eq!(operation_count(), 136);
     }
 
     #[test]

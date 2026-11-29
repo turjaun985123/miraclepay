@@ -393,22 +393,24 @@ pub async fn create_payment(
         .insert(transaction.id.clone(), transaction.clone());
     state.assess_risk(&transaction).await;
 
-    state.webhook_events.write().await.push(WebhookEvent {
-        id: ids::webhook_event_id(),
-        merchant_id: transaction.merchant_id.clone(),
-        event_type: "payment.created".to_string(),
-        payload: json!({
-            "transaction_id": transaction.id,
-            "merchant_id": transaction.merchant_id,
-            "gateway": transaction.gateway,
-            "amount_minor": transaction.amount.amount_minor,
-            "currency": transaction.amount.currency.code(),
-            "status": transaction.status,
-            "provider_trx_id": transaction.provider_trx_id,
-            "reference": transaction.reference,
-        }),
-        created_at: Utc::now(),
-    });
+    state
+        .record_webhook_event(WebhookEvent {
+            id: ids::webhook_event_id(),
+            merchant_id: transaction.merchant_id.clone(),
+            event_type: "payment.created".to_string(),
+            payload: json!({
+                "transaction_id": transaction.id,
+                "merchant_id": transaction.merchant_id,
+                "gateway": transaction.gateway,
+                "amount_minor": transaction.amount.amount_minor,
+                "currency": transaction.amount.currency.code(),
+                "status": transaction.status,
+                "provider_trx_id": transaction.provider_trx_id,
+                "reference": transaction.reference,
+            }),
+            created_at: Utc::now(),
+        })
+        .await;
 
     Ok((
         StatusCode::CREATED,

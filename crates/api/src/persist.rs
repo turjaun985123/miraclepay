@@ -51,6 +51,7 @@ pub const COLLECTIONS: &[&str] = &[
     "invoices",
     "webhook_events",
     "deliveries",
+    "webhook_endpoints",
     "plans",
     "subscriptions",
     "refunds",
@@ -198,6 +199,10 @@ pub async fn collect(state: &AppState) -> Vec<(&'static str, CollectionData)> {
         vec_entries(&state.webhook_events.read().await),
     ));
     out.push(("deliveries", vec_entries(&state.deliveries.read().await)));
+    out.push((
+        "webhook_endpoints",
+        map_entries(&state.webhook_endpoints.read().await),
+    ));
     out.push(("plans", map_entries(&state.plans.read().await)));
     out.push((
         "subscriptions",
@@ -422,6 +427,7 @@ pub async fn apply(state: &AppState, collection: &str, entries: &CollectionData)
         "invoices" => apply_map(&state.invoices, entries).await,
         "webhook_events" => apply_vec(&state.webhook_events, entries).await,
         "deliveries" => apply_vec(&state.deliveries, entries).await,
+        "webhook_endpoints" => apply_map(&state.webhook_endpoints, entries).await,
         "plans" => apply_map(&state.plans, entries).await,
         "subscriptions" => apply_map(&state.subscriptions, entries).await,
         "refunds" => apply_map(&state.refunds, entries).await,

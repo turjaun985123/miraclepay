@@ -34,9 +34,55 @@ use miraclepay_domain::money::Currency;
 use miraclepay_domain::notification::{invoice_sent_body, Notification, NotificationChannel};
 use miraclepay_domain::transaction::{Transaction, TxStatus};
 
+use axum::http::HeaderMap;
+use miraclepay_domain::api_key::ApiScope;
+
 use crate::auth_middleware::AuthUser;
 use crate::dto::ApiError;
+use crate::key_auth::authenticate_api_key;
 use crate::state::AppState;
+
+/// Challenge Wave 6 — API-key scope wiring for invoices.
+///
+/// Write operations (`create`, `send`, `cancel`, and an
+/// authenticated `pay`) accept a JWT **or** an API key carrying
+/// [`ApiScope::InvoicesWrite`]. Reads (`list`, `get`, PDF) accept a
+/// JWT or a key carrying [`ApiScope::PaymentsRead`] **or**
+/// `InvoicesWrite` — a merchant's invoice-integration key should be
+/// able to read back what it created, and a payments-read key is
+/// the platform's general read credential. `pay` additionally
+/// remains public when *no* credential is presented at all: the
+/// payer is the merchant's customer, who has no platform account
+/// (the same access model as the hosted checkout submit).
+async fn resolve_invoice_caller(
+    state: &AppState,
+    auth: Option<AuthUser>,
+    headers: &HeaderMap,
+    write: bool,
+) -> Result<AuthUser, ApiError> {
+    if let Some(user) = auth {
+        return Ok(user);
+    }
+    if write {
+        return authenticate_api_key(state, headers, ApiScope::InvoicesWrite).await;
+    }
+    match authenticate_api_key(state, headers, ApiScope::PaymentsRead).await {
+        Ok(user) => Ok(user),
+        Err(ApiError::Forbidden(_)) => {
+            authenticate_api_key(state, headers, ApiScope::InvoicesWrite).await
+        }
+        Err(other) => Err(other),
+    }
+}
+
+/// Whether `auth` owns `merchant_id`: through the merchant's
+/// `owner_user_id` (JWT users) or through the merchant scope of an
+/// API key (Challenge Wave 6 — a key's `AuthUser` carries the key's
+/// merchant id, not the owner's user id).
+fn caller_owns(auth: &AuthUser, merchant: &miraclepay_domain::merchant::Merchant) -> bool {
+    merchant.owner_user_id == auth.user_id
+        || auth.merchant_id.as_deref() == Some(merchant.id.as_str())
+}
 
 // ---------------------------------------------------------------------------
 // Request / response payloads
@@ -169,7 +215,7 @@ async fn ensure_merchant_owned(
     let merchant = merchants
         .get(merchant_id)
         .ok_or_else(|| ApiError::NotFound(format!("merchant not found: {merchant_id}")))?;
-    if merchant.owner_user_id != auth.user_id {
+    if !caller_owns(auth, merchant) {
         return Err(ApiError::Forbidden(
             "merchant does not belong to the authenticated user".to_string(),
         ));
@@ -182,7 +228,7 @@ async fn merchant_is_owned(state: &AppState, auth: &AuthUser, merchant_id: &str)
     let merchants = state.merchants.read().await;
     merchants
         .get(merchant_id)
-        .map(|merchant| merchant.owner_user_id == auth.user_id)
+        .map(|merchant| caller_owns(auth, merchant))
         .unwrap_or(false)
 }
 
@@ -235,10 +281,12 @@ fn short_suffix(id: &str) -> String {
 /// [`InvoiceStatus::Draft`], and the response is `201 Created` with the
 /// invoice and its computed total.
 pub async fn create_invoice(
-    auth: AuthUser,
+    auth: Option<AuthUser>,
+    headers: HeaderMap,
     State(state): State<AppState>,
     Json(req): Json<CreateInvoiceRequest>,
 ) -> Result<Response, ApiError> {
+    let auth = resolve_invoice_caller(&state, auth, &headers, true).await?;
     ensure_merchant_owned(&state, &auth, &req.merchant_id).await?;
 
     if req.customer_name.trim().is_empty() {
@@ -300,10 +348,12 @@ pub async fn create_invoice(
 /// returned. The optional `merchant_id` and `status` query parameters
 /// narrow the result further.
 pub async fn list_invoices(
-    auth: AuthUser,
+    auth: Option<AuthUser>,
+    headers: HeaderMap,
     State(state): State<AppState>,
     Query(query): Query<ListInvoicesQuery>,
 ) -> Result<Response, ApiError> {
+    let auth = resolve_invoice_caller(&state, auth, &headers, false).await?;
     let status_filter = match query.status.as_deref() {
         Some(raw) => Some(parse_status(raw)?),
         None => None,
@@ -318,7 +368,7 @@ pub async fn list_invoices(
         let merchants = state.merchants.read().await;
         merchants
             .values()
-            .filter(|merchant| merchant.owner_user_id == auth.user_id)
+            .filter(|merchant| caller_owns(&auth, merchant))
             .map(|merchant| merchant.id.clone())
             .collect()
     };
@@ -357,10 +407,12 @@ pub async fn list_invoices(
 /// (Wave 14). Owner-scoped exactly like [`get_invoice`]; the PDF is
 /// rendered by `miraclepay_domain::invoice_pdf`.
 pub async fn get_invoice_pdf(
-    auth: AuthUser,
+    auth: Option<AuthUser>,
+    headers: HeaderMap,
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
+    let auth = resolve_invoice_caller(&state, auth, &headers, false).await?;
     let invoice = load_owned_invoice(&state, &auth, &id).await?;
     let pdf = miraclepay_domain::invoice_pdf::render_invoice_pdf(&invoice);
     let filename = format!("{}.pdf", invoice.number);
@@ -383,10 +435,12 @@ pub async fn get_invoice_pdf(
 
 /// `GET /invoices/{id}` — fetch one of the caller's invoices.
 pub async fn get_invoice(
-    auth: AuthUser,
+    auth: Option<AuthUser>,
+    headers: HeaderMap,
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
+    let auth = resolve_invoice_caller(&state, auth, &headers, false).await?;
     let invoice = load_owned_invoice(&state, &auth, &id).await?;
     Ok(Json(InvoiceView::from(&invoice)).into_response())
 }
@@ -398,10 +452,12 @@ pub async fn get_invoice(
 /// [`InvoiceStatus::Sent`] and an email [`Notification`] built with
 /// [`invoice_sent_body`] is queued for the customer.
 pub async fn send_invoice(
-    auth: AuthUser,
+    auth: Option<AuthUser>,
+    headers: HeaderMap,
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
+    let auth = resolve_invoice_caller(&state, auth, &headers, true).await?;
     // Check ownership before mutating anything.
     load_owned_invoice(&state, &auth, &id).await?;
 
@@ -444,10 +500,21 @@ pub async fn send_invoice(
 /// [`InvoiceStatus::Paid`] with `paid_transaction_id` pointing at that
 /// transaction, and the transaction id is returned.
 pub async fn pay_invoice(
+    auth: Option<AuthUser>,
+    headers: HeaderMap,
     State(state): State<AppState>,
     Path(id): Path<String>,
     Json(req): Json<PayInvoiceRequest>,
 ) -> Result<Response, ApiError> {
+    // Challenge Wave 6: a presented credential must resolve with
+    // InvoicesWrite (key) or be a valid JWT; with no credential at
+    // all the endpoint stays public for the payer (see
+    // `resolve_invoice_caller`).
+    let credential_presented = headers.contains_key("x-api-key")
+        || headers.contains_key(axum::http::header::AUTHORIZATION);
+    if credential_presented {
+        resolve_invoice_caller(&state, auth, &headers, true).await?;
+    }
     if req.gateway.trim().is_empty() {
         return Err(ApiError::BadRequest(
             "gateway must not be empty".to_string(),
@@ -528,10 +595,12 @@ pub async fn pay_invoice(
 /// Conflict`); it must be refunded instead. Any other invoice moves to
 /// [`InvoiceStatus::Cancelled`].
 pub async fn cancel_invoice(
-    auth: AuthUser,
+    auth: Option<AuthUser>,
+    headers: HeaderMap,
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
+    let auth = resolve_invoice_caller(&state, auth, &headers, true).await?;
     // Check ownership before mutating anything.
     load_owned_invoice(&state, &auth, &id).await?;
 
