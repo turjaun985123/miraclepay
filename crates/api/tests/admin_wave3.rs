@@ -153,6 +153,8 @@ fn seed_tx(
         sender_number: None,
         reference: None,
         metadata: json!({}),
+        proof_files: Vec::new(),
+        proof_submitted_at: None,
         created_at: at,
         updated_at: at,
     }

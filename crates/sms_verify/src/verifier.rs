@@ -248,6 +248,8 @@ mod tests {
             sender_number: Some(SENDER_PHONE.to_string()),
             reference: Some("order_0001".to_string()),
             metadata: serde_json::Value::Null,
+            proof_files: Vec::new(),
+            proof_submitted_at: None,
             created_at: now,
             updated_at: now,
         }

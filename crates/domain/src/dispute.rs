@@ -129,6 +129,8 @@ mod tests {
             sender_number: None,
             reference: None,
             metadata: serde_json::json!({}),
+            proof_files: Vec::new(),
+            proof_submitted_at: None,
             created_at: now,
             updated_at: now,
         }

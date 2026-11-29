@@ -244,6 +244,13 @@ const ROUTES: &[(&str, &[&str], &str, &str, bool)] = &[
         false,
     ),
     (
+        "/api/v1/checkout/{id}/proof",
+        &["post"],
+        "Attach a payment-proof file reference to a checkout (public, pending/processing only)",
+        "Payments",
+        false,
+    ),
+    (
         "/api/v1/payment-links",
         &["post", "get"],
         "Create / list payment links",
@@ -998,10 +1005,11 @@ mod tests {
         // user list counted once. v0.0.4 Stream C added one route
         // (GET /settlements/{id}) and its table entry. Challenge
         // Wave 3 added four admin GET operations (transactions,
-        // sms, disputes, gateways summary).
+        // sms, disputes, gateways summary). Challenge Wave 4 added
+        // POST /checkout/{id}/proof.
         // If you add a route, add it to ROUTES above and update
         // this number.
-        assert_eq!(operation_count(), 127);
+        assert_eq!(operation_count(), 128);
     }
 
     #[test]

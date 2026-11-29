@@ -484,6 +484,8 @@ pub async fn pay_invoice(
             "invoice_id": invoice.id,
             "invoice_number": invoice.number,
         }),
+        proof_files: Vec::new(),
+        proof_submitted_at: None,
         created_at: now,
         updated_at: now,
     };

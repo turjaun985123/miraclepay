@@ -192,6 +192,7 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/checkout/:id/submit",
             post(payments::submit_checkout),
         )
+        .route("/api/v1/checkout/:id/proof", post(payments::submit_proof))
         // ---------------------------------------------------------
         // Payment links (authenticated API + public pay page)
         // ---------------------------------------------------------

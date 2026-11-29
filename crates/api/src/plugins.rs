@@ -791,6 +791,8 @@ mod dispatch_tests {
             sender_number: Some("01711111111".to_string()),
             reference: Some("order-123".to_string()),
             metadata: json!({"secret": true}),
+            proof_files: Vec::new(),
+            proof_submitted_at: None,
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),
         }

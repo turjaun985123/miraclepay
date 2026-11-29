@@ -50,6 +50,8 @@ mod tests {
             sender_number: Some(sender.to_string()),
             reference: None,
             metadata: serde_json::Value::Null,
+            proof_files: Vec::new(),
+            proof_submitted_at: None,
             created_at: now,
             updated_at: now,
         }

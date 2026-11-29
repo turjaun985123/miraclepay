@@ -97,6 +97,18 @@ impl TxStatus {
     }
 }
 
+/// One payer-supplied payment-proof file reference (Challenge
+/// Wave 4): a link to a hosted slip / screenshot, mirroring the
+/// dispute evidence-file model (`dispute::EvidenceFile`). The
+/// platform stores the reference, not the file bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProofFile {
+    pub name: String,
+    /// HTTPS URL where the file is hosted.
+    pub url: String,
+    pub added_at: DateTime<Utc>,
+}
+
 /// A single payment transaction belonging to a merchant.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Transaction {
@@ -127,6 +139,15 @@ pub struct Transaction {
     pub reference: Option<String>,
     /// Free-form structured data attached to the transaction.
     pub metadata: serde_json::Value,
+    /// Payer-supplied payment-proof file references (Challenge
+    /// Wave 4, additive): slips/screenshots the payer attached via
+    /// the public checkout proof endpoint. Empty for transactions
+    /// created before this field existed.
+    #[serde(default)]
+    pub proof_files: Vec<ProofFile>,
+    /// When the payer last submitted a proof file, if ever.
+    #[serde(default)]
+    pub proof_submitted_at: Option<DateTime<Utc>>,
     /// When the transaction was created (UTC).
     pub created_at: DateTime<Utc>,
     /// When the transaction was last updated (UTC).

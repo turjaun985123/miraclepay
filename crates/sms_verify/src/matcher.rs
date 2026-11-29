@@ -304,6 +304,8 @@ mod tests {
             sender_number: Some(SENDER.to_string()),
             reference: None,
             metadata: serde_json::Value::Null,
+            proof_files: Vec::new(),
+            proof_submitted_at: None,
             created_at: at(created_hour),
             updated_at: at(created_hour),
         }

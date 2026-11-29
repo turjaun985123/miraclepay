@@ -119,6 +119,8 @@ impl AppState {
                     sender_number: Some("01712345678".to_string()),
                     reference: Some(format!("demo-order-{}-{}", day, n)),
                     metadata: serde_json::json!({ "demo": true }),
+                    proof_files: Vec::new(),
+                    proof_submitted_at: None,
                     created_at: date,
                     updated_at: date,
                 };

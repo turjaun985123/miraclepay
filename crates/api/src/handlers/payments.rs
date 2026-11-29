@@ -92,6 +92,16 @@ pub struct ListQ {
     pub status: Option<String>,
 }
 
+/// Body of `submit_proof` (Challenge Wave 4) — the SAME file
+/// payload shape as the dispute evidence-file endpoint
+/// (`disputes::add_evidence_file`, Wave 100): the platform stores
+/// a reference to a hosted file, never the file bytes.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ProofFileReq {
+    pub name: String,
+    pub url: String,
+}
+
 /// Body of `submit_checkout`.
 #[derive(Debug, Clone, Deserialize)]
 pub struct SubmitReq {
@@ -341,6 +351,8 @@ pub async fn create_payment(
         sender_number: None,
         reference: req.reference.clone(),
         metadata: Value::Null,
+        proof_files: Vec::new(),
+        proof_submitted_at: None,
         created_at: now,
         updated_at: now,
     };
@@ -604,8 +616,109 @@ pub async fn checkout_details(
         }
     };
 
+    // Challenge Wave 4 — contract fields the checkout page already
+    // renders, wired from REAL stored data only:
+    //
+    // * `instructions`: the selected gateway config's merchant
+    //   instructions — `GatewayConfig::extra["instructions"]`, the
+    //   exact field the manual gateway adapter uses verbatim
+    //   (`manual.rs`). PaymentLink has NO instructions field, so
+    //   there is no link-level fallback to wire. `null` when unset.
+    // * `description`: the originating payment link's description
+    //   (link transactions carry the slug in
+    //   `metadata["payment_link_slug"]` and as `reference`), else
+    //   the paid invoice's line-item descriptions joined, else null.
+    // * `expires_at`: the transaction has no stored expiry; the
+    //   checkout session expiry is `created_at` + the platform
+    //   `checkout_session_minutes` setting.
+    // * `support_email`: platform settings (`settings.support_email`).
+    // * `redirect_url`: NO stored source exists — gateway initiate
+    //   results are never persisted on the transaction (only the
+    //   provider reference is), and neither GatewayConfig,
+    //   PaymentLink nor MerchantSettings carries a redirect URL.
+    //   The key is therefore OMITTED (not faked) and the checkout
+    //   page's dead redirect branch was removed in Wave 4.
+    let instructions: Option<String> = {
+        let all_configs = state.gateway_configs.read().await;
+        GatewayId::from_str(&transaction.gateway).and_then(|gateway| {
+            all_configs
+                .get(&transaction.merchant_id)
+                .and_then(|configs| {
+                    configs
+                        .iter()
+                        .rev()
+                        .find(|c| c.gateway == gateway)
+                        .and_then(|c| c.extra.get("instructions"))
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                })
+        })
+    };
+    let link_slug: Option<String> = transaction
+        .metadata
+        .get("payment_link_slug")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+        .or_else(|| transaction.reference.clone());
+    let origin_link = match &link_slug {
+        Some(slug) => {
+            let links = state.payment_links.read().await;
+            links.values().find(|l| &l.slug == slug).cloned()
+        }
+        None => None,
+    };
+    let description: Option<String> = match origin_link
+        .as_ref()
+        .and_then(|l| l.description.clone())
+        .filter(|s| !s.trim().is_empty())
+    {
+        Some(d) => Some(d),
+        None => {
+            let invoices = state.invoices.read().await;
+            invoices
+                .values()
+                .find(|inv| {
+                    inv.paid_transaction_id.as_deref() == Some(transaction.id.as_str())
+                        || transaction.reference.as_deref() == Some(inv.number.as_str())
+                        || transaction
+                            .metadata
+                            .get("invoice_id")
+                            .and_then(|v| v.as_str())
+                            == Some(inv.id.as_str())
+                })
+                .map(|inv| {
+                    inv.items
+                        .iter()
+                        .map(|item| item.description.clone())
+                        .collect::<Vec<_>>()
+                        .join("; ")
+                })
+                .filter(|s| !s.trim().is_empty())
+        }
+    };
+    let (expires_at, support_email) = {
+        let settings = state.settings.read().await;
+        (
+            transaction.created_at + chrono::Duration::minutes(settings.checkout_session_minutes),
+            settings.support_email.clone(),
+        )
+    };
+    let proof_file_names: Vec<String> = transaction
+        .proof_files
+        .iter()
+        .map(|f| f.name.clone())
+        .collect();
+
     Ok(Json(json!({
         "transaction_id": transaction.id,
+        "instructions": instructions,
+        "description": description,
+        "expires_at": expires_at,
+        "support_email": support_email,
+        "has_proof": !transaction.proof_files.is_empty(),
+        "proof_file_names": proof_file_names,
+        "proof_submitted_at": transaction.proof_submitted_at,
         "amount": transaction.amount.format_display(),
         "amount_display": transaction.amount.format_display(),
         "amount_minor": transaction.amount.amount_minor,
@@ -766,4 +879,66 @@ pub async fn submit_checkout(
     transaction.updated_at = Utc::now();
 
     Ok(Json(json!({ "transaction": transaction.clone() })))
+}
+
+/// Public checkout proof submission (Challenge Wave 4).
+///
+/// `POST /api/v1/checkout/:id/proof` — the payer attaches a payment
+/// slip / screenshot reference to a transaction that is still
+/// `Pending` or `Processing` (the SMS-failure fallback: proof can
+/// arrive before or after the TrxID form is submitted). Mirrors the
+/// dispute evidence-file contract (`disputes::add_evidence_file`):
+/// the body is `{name, url}`, the platform stores the REFERENCE
+/// (an HTTPS URL to a hosted file), never the bytes, and the same
+/// validation rules apply — name 1..=200 chars, URL must be an
+/// `https://` URL of at most 2000 chars (a non-HTTPS URL is the
+/// wrong type and an over-long name/URL is oversize; both are
+/// `400`). Any other status is `409 Conflict`.
+///
+/// Same public access model as `checkout_details` / `submit_checkout`
+/// (no auth; the transaction id is the capability). The stored refs
+/// ride on the transaction itself (`proof_files` +
+/// `proof_submitted_at`), so owner-side transaction detail/list
+/// responses expose proof presence and file names to the merchant.
+pub async fn submit_proof(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(req): Json<ProofFileReq>,
+) -> Result<Json<Value>, ApiError> {
+    if req.name.trim().is_empty() || req.name.chars().count() > 200 {
+        return Err(ApiError::BadRequest(
+            "proof file name must be 1..=200 characters".to_string(),
+        ));
+    }
+    if !req.url.starts_with("https://") || req.url.len() > 2_000 {
+        return Err(ApiError::BadRequest(
+            "proof file url must be an https URL of at most 2000 characters".to_string(),
+        ));
+    }
+    let now = Utc::now();
+    let mut transactions = state.transactions.write().await;
+    let transaction = transactions
+        .get_mut(&id)
+        .ok_or_else(|| ApiError::NotFound(format!("transaction not found: {id}")))?;
+    if !matches!(transaction.status, TxStatus::Pending | TxStatus::Processing) {
+        return Err(ApiError::Conflict(format!(
+            "transaction {id} is {:?} and cannot accept proof",
+            transaction.status
+        )));
+    }
+    transaction
+        .proof_files
+        .push(miraclepay_domain::transaction::ProofFile {
+            name: req.name.trim().to_string(),
+            url: req.url.clone(),
+            added_at: now,
+        });
+    transaction.proof_submitted_at = Some(now);
+    transaction.updated_at = now;
+    Ok(Json(json!({
+        "transaction": transaction.clone(),
+        "has_proof": true,
+        "proof_file_names": transaction.proof_files.iter().map(|f| f.name.clone()).collect::<Vec<_>>(),
+        "proof_submitted_at": transaction.proof_submitted_at,
+    })))
 }

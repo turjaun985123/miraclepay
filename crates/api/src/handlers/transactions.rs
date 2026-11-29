@@ -671,6 +671,8 @@ mod search_filter_tests {
             sender_number: None,
             reference: Some("order-42".to_string()),
             metadata: serde_json::Value::Null,
+            proof_files: Vec::new(),
+            proof_submitted_at: None,
             created_at: at,
             updated_at: at,
         }

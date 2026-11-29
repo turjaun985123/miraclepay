@@ -146,12 +146,27 @@ pub struct PublicLinkView {
     pub receiving_numbers: Vec<ReceivingNumber>,
     /// Per-merchant checkout branding (Wave 37).
     pub branding: PublicBranding,
+    /// Platform support email (Challenge Wave 4) from platform
+    /// settings, for the pay page's trust/recourse block.
+    pub support_email: String,
+    /// Merchant instructions per gateway (Challenge Wave 4): the
+    /// `extra["instructions"]` of each offered gateway's config,
+    /// for gateways that set it. Only the instruction TEXT the
+    /// merchant wrote for payers crosses — no other config value.
+    pub gateway_instructions: Vec<GatewayInstruction>,
 }
 
 /// One gateway's receiving (merchant / agent) account number, as
 /// exposed on the public pay page. See
 /// [`PublicLinkView::receiving_numbers`] for the payer-safety
 /// rationale.
+/// One merchant instruction entry of [`PublicLinkView`] (Wave 4).
+#[derive(Debug, Clone, Serialize)]
+pub struct GatewayInstruction {
+    pub gateway: String,
+    pub instructions: String,
+}
+
 #[derive(Debug, Serialize)]
 pub struct ReceivingNumber {
     /// Gateway id, e.g. `"bkash"` — matches an entry of
@@ -559,6 +574,31 @@ pub async fn public_link(
         }
     };
 
+    let gateway_instructions: Vec<GatewayInstruction> = {
+        let all_configs = state.gateway_configs.read().await;
+        match all_configs.get(&link.merchant_id) {
+            Some(configs) => offered
+                .iter()
+                .filter_map(|gateway| {
+                    configs
+                        .iter()
+                        .rev()
+                        .find(|c| c.gateway == *gateway)
+                        .and_then(|c| c.extra.get("instructions"))
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                        .map(|instructions| GatewayInstruction {
+                            gateway: gateway.as_str().to_string(),
+                            instructions,
+                        })
+                })
+                .collect(),
+            None => Vec::new(),
+        }
+    };
+    let support_email = state.settings.read().await.support_email.clone();
+
     Ok(Json(PublicLinkView {
         title: link.title.clone(),
         description: link.description.clone(),
@@ -569,6 +609,8 @@ pub async fn public_link(
         gateways,
         receiving_numbers,
         branding,
+        support_email,
+        gateway_instructions,
     }))
 }
 
@@ -638,6 +680,8 @@ pub async fn pay_link(
         sender_number: None,
         reference: Some(slug.clone()),
         metadata: serde_json::json!({ "payment_link_slug": slug }),
+        proof_files: Vec::new(),
+        proof_submitted_at: None,
         created_at: now,
         updated_at: now,
     };

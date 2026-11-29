@@ -178,6 +178,8 @@ fn seeded_tx(
         sender_number: None,
         reference: Some(format!("ref-{id}")),
         metadata: json!({}),
+        proof_files: Vec::new(),
+        proof_submitted_at: None,
         created_at,
         updated_at: created_at,
     }

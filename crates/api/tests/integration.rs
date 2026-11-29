@@ -677,6 +677,11 @@ async fn public_payment_link_flow_settles_via_sms() {
         "gateways",
         "receiving_numbers",
         "branding",
+        // Challenge Wave 4: payer-safe by design — the platform's
+        // PUBLIC support contact (trust/recourse block) and the
+        // merchant's own payer-facing instruction text.
+        "support_email",
+        "gateway_instructions",
     ];
     for key in object.keys() {
         assert!(

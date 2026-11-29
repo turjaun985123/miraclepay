@@ -442,6 +442,8 @@ mod tests {
             provider_trx_id: None,
             reference: Some("ref-42".to_string()),
             metadata: serde_json::Value::Null,
+            proof_files: Vec::new(),
+            proof_submitted_at: None,
             created_at: Utc::now(),
             updated_at: Utc::now(),
         };
