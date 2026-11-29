@@ -1,7 +1,17 @@
 # MiraclePay API Reference
 
-**Version:** 0.0.1
-**Status:** Clean-room implementation of MiraclePay v0.0.1. This document describes the API exactly as wired in `crates/api/src/routes.rs` — 51 method handlers across **42 distinct paths** — with handler behaviour taken from `crates/api/src/handlers/`, `crates/domain/`, `crates/sms_verify/`, and `crates/worker/`.
+**Version:** 0.0.4 (API crate version; the in-app update check in
+Challenge Wave 8 compares this version against the latest GitHub
+release)
+**Operations:** 137 OpenAPI operations, counted from
+`operation_count()` in `crates/api/src/openapi.rs` after the
+Challenge Wave 8 `GET /api/v1/admin/update-check` endpoint landed.
+The canonical, always-current catalogue is the OpenAPI document
+itself, served at `GET /openapi.json`; this document describes the
+conventions (auth, money, errors, versioning) around it.
+**Status:** Clean-room implementation. Handler behaviour is taken
+from `crates/api/src/handlers/`, `crates/domain/`,
+`crates/sms_verify/`, and `crates/worker/`.
 
 ---
 

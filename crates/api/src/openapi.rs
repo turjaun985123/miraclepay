@@ -749,6 +749,13 @@ const ROUTES: &[(&str, &[&str], &str, &str, bool)] = &[
         true,
     ),
     (
+        "/api/v1/admin/update-check",
+        &["get"],
+        "Check for a newer release (admin)",
+        "Admin",
+        true,
+    ),
+    (
         "/api/v1/admin/analytics",
         &["get"],
         "Platform analytics (admin)",
@@ -1050,9 +1057,10 @@ mod tests {
         // sms, disputes, gateways summary). Challenge Wave 4 added
         // POST /checkout/{id}/proof. Challenge Wave 6 added eight:
         // charges (3), webhook endpoints (4), plugin install (1).
+        // Challenge Wave 8 added GET /admin/update-check (1).
         // If you add a route, add it to ROUTES above and update
         // this number.
-        assert_eq!(operation_count(), 136);
+        assert_eq!(operation_count(), 137);
     }
 
     #[test]

@@ -18,6 +18,9 @@ chrono = { version = "0.4", features = ["serde"] }
 # Challenge Wave 2: SVG QR codes for payment links (pure-Rust encoder,
 # no system libraries).
 qrcode = "0.14"
+# Challenge Wave 8: outbound HTTPS for the admin update check only
+# (same reqwest/rustls stack the gateways crate already uses).
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 # Challenge Wave 6: plugin zip install (archive extraction) and the
 # base64 body that carries the archive over the JSON API.
 zip = { version = "9", default-features = false, features = ["deflate"] }

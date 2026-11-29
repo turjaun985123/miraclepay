@@ -737,3 +737,180 @@ pub async fn update_settings(
 
     Ok(Json(new_settings))
 }
+
+// ---------------------------------------------------------------------------
+// Challenge Wave 8: in-app update check
+// ---------------------------------------------------------------------------
+
+/// How long an update-check outcome is cached in [`AppState`].
+pub const UPDATE_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(6 * 60 * 60);
+
+/// Response body for [`update_check`].
+#[derive(Debug, Clone, Serialize)]
+pub struct UpdateCheckResponse {
+    /// The running version (the api crate's package version).
+    pub current: String,
+    /// Latest release tag reported upstream, `null` when the check failed.
+    pub latest: Option<String>,
+    /// True only when `latest` is strictly newer than `current`.
+    pub update_available: bool,
+    /// `"check_failed"` on any fetch/parse failure, else `null`.
+    /// A failed check is a 200, never a 5xx: an offline operator
+    /// box must not look broken because GitHub is unreachable.
+    pub error: Option<String>,
+}
+
+/// Parse one dotted version component: the leading run of ASCII
+/// digits, or 0 when there is none (so `"5-beta"` compares as 5 and
+/// `"rc1"` as 0 — prerelease-ish suffixes are handled sanely, never
+/// panicking and never outranking the numeric part).
+fn version_component(part: &str) -> u64 {
+    let digits: String = part.chars().take_while(|c| c.is_ascii_digit()).collect();
+    digits.parse().unwrap_or(0)
+}
+
+/// Split a version/tag into numeric components: a leading `v`/`V`
+/// is stripped and each dotted part contributes its leading digits.
+fn version_parts(version: &str) -> Vec<u64> {
+    let trimmed = version.trim();
+    let stripped = trimmed
+        .strip_prefix('v')
+        .or_else(|| trimmed.strip_prefix('V'))
+        .unwrap_or(trimmed);
+    if stripped.is_empty() {
+        return vec![0];
+    }
+    stripped.split('.').map(version_component).collect()
+}
+
+/// Pure version comparison (Challenge Wave 8): is `latest_tag`
+/// strictly newer than `current`? Numeric dotted compare with a
+/// stripped leading `v`; missing trailing components count as 0,
+/// so `1.2` equals `1.2.0`.
+pub fn compare_versions(current: &str, latest_tag: &str) -> bool {
+    let current_parts = version_parts(current);
+    let latest_parts = version_parts(latest_tag);
+    let len = current_parts.len().max(latest_parts.len());
+    for i in 0..len {
+        let c = current_parts.get(i).copied().unwrap_or(0);
+        let l = latest_parts.get(i).copied().unwrap_or(0);
+        if l != c {
+            return l > c;
+        }
+    }
+    false
+}
+
+/// Fetch the latest release tag from `url` (GitHub releases API
+/// shape: a JSON object with a `tag_name`). Any failure — network,
+/// non-2xx, malformed body, missing tag — is `Err(())`; the caller
+/// turns it into the graceful `check_failed` shape.
+async fn fetch_latest_tag(url: &str, current: &str) -> Result<String, ()> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(5))
+        .build()
+        .map_err(|_| ())?;
+    let response = client
+        .get(url)
+        .header(reqwest::header::USER_AGENT, format!("MiraclePay/{current}"))
+        .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|_| ())?;
+    if !response.status().is_success() {
+        return Err(());
+    }
+    let body: serde_json::Value = response.json().await.map_err(|_| ())?;
+    body.get("tag_name")
+        .and_then(|v| v.as_str())
+        .filter(|tag| !tag.trim().is_empty())
+        .map(|tag| tag.to_string())
+        .ok_or(())
+}
+
+/// `GET /admin/update-check` — is a newer MiraclePay release out?
+///
+/// Admin-only. The upstream result is cached in state for six
+/// hours ([`UPDATE_CACHE_TTL`]); on any fetch/parse failure the
+/// handler still returns 200 with `latest: null`,
+/// `update_available: false` and `error: "check_failed"`.
+pub async fn update_check(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<UpdateCheckResponse>, ApiError> {
+    require_admin(&auth)?;
+    let current = env!("CARGO_PKG_VERSION").to_string();
+
+    if let Some(cached) = state.update_cache.read().await.clone() {
+        if cached.fetched_at.elapsed() < UPDATE_CACHE_TTL {
+            return Ok(Json(UpdateCheckResponse {
+                current,
+                latest: cached.latest,
+                update_available: cached.update_available,
+                error: cached.error,
+            }));
+        }
+    }
+
+    let outcome = match fetch_latest_tag(&state.update_url, &current).await {
+        Ok(tag) => crate::state::UpdateCheckCache {
+            fetched_at: std::time::Instant::now(),
+            update_available: compare_versions(&current, &tag),
+            latest: Some(tag),
+            error: None,
+        },
+        Err(()) => crate::state::UpdateCheckCache {
+            fetched_at: std::time::Instant::now(),
+            latest: None,
+            update_available: false,
+            error: Some("check_failed".to_string()),
+        },
+    };
+    let response = UpdateCheckResponse {
+        current,
+        latest: outcome.latest.clone(),
+        update_available: outcome.update_available,
+        error: outcome.error.clone(),
+    };
+    *state.update_cache.write().await = Some(outcome);
+    Ok(Json(response))
+}
+
+#[cfg(test)]
+mod update_check_tests {
+    use super::compare_versions;
+
+    #[test]
+    fn newer_latest_is_an_update() {
+        assert!(compare_versions("0.0.4", "v0.0.5"));
+        assert!(compare_versions("0.0.4", "0.1.0"));
+        assert!(compare_versions("0.9.9", "v1.0.0"));
+        assert!(compare_versions("1.2", "1.2.1"));
+    }
+
+    #[test]
+    fn equal_versions_are_not_an_update() {
+        assert!(!compare_versions("0.0.4", "v0.0.4"));
+        assert!(!compare_versions("0.0.4", "0.0.4"));
+        assert!(!compare_versions("1.2", "v1.2.0"));
+        assert!(!compare_versions("v0.0.4", "0.0.4"));
+    }
+
+    #[test]
+    fn older_latest_is_not_an_update() {
+        assert!(!compare_versions("0.0.5", "v0.0.4"));
+        assert!(!compare_versions("1.0.0", "0.9.9"));
+        assert!(!compare_versions("0.0.4", "v0.0.3"));
+    }
+
+    #[test]
+    fn prerelease_ish_and_odd_inputs_are_sane() {
+        // Suffixes never panic and never outrank the numeric part.
+        assert!(!compare_versions("0.0.4", "v0.0.4-beta"));
+        assert!(compare_versions("0.0.4", "v0.0.5-rc1"));
+        assert!(!compare_versions("0.0.4", ""));
+        assert!(!compare_versions("0.0.4", "v"));
+        assert!(!compare_versions("", "v0.0.0"));
+        assert!(compare_versions("0.0.4", "  v0.1.0  "));
+    }
+}

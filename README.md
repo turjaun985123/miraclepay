@@ -49,6 +49,37 @@ cd frontend && npm install && npm run dev   # http://localhost:4321
 docker compose up -d --build           # Postgres + API + worker + frontend
 ```
 
+## Production, minimally
+
+**Install on a VPS with one command** (downloads the latest
+release binaries for your architecture — x86_64 or aarch64 —
+installs them to `/opt/miraclepay`, and writes a systemd unit):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/turjaun985123/miraclepay/main/scripts/install.sh | sh
+```
+
+**Minimal production topology** — three pieces are the whole
+required system:
+
+| Piece | Required? | Why |
+|---|---|---|
+| `miraclepay-api` | yes | Serves the REST API **and** the built-in web UI (the frontend is embedded in the binary) |
+| `miraclepay-worker` | yes | Webhook delivery/retries, settlement + subscription jobs, outgoing mail |
+| PostgreSQL 16 | yes | The durable store; without `DATABASE_URL` the API runs in-memory and data does not survive a restart |
+| Redis | optional | Only used when configured; nothing above depends on it |
+| Separate frontend host | optional | The embedded UI is sufficient; a standalone frontend (Astro build / `Dockerfile.frontend`) is for deployments that want a separate static host or CDN |
+
+**Minimum spec: 1 vCPU / 512 MB RAM / 1 GB disk.** That is
+grounded in measurement, not optimism: the release binary idles
+at roughly **11 MB RSS** and answers `/health` at ~3,600 req/s on
+a shared 1.5-vCPU VM (see `docs/operations/performance.md` for
+the method and the honest caveats). PostgreSQL on the same small
+box is the larger consumer; give the pair 1 GB RAM if you can.
+
+New merchants: follow `docs/getting-started.md` — install,
+register, gateway, Android pairing, first payment.
+
 Environment (see `.env.example` and `docs/operations/runbook.md`):
 `JWT_SECRET`, `PORT`, `ADMIN_EMAIL` / `ADMIN_PASSWORD` (seeds an admin
 user on first boot), `DATABASE_URL` (Postgres pool + migrations;
@@ -77,7 +108,7 @@ unset = in-memory state), gateway credentials, `SMTP_*`,
 
 - `docs/API.md` — REST API conventions (auth, money, errors); the
   canonical endpoint catalogue is the OpenAPI document at
-  `GET /openapi.json` (119 operations)
+  `GET /openapi.json` (137 operations)
 - `docs/ARCHITECTURE.md` — design, modularity rules, data model, security notes
 - `docs/webhooks.md` — delivery, retries, both signing schemes, event catalogue
 - `docs/errors.md` — the error-code catalogue for the unified error envelope
@@ -94,7 +125,7 @@ unset = in-memory state), gateway credentials, `SMTP_*`,
 ## Tests
 
 ```bash
-cargo test --workspace        # 867 tests
+cargo test --workspace        # 888 tests
 cd sdk/js && npm test         # 8 SDK tests (stubbed fetch)
 cd frontend && npm run build  # Astro build
 ```

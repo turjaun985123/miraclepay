@@ -114,6 +114,29 @@ pub fn push_sms_log(log: &mut Vec<SmsLogEntry>, entry: SmsLogEntry) {
     }
 }
 
+/// Default update-check URL (Challenge Wave 8): the GitHub API's
+/// "latest release" endpoint for this repository. Overridable via
+/// the `MIRACLEPAY_UPDATE_URL` environment variable or
+/// [`AppState::with_update_url`].
+pub const DEFAULT_UPDATE_URL: &str =
+    "https://api.github.com/repos/turjaun985123/miraclepay/releases/latest";
+
+/// One cached update-check outcome (Challenge Wave 8). Cached for
+/// six hours so the admin panel does not hammer the GitHub API;
+/// failures are cached in the same shape (`latest: None`,
+/// `error: Some("check_failed")`).
+#[derive(Debug, Clone)]
+pub struct UpdateCheckCache {
+    /// When this outcome was fetched.
+    pub fetched_at: std::time::Instant,
+    /// Latest release tag as reported upstream, when known.
+    pub latest: Option<String>,
+    /// Whether `latest` is newer than the running version.
+    pub update_available: bool,
+    /// `"check_failed"` on any fetch/parse failure, else `None`.
+    pub error: Option<String>,
+}
+
 /// The canonical shared state of the MiraclePay API.
 ///
 /// See the module documentation for the storage model. Every field
@@ -216,6 +239,13 @@ pub struct AppState {
     /// [`AppState::with_sandbox_mode`], so parallel tests never
     /// mutate process environment.
     pub sandbox_mode: bool,
+    /// Update-check URL (Challenge Wave 8), threaded through state
+    /// like `sandbox_mode` so tests point it at an unroutable local
+    /// address instead of mutating the process environment.
+    pub update_url: String,
+    /// Cached update-check outcome (Challenge Wave 8), refreshed
+    /// at most once every six hours.
+    pub update_cache: Arc<RwLock<Option<UpdateCheckCache>>>,
     /// Postgres pool when `DATABASE_URL` was set and migrations
     /// succeeded (Wave 2); `None` means the in-memory store is the
     /// active backend. See [`crate::db`].
@@ -269,6 +299,8 @@ impl AppState {
             settings: Arc::new(RwLock::new(settings::PlatformSettings::default())),
             jwt_secret,
             sandbox_mode: false,
+            update_url: DEFAULT_UPDATE_URL.to_string(),
+            update_cache: Arc::new(RwLock::new(None)),
             db_pool: None,
             rate_limiter: Arc::new(crate::rate_limit::RateLimiter::new()),
             started_at: std::time::Instant::now(),
@@ -288,6 +320,13 @@ impl AppState {
     /// the process environment.
     pub fn with_sandbox_mode(mut self, sandbox_mode: bool) -> Self {
         self.sandbox_mode = sandbox_mode;
+        self
+    }
+
+    /// Set the update-check URL (Challenge Wave 8). Builder-style,
+    /// for the same reason as [`AppState::with_sandbox_mode`].
+    pub fn with_update_url(mut self, update_url: String) -> Self {
+        self.update_url = update_url;
         self
     }
 
@@ -317,7 +356,13 @@ impl AppState {
         // `/health` reports via `seed::sandbox_enabled`) into state,
         // so API-key authentication can gate test keys on it without
         // re-reading the environment per request.
-        Self::new(jwt_secret).with_sandbox_mode(crate::seed::sandbox_enabled())
+        let update_url = std::env::var("MIRACLEPAY_UPDATE_URL")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| DEFAULT_UPDATE_URL.to_string());
+        Self::new(jwt_secret)
+            .with_sandbox_mode(crate::seed::sandbox_enabled())
+            .with_update_url(update_url)
     }
 
     /// Record one entry in the audit log.

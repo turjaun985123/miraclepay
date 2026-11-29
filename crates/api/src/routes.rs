@@ -455,6 +455,7 @@ pub fn build_router(state: AppState) -> Router {
         // Admin
         // ---------------------------------------------------------
         .route("/api/v1/admin/stats", get(admin::platform_stats))
+        .route("/api/v1/admin/update-check", get(admin::update_check))
         .route("/api/v1/admin/analytics", get(admin::platform_analytics))
         .route(
             "/api/v1/admin/notifications/dispatch",

@@ -117,6 +117,12 @@ jobs:
       - name: Embedded UI smoke (release binary serves the frontend)
         run: bash scripts/embedded-ui-smoke.sh target/release/miraclepay-api
 
+      # Challenge Wave 8: strip the release binaries before upload
+      # (comparison §10 — unstripped binaries were pure download
+      # weight; debug symbols are not needed by operators).
+      - name: Strip release server binaries
+        run: strip target/release/miraclepay-api target/release/miraclepay-worker
+
       - name: Upload server binary artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -124,6 +130,33 @@ jobs:
           path: |
             target/release/miraclepay-api
             target/release/miraclepay-worker
+          if-no-files-found: error
+
+      # Challenge Wave 8: arm64 server binaries (comparison §10).
+      # Cross-built with the aarch64 GNU toolchain; the embedded
+      # frontend bundle is already built above, so the arm64 api
+      # binary embeds the same UI as the x86_64 one.
+      - name: Install the aarch64 cross toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu
+          rustup target add aarch64-unknown-linux-gnu
+
+      - name: Build release server binaries (arm64)
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+        run: cargo build --release --target aarch64-unknown-linux-gnu -p miraclepay-api -p miraclepay-worker
+
+      - name: Strip release server binaries (arm64)
+        run: aarch64-linux-gnu-strip target/aarch64-unknown-linux-gnu/release/miraclepay-api target/aarch64-unknown-linux-gnu/release/miraclepay-worker
+
+      - name: Upload server binary artifacts (arm64)
+        uses: actions/upload-artifact@v4
+        with:
+          name: miraclepay-server-linux-arm64
+          path: |
+            target/aarch64-unknown-linux-gnu/release/miraclepay-api
+            target/aarch64-unknown-linux-gnu/release/miraclepay-worker
           if-no-files-found: error
 
   # Wave 49: dependency audit against the RustSec advisory DB.
@@ -267,3 +300,41 @@ jobs:
             android/app/build/outputs/apk/debug/*.apk
             android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+
+  # Challenge Wave 8: publish the api image to GHCR on version
+  # tags only (comparison §10). Deliberately isolated: it needs no
+  # other job, and a failure here never blocks a release — the
+  # binaries/APKs on the GitHub Release are the canonical assets.
+  publish-image:
+    name: Publish container image (GHCR, tags only)
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Note the non-blocking nature of this job
+        run: |
+          echo "### GHCR publication (attempted)" >> "$GITHUB_STEP_SUMMARY"
+          echo "This job publishes the api image on version tags only. It is continue-on-error: a failure here never blocks releases — the GitHub Release assets remain canonical." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push the api image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: |
+            ghcr.io/turjaun985123/miraclepay-api:${{ github.ref_name }}
+            ghcr.io/turjaun985123/miraclepay-api:latest

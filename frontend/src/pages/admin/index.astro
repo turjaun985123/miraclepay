@@ -32,6 +32,12 @@ import DashboardNav from '../../components/DashboardNav.astro';
       </p>
     </header>
 
+    <section id="update-banner" class="alert" role="status" hidden>
+      <strong>Update available:</strong>
+      <span id="update-banner-text"></span>
+      <a id="update-banner-link" href="https://github.com/turjaun985123/miraclepay/releases/latest" target="_blank" rel="noopener">View the release</a>
+    </section>
+
     <p id="admin-loading" class="muted">Loading admin panel…</p>
 
     <section
@@ -1208,6 +1214,31 @@ import DashboardNav from '../../components/DashboardNav.astro';
     }
   });
 
+  interface UpdateCheck {
+    current?: string;
+    latest?: string | null;
+    update_available?: boolean;
+    error?: string | null;
+  }
+
+  /** Challenge Wave 8: show the update banner only when the API
+   * says a newer release exists; a failed check stays silent. */
+  async function loadUpdateCheck(): Promise<void> {
+    try {
+      const payload = await apiFetch<UpdateCheck>('/api/v1/admin/update-check');
+      if (!payload?.update_available) return;
+      const banner = document.getElementById('update-banner');
+      const text = document.getElementById('update-banner-text');
+      if (banner && text) {
+        text.textContent = ` MiraclePay ${payload.latest ?? ''} is available (you run ${payload.current ?? 'this version'}). `;
+        banner.hidden = false;
+      }
+    } catch {
+      // The endpoint already degrades to 200 on network failure;
+      // any other error here must not break the admin panel.
+    }
+  }
+
   async function init(): Promise<void> {
     // A token-less visitor is already on the way to /login.
     if (!getToken()) return;
@@ -1232,7 +1263,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
     if (loadingEl) loadingEl.hidden = true;
     if (contentEl) contentEl.hidden = false;
 
-    await Promise.all([loadUsers(), loadMerchants(), loadAudit(), loadSettings(), loadAnalytics(), loadKycQueue(), loadDisputes()]);
+    await Promise.all([loadUsers(), loadMerchants(), loadAudit(), loadSettings(), loadAnalytics(), loadKycQueue(), loadDisputes(), loadUpdateCheck()]);
   }
 
   void init();

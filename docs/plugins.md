@@ -264,3 +264,94 @@ Endpoints: `GET /admin/plugins`, `POST
 /admin/plugins/:id/enable|disable`, `GET|PUT
 /admin/plugins/:id/config`, `POST /admin/plugins/:id/invoke`,
 `GET /admin/plugins/:id/logs`.
+
+## FAQ
+
+**Where do I start?**
+Copy `plugins/example-gateway/` — a complete, commented template
+gateway plugin for a fictional wallet — rename the folder and the
+manifest `id`, and replace the fictional provider calls with your
+provider's documented API. The two example plugins and the two
+pilots in `plugins/` are working references for the other kinds.
+
+**Why did my plugin refuse to load?**
+The admin Plugins page (and `GET /admin/plugins`) shows the
+reason. The usual three: the manifest does not parse or is
+missing a required field; `min_api_version` does not share the
+core's major version (currently 1.0) or is newer than the core;
+or the entry file (`main.js` by default) is missing. A refused
+plugin never takes the platform down.
+
+**Can my plugin read files, environment variables, or other
+plugins' data?**
+No — by design. The only outside access is the host functions:
+`http.fetch` (allowlisted hosts only), `config.get` (your own
+config), `kv` (your own namespaced store), `log`, and
+`crypto.hmac_sha256`. If you genuinely need more, use the HTTP
+lane and run your code as your own service.
+
+**Why is `http.fetch` failing even though the URL is right?**
+The host must be listed in the manifest's `allowed_hosts` (exact
+host or a subdomain of a listed host), and the check happens
+before any socket opens. Literal private/loopback IPs are refused
+unless that exact IP is listed.
+
+**How are secrets handled?**
+Provider credentials belong in the plugin's **config** (set by an
+admin, read with `config.get`), never hard-coded in `main.js` —
+plugin source is distributed, config is not. Config and KV are
+namespaced per plugin; other plugins cannot reach them.
+
+**What happens when my plugin throws or hangs?**
+The call is bounded by the manifest timeout (default 5 s), a
+32 MiB heap cap and a 1 MiB output cap. A throw or timeout is a
+provider error for gateways (never a settled payment), a skipped
+dispatch for notification plugins, and "leave the payload
+unchanged" for webhook transformers. Failures are logged and
+counted in `dispatch_stats`, visible to admins.
+
+**Can a plugin gateway use an id a native gateway already has?**
+It can declare it, but native ids always win — the plugin will
+simply never be routed those payments. Pick a fresh id.
+
+**How do I distribute a plugin?**
+Zip the plugin folder (manifest at the archive root) and an
+admin installs it from the dashboard Plugins page or
+`POST /admin/plugins/install`. Installation is not activation:
+the admin still reviews config and enables it.
+
+**My plugin works via admin invoke but not in real payments —
+why?**
+Check, in order: the plugin is **enabled**; for gateways, the id
+in `provides` matches the gateway id the payment names; for
+transformers, a merchant has opted in by naming the plugin in
+their settings; for notification plugins, remember dispatch is
+platform-global — filter on `event.merchant_id` yourself if you
+only serve some merchants.
+
+## Go-live checklist
+
+Before a gateway plugin touches real money:
+
+- [ ] Manifest: final `id`, accurate `name`/`version`,
+      `min_api_version` compatible with the deployed core.
+- [ ] `allowed_hosts` lists exactly the provider hosts you call —
+      no wildcards of convenience, no leftover template hosts.
+- [ ] Credentials live in admin-set config, not in source; the
+      template's fictional keys are gone.
+- [ ] `create_payment` returns a stable `provider_ref` and stores
+      whatever `verify_payment` needs (amount, reference) in KV.
+- [ ] `verify_payment` asks the **provider**, server-to-server,
+      and returns `verified: true` only on the provider's
+      completed status **with the exact expected amount**.
+- [ ] Provider errors throw — they are never converted into a
+      "verified" or a fabricated redirect URL.
+- [ ] Sandbox end-to-end pass: create → pay with test money →
+      verify settles the exact amount; a wrong-amount case does
+      **not** settle.
+- [ ] Refund path exercised in sandbox, or deliberately omitted
+      (an absent `refund` is honest; a fake one is not).
+- [ ] Logs contain no credentials and no full payer data.
+- [ ] Admin flow rehearsed on the target server: install →
+      configure → enable → one small live payment → disable and
+      re-enable, confirming the state persists across a restart.

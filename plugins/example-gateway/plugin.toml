@@ -1,0 +1,59 @@
+# =====================================================================
+# TEMPLATE — example gateway plugin (Challenge Wave 8)
+#
+# This is a commented TEMPLATE for writing your own gateway plugin,
+# not a real integration. The provider below ("ExampleWallet") is
+# fictional. Copy this directory, rename it, and replace the
+# fictional parts with your provider's real API.
+#
+# The contract this file declares is documented in docs/plugins.md
+# (kind = "gateway"). Everything the plugin may touch from the
+# outside world goes through the documented host functions only:
+# http.fetch (allowlisted hosts), config.get, kv, log, crypto.
+# =====================================================================
+
+# Unique id: lowercase letters, digits, dashes. Also the folder name.
+id = "example-gateway"
+
+# Human-readable name shown to admins.
+name = "Example Gateway (TEMPLATE)"
+
+# Your plugin's own version (free-form).
+version = "1.0.0"
+
+# This template implements a payment gateway.
+kind = "gateway"
+
+# Gateway ids this plugin serves. Pick an id no native adapter owns
+# (native ids always win) — conventionally snake_case of your brand.
+provides = ["example_wallet"]
+
+# Plugin API compatibility: same major as the core (currently 1.0)
+# and not newer, or the core refuses to load the plugin.
+min_api_version = "1.0"
+
+# Hosts http.fetch may reach. The fictional provider's API host is
+# listed so the template shows the shape; a plugin with no network
+# needs should leave this empty ([]). Subdomains are allowed;
+# literal private/loopback IPs are refused unless listed exactly.
+allowed_hosts = ["api.examplewallet.invalid"]
+
+# Per-call timeout in milliseconds (1..=60000, default 5000).
+timeout_ms = 5000
+
+# Admin-editable configuration. The dashboard generates a form from
+# this schema; values are read in main.js via config.get("<key>").
+[config_schema]
+type = "object"
+
+[config_schema.properties.api_key]
+type = "string"
+title = "ExampleWallet API key"
+
+[config_schema.properties.merchant_wallet]
+type = "string"
+title = "Receiving wallet number shown to payers"
+
+[config_schema.properties.sandbox]
+type = "boolean"
+title = "Use the provider sandbox"
