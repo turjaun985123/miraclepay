@@ -105,20 +105,10 @@ import Icon from '../../components/Icon.astro';
       </dl>
 
       <div class="field" id="fx-field" hidden>
-        <label class="label" for="fx-currency">Display currency</label>
+        <label class="label" for="fx-currency" data-i18n="fx_display_currency">Display currency</label>
         <select class="input" id="fx-currency"></select>
         <p class="field-hint" id="fx-converted" hidden></p>
       </div>
-
-      <!-- Gateway redirect, when the gateway sent the customer elsewhere -->
-      <p id="redirect-area" class="redirect-area" hidden>
-        <a id="redirect-link" class="btn" href="#" rel="noopener noreferrer">
-          Continue to payment
-        </a>
-        <span class="small muted">
-          You will be redirected to the payment provider to finish paying.
-        </span>
-      </p>
 
       <!-- Pending: instructions + submission form -->
       <div id="pending-area" hidden>
@@ -138,6 +128,8 @@ import Icon from '../../components/Icon.astro';
             method above, then enter your wallet number and the
             transaction ID from that payment below.
           </p>
+          <ol id="gateway-steps" class="gateway-steps" hidden></ol>
+          <p id="merchant-instructions" class="merchant-instructions" hidden></p>
           <!-- Merchant receiving number (v0.0.4): where to send the
                money for this checkout's gateway. Rendered by script
                from `receiving_number`; a plain note replaces it when
@@ -203,6 +195,10 @@ import Icon from '../../components/Icon.astro';
           Payment submitted — it will be confirmed automatically once the
           payment SMS is verified.
         </p>
+        <p id="poll-tail-submitted" class="muted" data-i18n="still_verifying" hidden>You can close this page — the payment completes automatically when the confirmation SMS arrives; use Check status anytime.</p>
+        <p>
+          <button id="check-status-submitted" class="btn btn-ghost" type="button" data-i18n="co_check_status">Check status</button>
+        </p>
       </div>
 
       <!-- Processing -->
@@ -217,6 +213,7 @@ import Icon from '../../components/Icon.astro';
         <p>
           <button id="check-status" class="btn btn-ghost" type="button" data-i18n="co_check_status">Check status</button>
         </p>
+        <p id="poll-tail" class="muted" data-i18n="still_verifying" hidden>You can close this page — the payment completes automatically when the confirmation SMS arrives; use Check status anytime.</p>
       </div>
 
       <!-- Completed -->
@@ -230,6 +227,34 @@ import Icon from '../../components/Icon.astro';
       <div id="status-area" class="alert" role="status" hidden>
         <h2 id="status-heading" data-i18n="co_status">Payment status</h2>
         <p id="status-message" class="muted"></p>
+      </div>
+
+      <!-- Payment proof (Wave 4): slip/screenshot reference, same
+           {name, url} contract as dispute evidence files. Shown
+           while the payment is pending or processing. -->
+      <div id="proof-area" class="proof-area" hidden>
+        <h2 class="instructions-heading" data-i18n="proof_heading">Add payment proof</h2>
+        <div class="field">
+          <label class="label" for="proof-name" data-i18n="proof_name">Slip / screenshot name</label>
+          <input class="input" id="proof-name" type="text" placeholder="payment-slip.png" />
+        </div>
+        <div class="field">
+          <label class="label" for="proof-url" data-i18n="proof_url">Slip file link (https)</label>
+          <input class="input" id="proof-url" type="url" placeholder="https://…" />
+        </div>
+        <p id="proof-message" class="field-hint" hidden></p>
+        <button id="proof-submit" class="btn btn-ghost" type="button" data-i18n="proof_submit">Attach proof</button>
+      </div>
+
+      <!-- Trust / recourse (Wave 4) -->
+      <div id="trust-block" class="trust-block" hidden>
+        <h2 class="instructions-heading" data-i18n="trust_heading">Need help with this payment?</h2>
+        <p class="muted" data-i18n="trust_wrong_number">Paid the wrong number? Contact the merchant first with your transaction ID — if they cannot resolve it, email platform support and a dispute can be opened for the payment.</p>
+        <p class="muted">
+          <span data-i18n="trust_support">Platform support</span>:
+          <a id="support-email" href="#">support@example.com</a>
+          · <a href="/#faq" data-i18n="trust_faq">Read the FAQ</a>
+        </p>
       </div>
     </section>
 
@@ -326,13 +351,6 @@ import Icon from '../../components/Icon.astro';
     padding-left: 0.6rem;
   }
 
-  .redirect-area {
-    display: grid;
-    gap: 0.5rem;
-    justify-items: start;
-    margin-bottom: 1.25rem;
-  }
-
   .checkout-instructions {
     margin-bottom: 1.25rem;
     background: var(--brand-soft);
@@ -377,6 +395,19 @@ import Icon from '../../components/Icon.astro';
     line-height: 1;
   }
 
+  .gateway-steps {
+    margin: 0.5rem 0 0;
+    padding-left: 1.25rem;
+  }
+  .merchant-instructions {
+    margin-top: 0.5rem;
+    font-weight: 600;
+  }
+  .proof-area, .trust-block {
+    margin-top: 1.25rem;
+    border-top: 1px solid var(--border);
+    padding-top: 1rem;
+  }
   .checkout-error {
     text-align: center;
     padding: 2rem 1.5rem;
@@ -408,10 +439,11 @@ import Icon from '../../components/Icon.astro';
     checkoutDetails,
     formatMoney,
     submitCheckout,
+    submitProof,
     type CheckoutDetails,
     type SubmitCheckoutData,
   } from '../../lib/api';
-  import { applyI18n, getLang, otherLang, setLang, toggleLabel } from '../../lib/i18n';
+  import { applyI18n, getLang, otherLang, setLang, t, toggleLabel } from '../../lib/i18n';
   import { brandAccent, clearFieldError, copyText, fieldError, statusBadge } from '../../lib/ui';
 
   // Bangla/English toggle (Wave 22): static strings via data-i18n.
@@ -428,13 +460,13 @@ import Icon from '../../components/Icon.astro';
 
   // Loose view over the public checkout payload: the typed fields come
   // from `CheckoutDetails`; the optional extras below are fields the
-  // backend may add at creation time (display instructions, a gateway
-  // redirect, a nested merchant / business name, a chosen gateway).
+  // backend may add at creation time (display instructions, a nested
+  // merchant / business name, a chosen gateway).
   interface CheckoutView extends CheckoutDetails {
     business_name?: string;
     gateway?: string;
     instructions?: string;
-    redirect_url?: string;
+    support_email?: string;
     // Merchant receiving wallet number for this checkout's gateway
     // (v0.0.4, seat A2): null when the merchant has not published one.
     receiving_number?: string | null;
@@ -480,10 +512,6 @@ import Icon from '../../components/Icon.astro';
   const gatewayEl = document.getElementById('checkout-gateway');
   const expiresRowEl = document.getElementById('expires-row');
   const expiresEl = document.getElementById('checkout-expires');
-  const redirectAreaEl = document.getElementById('redirect-area');
-  const redirectLinkEl = document.getElementById(
-    'redirect-link',
-  ) as HTMLAnchorElement | null;
   const pendingAreaEl = document.getElementById('pending-area');
   const gatewayPickerEl = document.getElementById('gateway-picker');
   const gatewayPickerLabelEl = document.getElementById('gateway-picker-label');
@@ -566,9 +594,10 @@ import Icon from '../../components/Icon.astro';
   // Display only: the charged amount and currency never change.
   // Rates come from GET /api/v1/fx/rates → { base, rates: [{currency,
   // num, den}] } where num/den is units of the currency per 1 BDT, so
-  // converted = amount * rate(to) / rate(from). The endpoint requires
-  // auth, so for anonymous visitors the fetch fails and the selector
-  // simply stays hidden.
+  // converted = amount * rate(to) / rate(from). Wave 4 verified:
+  // GET /fx/rates is PUBLIC (no auth — rates are non-sensitive
+  // display data), so anonymous payers get the selector; only
+  // /fx/convert stays authenticated, and this page never calls it.
   interface FxRateEntry {
     num: number;
     den: number;
@@ -592,7 +621,10 @@ import Icon from '../../components/Icon.astro';
     const converted = Math.round(
       (fxAmountMinor * (to.num / to.den)) / (from.num / from.den),
     );
-    fxConvertedEl.textContent = `≈ ${formatMoney(converted, target)} (display only — you will be charged ${formatMoney(fxAmountMinor, fxCurrency)})`;
+    fxConvertedEl.textContent = t('fx_hint', {
+      converted: formatMoney(converted, target),
+      charged: formatMoney(fxAmountMinor, fxCurrency),
+    });
     fxConvertedEl.hidden = false;
   }
 
@@ -626,7 +658,7 @@ import Icon from '../../components/Icon.astro';
       if (fxFieldEl) fxFieldEl.hidden = false;
       updateFxDisplay();
     } catch {
-      // No rates available (e.g. anonymous visitor): no selector.
+      // Rates unavailable (network/server): no selector.
       if (fxFieldEl) fxFieldEl.hidden = true;
     }
   }
@@ -660,8 +692,7 @@ import Icon from '../../components/Icon.astro';
   // Gateways where the payer sends money manually to a merchant
   // wallet number (the same set the pay page offers as "Send
   // money" cards, plus the manual/bank-transfer ids). Redirect /
-  // API gateways never show this block — the page already routes
-  // those payers through the redirect area instead.
+  // API gateways never show this block.
   const MANUAL_WALLET_GATEWAYS = new Set([
     'bkash',
     'nagad',
@@ -906,28 +937,81 @@ import Icon from '../../components/Icon.astro';
     gatewayPickerEl.hidden = false;
   }
 
+  // Per-gateway step templates (Wave 4, original wording). The
+  // merchant's own instructions (from the API) are shown verbatim
+  // in their own block and take precedence as guidance — the steps
+  // complement them with the generic flow for the chosen rail.
+  const STEP_STRINGS = {
+    wallet: {
+      en: ['Open your {gateway} app and choose Send Money.', 'Enter the merchant number shown below.', 'Enter the exact amount shown above.', 'Use the reference if the app offers one, confirm, and keep the transaction ID from the confirmation.', 'Enter your wallet number and that transaction ID in the form below.'],
+      bn: ['আপনার {gateway} অ্যাপ খুলে Send Money বেছে নিন।', 'নিচে দেখানো বিক্রেতার নম্বরটি লিখুন।', 'উপরে দেখানো হুবহু পরিমাণটি লিখুন।', 'অ্যাপে রেফারেন্সের সুযোগ থাকলে তা ব্যবহার করুন, নিশ্চিত করুন এবং কনফার্মেশনের ট্রান্স্যাকশন আইডি সংরক্ষণ করুন।', 'নিচের ফর্মে আপনার ওয়ালেট নম্বর ও সেই ট্রান্স্যাকশন আইডি লিখুন।'],
+    },
+    upi: {
+      en: ['Open your UPI app (Google Pay, PhonePe, Paytm or your bank app).', 'Pay to the merchant UPI ID / number shown below.', 'Enter the exact amount shown above and confirm with your UPI PIN.', 'Keep the UPI transaction / reference ID from the confirmation.', 'Enter your mobile number and that transaction ID in the form below.'],
+      bn: ['আপনার UPI অ্যাপ খুলুন (Google Pay, PhonePe, Paytm বা ব্যাংক অ্যাপ)।', 'নিচে দেখানো বিক্রেতার UPI ID / নম্বরে পেমেন্ট করুন।', 'উপরে দেখানো হুবহু পরিমাণ লিখে UPI PIN দিয়ে নিশ্চিত করুন।', 'কনফার্মেশনের UPI ট্রান্স্যাকশন / রেফারেন্স আইডি সংরক্ষণ করুন।', 'নিচের ফর্মে আপনার মোবাইল নম্বর ও সেই ট্রান্স্যাকশন আইডি লিখুন।'],
+    },
+    card: {
+      en: ['This gateway collects card payment on its own secure page.', 'If the merchant shared a payment link for it, complete the payment there — you may be asked for a 3-D Secure one-time code from your bank.', 'Keep the payment reference from the confirmation.', 'If you were asked to report it here, enter your contact number and that reference below.'],
+      bn: ['এই গেটওয়ে নিজের নিরাপদ পেজে কার্ড পেমেন্ট নেয়।', 'বিক্রেতা এর জন্য পেমেন্ট লিংক দিলে সেখানে পেমেন্ট সম্পন্ন করুন — ব্যাংক থেকে 3-D Secure ওয়ান-টাইম কোড চাওয়া হতে পারে।', 'কনফার্মেশনের পেমেন্ট রেফারেন্স সংরক্ষণ করুন।', 'এখানে জানাতে বলা হলে, নিচে আপনার যোগাযোগের নম্বর ও সেই রেফারেন্স লিখুন।'],
+    },
+    manual: {
+      en: ['Pay the merchant by bank transfer or cash using the details the merchant provided.', 'Keep the transfer receipt or reference.', 'Enter the number / account you paid from and the reference in the form below.', 'You can also attach the receipt as payment proof below.'],
+      bn: ['বিক্রেতার দেওয়া বিবরণ ব্যবহার করে ব্যাংক ট্রান্সফার বা নগদে পেমেন্ট করুন।', 'ট্রান্সফারের রসিদ বা রেফারেন্স সংরক্ষণ করুন।', 'নিচের ফর্মে যে নম্বর / অ্যাকাউন্ট থেকে পাঠিয়েছেন ও রেফারেন্স লিখুন।', 'নিচে পেমেন্টের প্রমাণ হিসেবে রসিদও সংযুক্ত করতে পারেন।'],
+    },
+  } as const;
+
+  function stepTemplateKey(gateway: string): keyof typeof STEP_STRINGS {
+    const g = gateway.trim().toLowerCase();
+    if (g === 'upi' || g === 'paytm' || g === 'phonepe') return 'upi';
+    if (g === 'stripe' || g === 'paypal' || g === 'razorpay') return 'card';
+    if (g === 'manual' || g.includes('manual') || g.includes('bank')) return 'manual';
+    return 'wallet';
+  }
+
+  function renderSteps(): void {
+    const stepsEl = document.getElementById('gateway-steps');
+    if (!stepsEl) return;
+    const name = currentGateway ? gatewayCardInfo(currentGateway).name : '';
+    const entry = STEP_STRINGS[stepTemplateKey(currentGateway)];
+    const lines = getLang() === 'bn' ? entry.bn : entry.en;
+    stepsEl.replaceChildren();
+    for (const line of lines) {
+      const li = document.createElement('li');
+      li.textContent = line.replaceAll('{gateway}', name);
+      stepsEl.append(li);
+    }
+    stepsEl.hidden = false;
+  }
+
   // The generic instructions paragraph names the selected gateway
-  // (Stream B spec §4.4). A creation-time `instructions` string
-  // from the merchant is left untouched — it may contain
-  // merchant-specific text that must not be rewritten on switch.
+  // (Stream B spec §4.4). Merchant instructions from the API are
+  // rendered verbatim in their own block (Wave 4) and the
+  // per-gateway steps render alongside.
   function renderInstructions(details: CheckoutView): void {
-    if (!instructionsEl) return;
+    const merchantEl = document.getElementById('merchant-instructions');
     if (
       typeof details.instructions === 'string' &&
       details.instructions.trim()
     ) {
-      instructionsEl.textContent = details.instructions;
-      return;
+      if (merchantEl) {
+        merchantEl.textContent = details.instructions;
+        merchantEl.hidden = false;
+      }
+    } else if (merchantEl) {
+      merchantEl.hidden = true;
     }
-    const name = currentGateway
-      ? gatewayCardInfo(currentGateway).name
-      : '';
-    if (name) {
-      instructionsEl.textContent = pickerText('pay_using').replace(
-        '{gateway}',
-        name,
-      );
+    if (instructionsEl) {
+      const name = currentGateway
+        ? gatewayCardInfo(currentGateway).name
+        : '';
+      if (name) {
+        instructionsEl.textContent = pickerText('pay_using').replace(
+          '{gateway}',
+          name,
+        );
+      }
     }
+    renderSteps();
   }
 
   function renderReceiving(details: CheckoutView): void {
@@ -935,14 +1019,12 @@ import Icon from '../../components/Icon.astro';
     const number = receivingNumberFor(details);
     const gatewayKey = currentGateway.trim().toLowerCase();
     const gatewayName = currentGateway ? prettify(currentGateway) : '';
-    const hasRedirect =
-      typeof details.redirect_url === 'string' && !!details.redirect_url;
     // An unpublished number only gets the contact-the-merchant note
-    // on the manual flow: no redirect hand-off, and the gateway is
-    // a manual wallet gateway (or none was named — the pending
-    // form on this page is itself the manual submission flow).
+    // on the manual flow: the gateway is a manual wallet gateway
+    // (or none was named — the pending form on this page is itself
+    // the manual submission flow).
     const isManual =
-      !hasRedirect && (gatewayKey === '' || MANUAL_WALLET_GATEWAYS.has(gatewayKey));
+      gatewayKey === '' || MANUAL_WALLET_GATEWAYS.has(gatewayKey);
 
     if (number) {
       if (receivingLabelEl) {
@@ -982,7 +1064,7 @@ import Icon from '../../components/Icon.astro';
     if (gatewayPickerLabelEl) {
       gatewayPickerLabelEl.textContent = pickerText('choose_how_you_paid');
     }
-    if (lastDetails) renderReceiving(lastDetails);
+    if (lastDetails) { renderReceiving(lastDetails); renderSteps(); }
   });
 
   // Status polling (Wave 185): while processing, re-check every 6s
@@ -999,7 +1081,13 @@ import Icon from '../../components/Icon.astro';
     pollCount = 0;
     pollTimer = window.setInterval(() => {
       pollCount += 1;
-      if (pollCount > 30) { stopPolling(); return; }
+      if (pollCount > 30) {
+        stopPolling();
+        // Wave 4: explicit still-verifying state instead of a
+        // silent stop — the manual Check status buttons stay live.
+        showPollTail();
+        return;
+      }
       void refreshStatus();
     }, 6000);
   }
@@ -1013,6 +1101,13 @@ import Icon from '../../components/Icon.astro';
     } catch { /* transient: keep polling */ }
   }
   document.getElementById('check-status')?.addEventListener('click', () => void refreshStatus());
+  document.getElementById('check-status-submitted')?.addEventListener('click', () => void refreshStatus());
+  function showPollTail(): void {
+    for (const id of ['poll-tail', 'poll-tail-submitted']) {
+      const el = document.getElementById(id);
+      if (el) el.hidden = false;
+    }
+  }
 
   function render(details: CheckoutView): void {
     lastDetails = details;
@@ -1088,7 +1183,7 @@ import Icon from '../../components/Icon.astro';
         details.currency,
       );
       if (submitButton && status === 'pending') {
-        submitButton.textContent = `I have paid ${amountEl.textContent} — submit details`;
+        submitButton.textContent = t('co_submit_amount', { amount: amountEl.textContent });
       }
     }
     fxAmountMinor = typeof details.amount_minor === 'number' ? details.amount_minor : null;
@@ -1135,19 +1230,28 @@ import Icon from '../../components/Icon.astro';
       expiresRowEl.hidden = false;
     }
 
-    // A gateway may hand the customer a provider page to pay on.
-    if (
-      redirectAreaEl &&
-      redirectLinkEl &&
-      typeof details.redirect_url === 'string' &&
-      details.redirect_url
-    ) {
-      redirectLinkEl.href = details.redirect_url;
-      redirectAreaEl.hidden = false;
-    }
+    // Wave 4: no redirect branch — the backend stores no
+    // redirect_url for a transaction (see checkout_details), so
+    // the dead render branch was removed rather than kept waiting
+    // on a field that can never arrive.
 
     if (loadingEl) loadingEl.hidden = true;
     if (cardEl) cardEl.hidden = false;
+
+    // Trust block (Wave 4): support email comes from the API.
+    const trustEl = document.getElementById('trust-block');
+    const supportEl = document.getElementById('support-email') as HTMLAnchorElement | null;
+    if (trustEl && typeof details.support_email === 'string' && details.support_email) {
+      if (supportEl) {
+        supportEl.textContent = details.support_email;
+        supportEl.href = `mailto:${details.support_email}`;
+      }
+      trustEl.hidden = false;
+    }
+    const proofAreaEl = document.getElementById('proof-area');
+    if (proofAreaEl) {
+      proofAreaEl.hidden = !(status === 'pending' || status === 'processing');
+    }
 
     if (status !== 'pending') renderGatewayPicker(details, false);
     if (status === 'pending') {
@@ -1212,12 +1316,12 @@ import Icon from '../../components/Icon.astro';
     const senderDigits = sender_number.replace(/[\s-]/g, '');
     const senderOk = /^(\+?880|0)1[3-9]\d{8}$/.test(senderDigits) || /^\d{6,15}$/.test(senderDigits);
     if (!senderOk) {
-      if (senderInput) fieldError(senderInput, 'Enter the wallet number you paid from (e.g. 01XXXXXXXXX).');
+      if (senderInput) fieldError(senderInput, t('co_err_sender'));
       senderInput?.focus();
       return;
     }
     if (!/^[A-Za-z0-9]{6,20}$/.test(provider_trx_id)) {
-      if (trxInput) fieldError(trxInput, 'Enter the transaction ID from your payment confirmation (6-20 letters/numbers).');
+      if (trxInput) fieldError(trxInput, t('co_err_trx'));
       trxInput?.focus();
       return;
     }
@@ -1225,7 +1329,7 @@ import Icon from '../../components/Icon.astro';
     if (submitButton) {
       submitButton.disabled = true;
       submitButton.dataset.label = submitButton.textContent ?? '';
-      submitButton.textContent = 'Submitting…';
+      submitButton.textContent = t('co_submitting');
     }
 
     try {
@@ -1261,6 +1365,22 @@ import Icon from '../../components/Icon.astro';
         submitButton.disabled = false;
         if (submitButton.dataset.label) submitButton.textContent = submitButton.dataset.label;
       }
+    }
+  });
+
+  // Proof attach (Wave 4): {name, url} to the proof endpoint.
+  document.getElementById('proof-submit')?.addEventListener('click', async () => {
+    const nameEl = document.getElementById('proof-name') as HTMLInputElement | null;
+    const urlEl = document.getElementById('proof-url') as HTMLInputElement | null;
+    const msgEl = document.getElementById('proof-message');
+    const name = nameEl?.value.trim() ?? '';
+    const url = urlEl?.value.trim() ?? '';
+    if (!name || !url || !currentId) return;
+    try {
+      await submitProof(currentId, { name, url });
+      if (msgEl) { msgEl.textContent = t('proof_done'); msgEl.hidden = false; }
+    } catch {
+      if (msgEl) { msgEl.textContent = t('proof_err'); msgEl.hidden = false; }
     }
   });
 

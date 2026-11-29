@@ -306,6 +306,13 @@ export interface CheckoutDetails {
   gateways?: string[];
   methods?: string[];
   expires_at?: string;
+  /** Merchant instructions from the selected gateway's config (Wave 4). */
+  instructions?: string | null;
+  /** Platform support email for the trust/recourse block (Wave 4). */
+  support_email?: string;
+  has_proof?: boolean;
+  proof_file_names?: string[];
+  proof_submitted_at?: string | null;
   [key: string]: unknown;
 }
 
@@ -740,6 +747,26 @@ export function submitCheckout(
 ): Promise<Transaction> {
   return apiFetch<Transaction>(
     `/api/v1/checkout/${encodeURIComponent(id)}/submit`,
+    {
+      method: 'POST',
+      auth: false,
+      body: jsonBody(data),
+    },
+  );
+}
+
+/** Attach a payment-proof file reference to a checkout
+ *  (Challenge Wave 4). Same payload shape as dispute evidence
+ *  files: `{name, url}` — an HTTPS link to a hosted slip /
+ *  screenshot; the platform stores the reference, not the bytes.
+ *  Public, like the other checkout calls; the transaction must
+ *  still be pending or processing. */
+export function submitProof(
+  id: string,
+  data: { name: string; url: string },
+): Promise<unknown> {
+  return apiFetch<unknown>(
+    `/api/v1/checkout/${encodeURIComponent(id)}/proof`,
     {
       method: 'POST',
       auth: false,

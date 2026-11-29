@@ -45,8 +45,8 @@ const STRINGS: Record<string, { en: string; bn: string }> = {
   pay_transaction_id: { en: 'Transaction ID', bn: 'লেনদেন আইডি' },
   pay_reference: { en: 'Reference', bn: 'রেফারেন্স' },
   pay_finish_body: {
-    en: 'To finish, send the money with your chosen payment app and use the reference above exactly as shown. Once the payment SMS reaches the merchant, MiraclePay verifies it automatically — you don’t need to upload a screenshot or do anything else on this page.',
-    bn: 'সম্পন্ন করতে, আপনার পছন্দের পেমেন্ট অ্যাপ দিয়ে টাকা পাঠান এবং উপরের রেফারেন্সটি হুবহু ব্যবহার করুন। পেমেন্টের SMS বিক্রেতার কাছে পৌঁছালেই MiraclePay স্বয়ংক্রিয়ভাবে যাচাই করে নেবে — স্ক্রিনশট আপলোড করা বা এই পেজে আর কিছু করার দরকার নেই।',
+    en: 'To finish, send the money with your chosen payment app and use the reference above exactly as shown. Once the payment SMS reaches the merchant, MiraclePay verifies it automatically. If the SMS does not match, you can add your payment details and proof below.',
+    bn: 'সম্পন্ন করতে, আপনার পছন্দের পেমেন্ট অ্যাপ দিয়ে টাকা পাঠান এবং উপরের রেফারেন্সটি হুবহু ব্যবহার করুন। পেমেন্টের SMS বিক্রেতার কাছে পৌঁছালেই MiraclePay স্বয়ংক্রিয়ভাবে যাচাই করে নেবে। SMS না মিললে নিচে আপনার পেমেন্টের বিবরণ ও প্রমাণ যোগ করতে পারেন।',
   },
   pay_keep_note: {
     en: 'Keep your transaction ID and reference until the payment is confirmed.',
@@ -105,6 +105,65 @@ const STRINGS: Record<string, { en: string; bn: string }> = {
     bn: 'পেমেন্ট সম্পন্ন হয়েছে। ধন্যবাদ — বিক্রেতাকে জানানো হয়েছে।',
   },
   co_status: { en: 'Payment status', bn: 'পেমেন্টের অবস্থা' },
+  // Challenge Wave 4: previously hard-coded payer strings.
+  co_submit_amount: {
+    en: 'I have paid {amount} — submit details',
+    bn: 'আমি {amount} পেমেন্ট করেছি — বিবরণ জমা দিন',
+  },
+  co_submitting: { en: 'Submitting…', bn: 'জমা দেওয়া হচ্ছে…' },
+  co_err_sender: {
+    en: 'Enter the wallet number you paid from (e.g. 01XXXXXXXXX).',
+    bn: 'যে ওয়ালেট নম্বর থেকে পেমেন্ট পাঠিয়েছেন তা লিখুন (যেমন 01XXXXXXXXX)।',
+  },
+  co_err_trx: {
+    en: 'Enter the transaction ID from your payment confirmation (6-20 letters/numbers).',
+    bn: 'আপনার পেমেন্ট কনফার্মেশনের ট্রান্স্যাকশন আইডি লিখুন (৬-২০টি অক্ষর/সংখ্যা)।',
+  },
+  fx_hint: {
+    en: '≈ {converted} (display only — you will be charged {charged})',
+    bn: '≈ {converted} (শুধু দেখার জন্য — আপনার কাছ থেকে {charged} নেওয়া হবে)',
+  },
+  fx_display_currency: { en: 'Display currency', bn: 'প্রদর্শনের মুদ্রা' },
+  pay_confirmed: {
+    en: 'Payment confirmed — the merchant has been notified. Thank you!',
+    bn: 'পেমেন্ট নিশ্চিত হয়েছে — বিক্রেতাকে জানানো হয়েছে। ধন্যবাদ!',
+  },
+  still_verifying: {
+    en: 'You can close this page — the payment completes automatically when the confirmation SMS arrives; use Check status anytime.',
+    bn: 'আপনি এই পেজটি বন্ধ করতে পারেন — কনফার্মেশন SMS এলেই পেমেন্ট স্বয়ংক্রিয়ভাবে সম্পন্ন হবে; যেকোনো সময় "অবস্থা দেখুন" ব্যবহার করুন।',
+  },
+  proof_heading: { en: 'Add payment proof', bn: 'পেমেন্টের প্রমাণ যোগ করুন' },
+  proof_name: { en: 'Slip / screenshot name', bn: 'স্লিপ / স্ক্রিনশটের নাম' },
+  proof_url: { en: 'Slip file link (https)', bn: 'স্লিপ ফাইলের লিংক (https)' },
+  proof_submit: { en: 'Attach proof', bn: 'প্রমাণ সংযুক্ত করুন' },
+  proof_done: {
+    en: 'Proof attached — the merchant can see it on this payment.',
+    bn: 'প্রমাণ সংযুক্ত হয়েছে — বিক্রেতা এই পেমেন্টে তা দেখতে পারবেন।',
+  },
+  proof_err: {
+    en: 'Proof could not be attached. Check the file name and the https link, then try again.',
+    bn: 'প্রমাণ সংযুক্ত করা যায়নি। ফাইলের নাম ও https লিংক যাচাই করে আবার চেষ্টা করুন।',
+  },
+  trust_heading: { en: 'Need help with this payment?', bn: 'এই পেমেন্টে সাহায্য দরকার?' },
+  trust_wrong_number: {
+    en: 'Paid the wrong number? Contact the merchant first with your transaction ID — if they cannot resolve it, email platform support and a dispute can be opened for the payment.',
+    bn: 'ভুল নম্বরে পেমেন্ট করেছেন? প্রথমে আপনার ট্রান্স্যাকশন আইডিসহ বিক্রেতার সাথে যোগাযোগ করুন — তারা সমাধান করতে না পারলে প্ল্যাটফর্ম সাপোর্টে ইমেইল করুন; পেমেন্টটির জন্য বিরোধ খোলা যাবে।',
+  },
+  trust_support: { en: 'Platform support', bn: 'প্ল্যাটফর্ম সাপোর্ট' },
+  trust_faq: { en: 'Read the FAQ', bn: 'FAQ পড়ুন' },
+  success_proof_heading: {
+    en: 'Already sent the money? Add your details',
+    bn: 'টাকা পাঠিয়ে দিয়েছেন? আপনার বিবরণ যোগ করুন',
+  },
+  success_proof_body: {
+    en: 'If the confirmation SMS has not matched yet, enter the number you sent from and the transaction ID — no need to open the tracking page separately.',
+    bn: 'কনফার্মেশন SMS এখনও না মিললে, যে নম্বর থেকে পাঠিয়েছেন ও ট্রান্স্যাকশন আইডি লিখুন — আলাদা করে ট্র্যাকিং পেজ খোলার দরকার নেই।',
+  },
+  success_proof_submit: { en: 'Submit payment details', bn: 'পেমেন্টের বিবরণ জমা দিন' },
+  success_proof_done: {
+    en: 'Details submitted — verification is under way.',
+    bn: 'বিবরণ জমা দেওয়া হয়েছে — যাচাই চলছে।',
+  },
 
   // Dashboard navigation (Wave 133).
   nav_overview: { en: 'Overview', bn: 'ওভারভিউ' },
