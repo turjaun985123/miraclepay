@@ -26,7 +26,8 @@ MERCHANT=$(curl -sf -X POST "$BASE/api/v1/merchants" -H "Authorization: Bearer $
   -d "{\"business_name\":\"E2E Store\",\"email\":\"$EMAIL\",\"country\":\"BD\"}")
 MID=$(echo "$MERCHANT" | python3 -c 'import sys,json; print(json.load(sys.stdin)["id"])')
 ONBOARD=$(curl -sf "$BASE/api/v1/merchants/$MID/onboarding" -H "Authorization: Bearer $TOKEN")
-echo "$ONBOARD" | grep -q '"total":7' || { echo "e2e: onboarding shape wrong: $ONBOARD"; exit 1; }
+echo "$ONBOARD" | grep -q '"total":8' || { echo "e2e: onboarding shape wrong: $ONBOARD"; exit 1; }
+echo "$ONBOARD" | grep -q '"webhook_configured"' || { echo "e2e: onboarding missing webhook_configured step: $ONBOARD"; exit 1; }
 OPENAPI_OPS=$(curl -sf "$BASE/openapi.json" | python3 -c 'import sys,json; d=json.load(sys.stdin); print(sum(len(v) for v in d["paths"].values()))')
 [ "$OPENAPI_OPS" -ge 118 ] || { echo "e2e: openapi ops $OPENAPI_OPS < 118"; exit 1; }
 echo "e2e-smoke: OK (health, auth, merchant, onboarding, openapi $OPENAPI_OPS ops)"
