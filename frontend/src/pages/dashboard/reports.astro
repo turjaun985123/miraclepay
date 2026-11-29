@@ -1,0 +1,330 @@
+---
+// MiraclePay — Dashboard: reports (Challenge Wave 2, clean-room).
+//
+// Renders GET /api/v1/reports/summary for the active merchant:
+// headline totals as stat cards, the daily completed-volume series
+// as a pure-CSS bar chart, and status / gateway breakdown tables.
+// The window is selectable (7 / 30 / 90 days).
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import DashboardNav from '../../components/DashboardNav.astro';
+import PageHeader from '../../components/PageHeader.astro';
+import EmptyState from '../../components/EmptyState.astro';
+---
+
+<BaseLayout title="Reports">
+  <DashboardNav active="reports" />
+
+  <main id="main" class="container stack">
+    <PageHeader
+      title="Reports"
+      sub="Volume, outcomes and gateway mix for the active merchant over the selected window."
+    />
+
+    <p id="rep-message" class="alert" role="status" hidden></p>
+
+    <section id="no-merchant" class="card empty" hidden>
+      <p><strong>No merchant yet.</strong></p>
+      <p>
+        Reports live under a merchant, and this account does not have one
+        yet. <a href="/dashboard">Go to the dashboard</a> to create your first
+        merchant.
+      </p>
+    </section>
+
+    <section id="rep-panel" class="stack" hidden>
+      <div class="card">
+        <div class="field u-m0 rep-days-field">
+          <label class="label" for="rep-days">Window</label>
+          <select id="rep-days" class="input">
+            <option value="7">Last 7 days</option>
+            <option value="30" selected>Last 30 days</option>
+            <option value="90">Last 90 days</option>
+          </select>
+        </div>
+      </div>
+
+      <p id="rep-loading" class="muted" hidden>Loading report…</p>
+
+      <div id="rep-stats" class="grid rep-stats"></div>
+
+      <section class="card" aria-labelledby="rep-series-heading">
+        <h2 id="rep-series-heading">Daily completed volume (BDT)</h2>
+        <div id="rep-series" class="rep-series" role="img"></div>
+        <p id="rep-series-empty" class="muted" hidden>
+          No completed volume in this window yet.
+        </p>
+      </section>
+
+      <div class="grid rep-tables">
+        <section class="card" aria-labelledby="rep-status-heading">
+          <h2 id="rep-status-heading">By status</h2>
+          <div id="rep-status-empty" hidden>
+            <EmptyState title="No transactions in this window." />
+          </div>
+          <div class="table-wrap">
+            <table class="table" id="rep-status-table" hidden>
+              <thead>
+                <tr>
+                  <th scope="col">Status</th>
+                  <th scope="col" class="num">Count</th>
+                </tr>
+              </thead>
+              <tbody id="rep-status-body"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card" aria-labelledby="rep-gateway-heading">
+          <h2 id="rep-gateway-heading">By gateway</h2>
+          <div id="rep-gateway-empty" hidden>
+            <EmptyState title="No transactions in this window." />
+          </div>
+          <div class="table-wrap">
+            <table class="table" id="rep-gateway-table" hidden>
+              <thead>
+                <tr>
+                  <th scope="col">Gateway</th>
+                  <th scope="col" class="num">Count</th>
+                  <th scope="col" class="num">Completed</th>
+                  <th scope="col" class="num">Volume</th>
+                </tr>
+              </thead>
+              <tbody id="rep-gateway-body"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </section>
+  </main>
+</BaseLayout>
+
+<style>
+  .rep-days-field {
+    max-width: 220px;
+  }
+
+  .rep-stats {
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  }
+
+  .rep-tables {
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    align-items: start;
+  }
+
+  /* Pure-CSS daily series: one flex column per day, bar height set
+     inline as a percentage of the window's peak day. */
+  .rep-series {
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    height: 140px;
+  }
+
+  .rep-bar {
+    flex: 1 1 0;
+    min-width: 3px;
+    background: var(--color-brand);
+    border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  }
+</style>
+
+<script>
+  import {
+    formatMoney,
+    getReportSummary,
+    getToken,
+    listMerchants,
+    type ReportSummary,
+  } from '../../lib/api';
+  import { statusBadge } from '../../lib/ui';
+
+  const messageEl = document.getElementById('rep-message');
+  const noMerchantEl = document.getElementById('no-merchant');
+  const panelEl = document.getElementById('rep-panel');
+  const daysSelect = document.getElementById('rep-days') as HTMLSelectElement | null;
+  const loadingEl = document.getElementById('rep-loading');
+  const statsEl = document.getElementById('rep-stats');
+  const seriesEl = document.getElementById('rep-series');
+  const seriesEmptyEl = document.getElementById('rep-series-empty');
+
+  let merchantId: string | null = null;
+
+  function showMessage(message: string): void {
+    if (!messageEl) return;
+    messageEl.textContent = message;
+    messageEl.className = 'alert alert-error';
+    messageEl.hidden = false;
+  }
+
+  function statCard(label: string, value: string, hint?: string): HTMLElement {
+    const card = document.createElement('div');
+    card.className = 'card stat';
+    const labelEl = document.createElement('span');
+    labelEl.className = 'stat-label';
+    labelEl.textContent = label;
+    const valueEl = document.createElement('span');
+    valueEl.className = 'stat-value';
+    valueEl.textContent = value;
+    card.append(labelEl, valueEl);
+    if (hint) {
+      const hintEl = document.createElement('span');
+      hintEl.className = 'stat-hint';
+      hintEl.textContent = hint;
+      card.append(hintEl);
+    }
+    return card;
+  }
+
+  function textCell(text: string, className?: string): HTMLTableCellElement {
+    const cell = document.createElement('td');
+    cell.textContent = text;
+    if (className) cell.className = className;
+    return cell;
+  }
+
+  function renderReport(report: ReportSummary): void {
+    const totals = report.totals;
+    if (statsEl) {
+      statsEl.replaceChildren(
+        statCard('Transactions', String(totals.total_transactions), `Last ${report.days} days`),
+        statCard('Completed', String(totals.completed_transactions)),
+        statCard('Gross volume', formatMoney(totals.gross_volume_minor, 'BDT'), 'Completed payments'),
+        statCard('Refunded', formatMoney(totals.refunded_minor, 'BDT'), 'Succeeded refunds'),
+        statCard(
+          'Success rate',
+          `${(totals.success_rate_bps / 100).toFixed(1)}%`,
+          'Of completed + failed',
+        ),
+        statCard('Pending', String(totals.pending_transactions)),
+      );
+    }
+
+    // Daily series as CSS bars.
+    if (seriesEl) {
+      seriesEl.replaceChildren();
+      const peak = Math.max(0, ...report.daily.map((day) => day.volume_minor));
+      if (seriesEmptyEl) seriesEmptyEl.hidden = peak > 0;
+      seriesEl.setAttribute(
+        'aria-label',
+        `Daily completed volume over the last ${report.days} days`,
+      );
+      for (const day of report.daily) {
+        const bar = document.createElement('div');
+        bar.className = 'rep-bar';
+        const pct = peak > 0 ? Math.max(1, Math.round((day.volume_minor / peak) * 100)) : 0;
+        bar.style.height = `${pct}%`;
+        bar.title = `${day.date}: ${formatMoney(day.volume_minor, 'BDT')} (${day.completed} completed)`;
+        seriesEl.append(bar);
+      }
+    }
+
+    // By status.
+    const statusBody = document.getElementById('rep-status-body');
+    const statusTable = document.getElementById('rep-status-table');
+    const statusEmpty = document.getElementById('rep-status-empty');
+    if (statusBody && statusTable && statusEmpty) {
+      statusBody.replaceChildren();
+      statusTable.hidden = report.by_status.length === 0;
+      statusEmpty.hidden = report.by_status.length > 0;
+      for (const row of report.by_status) {
+        const tr = document.createElement('tr');
+        const statusCell = document.createElement('td');
+        statusCell.innerHTML = statusBadge(row.status);
+        tr.append(statusCell, textCell(String(row.count), 'num'));
+        statusBody.append(tr);
+      }
+    }
+
+    // By gateway.
+    const gatewayBody = document.getElementById('rep-gateway-body');
+    const gatewayTable = document.getElementById('rep-gateway-table');
+    const gatewayEmpty = document.getElementById('rep-gateway-empty');
+    if (gatewayBody && gatewayTable && gatewayEmpty) {
+      gatewayBody.replaceChildren();
+      gatewayTable.hidden = report.by_gateway.length === 0;
+      gatewayEmpty.hidden = report.by_gateway.length > 0;
+      for (const row of report.by_gateway) {
+        const tr = document.createElement('tr');
+        tr.append(
+          textCell(row.gateway),
+          textCell(String(row.count), 'num'),
+          textCell(String(row.completed), 'num'),
+          textCell(formatMoney(row.volume_minor, 'BDT'), 'num'),
+        );
+        gatewayBody.append(tr);
+      }
+    }
+  }
+
+  async function loadReport(): Promise<void> {
+    if (!merchantId) return;
+    if (loadingEl) loadingEl.hidden = false;
+    try {
+      const days = Number(daysSelect?.value ?? '30') || 30;
+      const report = await getReportSummary(merchantId, days);
+      renderReport(report);
+    } catch (error) {
+      showMessage(error instanceof Error ? error.message : 'The report could not be loaded.');
+    } finally {
+      if (loadingEl) loadingEl.hidden = true;
+    }
+  }
+
+  function storedMerchantId(): string | null {
+    try {
+      const raw = localStorage.getItem('mp_merchant');
+      if (!raw) return null;
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        if (typeof parsed === 'string') return parsed || null;
+        if (parsed && typeof parsed === 'object') {
+          const obj = parsed as { id?: unknown };
+          return typeof obj.id === 'string' && obj.id ? obj.id : null;
+        }
+        return null;
+      } catch {
+        return raw;
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  async function init(): Promise<void> {
+    if (!getToken()) {
+      window.location.href = '/login';
+      return;
+    }
+    try {
+      merchantId = storedMerchantId();
+      if (!merchantId) {
+        const merchants = await listMerchants();
+        const first = Array.isArray(merchants) ? merchants[0] : undefined;
+        merchantId = first?.id ?? null;
+        if (merchantId) {
+          try {
+            localStorage.setItem('mp_merchant', merchantId);
+          } catch {
+            // Storage unavailable; the fetched id still works.
+          }
+        }
+      }
+    } catch (error) {
+      showMessage(error instanceof Error ? error.message : 'Your merchants could not be loaded.');
+      return;
+    }
+    if (!merchantId) {
+      if (noMerchantEl) noMerchantEl.hidden = false;
+      return;
+    }
+    if (panelEl) panelEl.hidden = false;
+    await loadReport();
+  }
+
+  daysSelect?.addEventListener('change', () => {
+    void loadReport();
+  });
+
+  void init();
+</script>

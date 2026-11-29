@@ -1,0 +1,221 @@
+---
+// MiraclePay — Dashboard: customers (Challenge Wave 2, clean-room).
+//
+// Customers are not a stored entity: the API aggregates the active
+// merchant's transactions by customer identity (email, else phone,
+// else sender number) — see GET /api/v1/customers. This page lists
+// those aggregates with a client-side search box over the loaded
+// rows.
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import DashboardNav from '../../components/DashboardNav.astro';
+import PageHeader from '../../components/PageHeader.astro';
+import EmptyState from '../../components/EmptyState.astro';
+---
+
+<BaseLayout title="Customers">
+  <DashboardNav active="customers" />
+
+  <main id="main" class="container stack">
+    <PageHeader
+      title="Customers"
+      sub="Everyone who has paid this merchant, aggregated from transactions — totals count completed payments only."
+    />
+
+    <p id="cust-message" class="alert" role="status" hidden></p>
+
+    <section id="no-merchant" class="card empty" hidden>
+      <p><strong>No merchant yet.</strong></p>
+      <p>
+        Customers live under a merchant, and this account does not have one
+        yet. <a href="/dashboard">Go to the dashboard</a> to create your first
+        merchant.
+      </p>
+    </section>
+
+    <section id="cust-panel" class="stack" hidden>
+      <div class="card">
+        <div class="field u-m0">
+          <label class="label" for="cust-search">Search customers</label>
+          <input
+            id="cust-search"
+            class="input"
+            type="search"
+            placeholder="Email or phone…"
+            autocomplete="off"
+          />
+        </div>
+      </div>
+
+      <section class="card">
+        <p id="cust-loading" class="muted" hidden>Loading customers…</p>
+        <div id="cust-empty" hidden>
+          <EmptyState title="No customers yet — they appear here after the first payment." />
+        </div>
+        <div class="table-wrap">
+          <table class="table" id="cust-table" hidden>
+            <thead>
+              <tr>
+                <th scope="col">Customer</th>
+                <th scope="col">Contact</th>
+                <th scope="col" class="num">Transactions</th>
+                <th scope="col" class="num">Completed</th>
+                <th scope="col" class="num">Total completed</th>
+                <th scope="col">Last seen</th>
+              </tr>
+            </thead>
+            <tbody id="cust-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+  </main>
+</BaseLayout>
+
+<script>
+  import {
+    formatMoney,
+    getToken,
+    listCustomers,
+    listMerchants,
+    type CustomerSummary,
+  } from '../../lib/api';
+
+  const messageEl = document.getElementById('cust-message');
+  const noMerchantEl = document.getElementById('no-merchant');
+  const panelEl = document.getElementById('cust-panel');
+  const searchInput = document.getElementById('cust-search') as HTMLInputElement | null;
+  const loadingEl = document.getElementById('cust-loading');
+  const emptyEl = document.getElementById('cust-empty');
+  const tableEl = document.getElementById('cust-table');
+  const bodyEl = document.getElementById('cust-body');
+
+  let merchantId: string | null = null;
+  let allCustomers: CustomerSummary[] = [];
+
+  function showMessage(message: string): void {
+    if (!messageEl) return;
+    messageEl.textContent = message;
+    messageEl.className = 'alert alert-error';
+    messageEl.hidden = false;
+  }
+
+  function textCell(text: string, className?: string): HTMLTableCellElement {
+    const cell = document.createElement('td');
+    cell.textContent = text;
+    if (className) cell.className = className;
+    return cell;
+  }
+
+  function formatDate(value: string | undefined): string {
+    if (!value) return '—';
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+  }
+
+  function renderCustomers(customers: CustomerSummary[]): void {
+    if (!bodyEl || !tableEl || !emptyEl) return;
+    bodyEl.replaceChildren();
+    if (customers.length === 0) {
+      tableEl.hidden = true;
+      emptyEl.hidden = false;
+      return;
+    }
+    emptyEl.hidden = true;
+    tableEl.hidden = false;
+    for (const customer of customers) {
+      const row = document.createElement('tr');
+      row.append(textCell(customer.identity));
+      const contact = [customer.email, customer.phone]
+        .filter((part): part is string => Boolean(part && part !== customer.identity))
+        .join(' · ');
+      row.append(textCell(contact || '—'));
+      row.append(textCell(String(customer.transaction_count), 'num'));
+      row.append(textCell(String(customer.completed_count), 'num'));
+      const totals = Object.entries(customer.completed_minor_by_currency ?? {})
+        .map(([currency, minor]) => formatMoney(minor, currency))
+        .join(' · ');
+      row.append(textCell(totals || '—', 'num'));
+      row.append(textCell(formatDate(customer.last_seen)));
+      bodyEl.append(row);
+    }
+  }
+
+  function applySearch(): void {
+    const needle = (searchInput?.value ?? '').trim().toLowerCase();
+    if (!needle) {
+      renderCustomers(allCustomers);
+      return;
+    }
+    renderCustomers(
+      allCustomers.filter((customer) =>
+        [customer.identity, customer.email ?? '', customer.phone ?? '']
+          .join(' ')
+          .toLowerCase()
+          .includes(needle),
+      ),
+    );
+  }
+
+  function storedMerchantId(): string | null {
+    try {
+      const raw = localStorage.getItem('mp_merchant');
+      if (!raw) return null;
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        if (typeof parsed === 'string') return parsed || null;
+        if (parsed && typeof parsed === 'object') {
+          const obj = parsed as { id?: unknown };
+          return typeof obj.id === 'string' && obj.id ? obj.id : null;
+        }
+        return null;
+      } catch {
+        return raw;
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  async function init(): Promise<void> {
+    if (!getToken()) {
+      window.location.href = '/login';
+      return;
+    }
+    try {
+      merchantId = storedMerchantId();
+      if (!merchantId) {
+        const merchants = await listMerchants();
+        const first = Array.isArray(merchants) ? merchants[0] : undefined;
+        merchantId = first?.id ?? null;
+        if (merchantId) {
+          try {
+            localStorage.setItem('mp_merchant', merchantId);
+          } catch {
+            // Storage unavailable; the fetched id still works.
+          }
+        }
+      }
+    } catch (error) {
+      showMessage(error instanceof Error ? error.message : 'Your merchants could not be loaded.');
+      return;
+    }
+    if (!merchantId) {
+      if (noMerchantEl) noMerchantEl.hidden = false;
+      return;
+    }
+    if (panelEl) panelEl.hidden = false;
+    if (loadingEl) loadingEl.hidden = false;
+    try {
+      const result = await listCustomers(merchantId);
+      allCustomers = Array.isArray(result?.customers) ? result.customers : [];
+      renderCustomers(allCustomers);
+    } catch (error) {
+      showMessage(error instanceof Error ? error.message : 'Customers could not be loaded.');
+    } finally {
+      if (loadingEl) loadingEl.hidden = true;
+    }
+  }
+
+  searchInput?.addEventListener('input', applySearch);
+  void init();
+</script>

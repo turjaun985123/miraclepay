@@ -111,6 +111,8 @@ const STRINGS: Record<string, { en: string; bn: string }> = {
   nav_transactions: { en: 'Transactions', bn: 'লেনদেন' },
   nav_disputes: { en: 'Disputes', bn: 'বিরোধ' },
   nav_payouts: { en: 'Payouts', bn: 'পে-আউট' },
+  nav_customers: { en: 'Customers', bn: 'গ্রাহক' },
+  nav_reports: { en: 'Reports', bn: 'রিপোর্ট' },
   nav_payment_links: { en: 'Payment Links', bn: 'পেমেন্ট লিংক' },
   nav_invoices: { en: 'Invoices', bn: 'ইনভয়েস' },
   nav_gateways: { en: 'Gateways', bn: 'গেটওয়ে' },

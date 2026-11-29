@@ -468,6 +468,8 @@ export interface ListTransactionsParams {
   status?: string;
   type?: string;
   gateway?: string;
+  /** Challenge Wave 2: free-text search (id / customer / trx). */
+  q?: string;
   from?: string;
   to?: string;
   limit?: number;
@@ -760,6 +762,140 @@ export function createLink(data: CreateLinkData): Promise<PaymentLink> {
     method: 'POST',
     body: jsonBody(data),
   });
+}
+
+/** Deactivate a payment link (Challenge Wave 2). The record is
+ *  kept; the public pay page stops working immediately. */
+export function deactivateLink(id: string): Promise<PaymentLink> {
+  return apiFetch<PaymentLink>(
+    `/api/v1/payment-links/${encodeURIComponent(id)}/deactivate`,
+    { method: 'POST', body: jsonBody({}) },
+  );
+}
+
+/**
+ * Authenticated binary download (Challenge Wave 2): fetch `path`
+ * with the stored Bearer token and return the response as a Blob.
+ * Used for the QR SVG, invoice PDFs and the transactions CSV —
+ * none of which a plain `<a href>` could fetch with auth.
+ */
+export async function apiDownload(path: string): Promise<Blob> {
+  const token = getToken();
+  const url = path.startsWith('http')
+    ? path
+    : `${API_URL}${path.startsWith('/') ? '' : '/'}${path}`;
+  const response = await fetch(url, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!response.ok) {
+    throw new Error(`Download failed with status ${response.status}`);
+  }
+  return response.blob();
+}
+
+/** Save a Blob as a file download in the browser. */
+export function downloadBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+/** Change the signed-in user's password (Challenge Wave 2). The
+ *  stored refresh token is sent as `keep_refresh_token` so this
+ *  session survives while all other sessions are revoked. */
+export function changePassword(
+  currentPassword: string,
+  newPassword: string,
+): Promise<{ ok: boolean; other_sessions_revoked: number }> {
+  return apiFetch('/api/v1/auth/change-password', {
+    method: 'POST',
+    body: jsonBody({
+      current_password: currentPassword,
+      new_password: newPassword,
+      keep_refresh_token: getRefreshToken(),
+    }),
+  });
+}
+
+/** Test a configured gateway's connection (Challenge Wave 2;
+ *  backend endpoint from Wave 108). Resolves with the provider's
+ *  detail message; rejects with the server's error when the check
+ *  fails or the gateway is not configured. */
+export function testGatewayConnection(
+  provider: string,
+  merchantId: string,
+): Promise<{ ok: boolean; provider: string; detail: string }> {
+  return apiFetch(`/api/v1/gateways/${encodeURIComponent(provider)}/test`, {
+    method: 'POST',
+    body: jsonBody({ merchant_id: merchantId }),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Customers & reports (Challenge Wave 2)
+// ---------------------------------------------------------------------------
+
+export interface CustomerSummary {
+  identity: string;
+  identity_kind: string;
+  email?: string | null;
+  phone?: string | null;
+  transaction_count: number;
+  completed_count: number;
+  completed_minor_by_currency: Record<string, number>;
+  last_seen: string;
+  [key: string]: unknown;
+}
+
+export function listCustomers(
+  merchantId?: string,
+): Promise<{ customers: CustomerSummary[]; total_customers: number }> {
+  const qs = queryString({ merchant_id: merchantId });
+  return apiFetch(`/api/v1/customers${qs}`);
+}
+
+export interface ReportDay {
+  date: string;
+  count: number;
+  completed: number;
+  volume_minor: number;
+}
+
+export interface ReportSummary {
+  days: number;
+  totals: {
+    total_transactions: number;
+    completed_transactions: number;
+    pending_transactions: number;
+    failed_transactions: number;
+    gross_volume_minor: number;
+    refunded_minor: number;
+    success_rate_bps: number;
+    currency: string;
+    [key: string]: unknown;
+  };
+  by_status: { status: string; count: number }[];
+  by_gateway: {
+    gateway: string;
+    count: number;
+    completed: number;
+    volume_minor: number;
+  }[];
+  daily: ReportDay[];
+  [key: string]: unknown;
+}
+
+export function getReportSummary(
+  merchantId?: string,
+  days = 30,
+): Promise<ReportSummary> {
+  const qs = queryString({ merchant_id: merchantId, days });
+  return apiFetch<ReportSummary>(`/api/v1/reports/summary${qs}`);
 }
 
 export function publicLink(slug: string): Promise<PaymentLink> {

@@ -139,6 +139,13 @@ import DashboardNav from "../../components/DashboardNav.astro";
             Close
           </button>
         </div>
+
+        <div class="row gw-test-row" id="gw-test-row" hidden>
+          <button class="btn btn-ghost" id="gw-test" type="button">
+            Test connection
+          </button>
+          <span id="gw-test-result" class="small" role="status"></span>
+        </div>
       </form>
     </section>
   </main>
@@ -196,6 +203,11 @@ import DashboardNav from "../../components/DashboardNav.astro";
     gap: 0.5rem;
   }
 
+  .gw-test-row {
+    margin-top: 1rem;
+    align-items: center;
+  }
+
   .check {
     display: flex;
     align-items: center;
@@ -217,8 +229,10 @@ import DashboardNav from "../../components/DashboardNav.astro";
     listGateways,
     listMerchants,
     merchantGateways,
+    testGatewayConnection,
     upsertGateway,
   } from "../../lib/api";
+  import { withBusy } from "../../lib/ui";
 
   // The catalogue endpoint returns display_name / country; the
   // per-merchant endpoint returns stored config views with the API
@@ -296,6 +310,11 @@ import DashboardNav from "../../components/DashboardNav.astro";
     "gw-save",
   ) as HTMLButtonElement | null;
   const cancelButton = document.getElementById("gw-cancel");
+  const testRowEl = document.getElementById("gw-test-row");
+  const testButton = document.getElementById(
+    "gw-test",
+  ) as HTMLButtonElement | null;
+  const testResultEl = document.getElementById("gw-test-result");
 
   let merchantId: string | null = null;
   let catalog: GatewaySummary[] = [];
@@ -503,10 +522,43 @@ import DashboardNav from "../../components/DashboardNav.astro";
     if (formErrorEl) formErrorEl.hidden = true;
     if (formSavedEl) formSavedEl.hidden = true;
 
+    // Test connection (Wave 2): only configured gateways can be
+    // tested — the endpoint checks the stored credentials.
+    if (testRowEl) testRowEl.hidden = !view;
+    if (testResultEl) testResultEl.textContent = "";
+
     renderGrid();
     panelEl.hidden = false;
     panelEl.scrollIntoView({ behavior: "smooth", block: "start" });
   }
+
+  testButton?.addEventListener("click", async () => {
+    if (!selectedGateway || !merchantId || !testResultEl) return;
+    const provider = selectedGateway;
+    testResultEl.textContent = "";
+    try {
+      const result = await withBusy(testButton, "Testing…", () =>
+        testGatewayConnection(provider, merchantId as string),
+      );
+      const badge = document.createElement("span");
+      badge.className = "badge badge-success";
+      badge.textContent = "Connected";
+      testResultEl.replaceChildren(
+        badge,
+        document.createTextNode(` ${result.detail}`),
+      );
+    } catch (error) {
+      const badge = document.createElement("span");
+      badge.className = "badge badge-failed";
+      badge.textContent = "Failed";
+      testResultEl.replaceChildren(
+        badge,
+        document.createTextNode(
+          ` ${error instanceof Error ? error.message : "Connection test failed."}`,
+        ),
+      );
+    }
+  });
 
   async function load(): Promise<void> {
     if (!merchantId) return;

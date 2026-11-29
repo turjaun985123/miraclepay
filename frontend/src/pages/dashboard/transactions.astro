@@ -57,10 +57,35 @@ import EmptyState from '../../components/EmptyState.astro';
             />
           </div>
 
+          <div class="tx-filter-field">
+            <label class="label" for="filter-q">Search</label>
+            <input
+              id="filter-q"
+              class="input"
+              name="q"
+              type="search"
+              placeholder="ID, customer, TrxID…"
+              autocomplete="off"
+            />
+          </div>
+
+          <div class="tx-filter-field">
+            <label class="label" for="filter-from">From</label>
+            <input id="filter-from" class="input" name="from" type="date" />
+          </div>
+
+          <div class="tx-filter-field">
+            <label class="label" for="filter-to">To</label>
+            <input id="filter-to" class="input" name="to" type="date" />
+          </div>
+
           <div class="tx-filter-actions row">
             <button type="submit" class="btn">Filter</button>
             <button type="button" id="filter-reset" class="btn btn-ghost">
               Reset
+            </button>
+            <button type="button" id="tx-export" class="btn btn-ghost">
+              Export CSV
             </button>
           </div>
         </div>
@@ -116,13 +141,15 @@ import EmptyState from '../../components/EmptyState.astro';
 
 <script>
   import {
+    apiDownload,
     apiFetch,
+    downloadBlob,
     formatMoney,
     getToken,
     listMerchants,
     listTransactions,
   } from '../../lib/api';
-  import { statusBadge } from '../../lib/ui';
+  import { statusBadge, toast, withBusy } from '../../lib/ui';
 
   // Loose record shape: the API client types a transaction with flat
   // `amount_minor` / `currency` fields, while the backend serialises a
@@ -161,6 +188,16 @@ import EmptyState from '../../components/EmptyState.astro';
   const gatewayInput = document.getElementById(
     'filter-gateway',
   ) as HTMLInputElement | null;
+  const searchInput = document.getElementById(
+    'filter-q',
+  ) as HTMLInputElement | null;
+  const fromInput = document.getElementById(
+    'filter-from',
+  ) as HTMLInputElement | null;
+  const toInput = document.getElementById('filter-to') as HTMLInputElement | null;
+  const exportButton = document.getElementById(
+    'tx-export',
+  ) as HTMLButtonElement | null;
   const resetButton = document.getElementById('filter-reset');
   const loadingEl = document.getElementById('tx-loading');
   const emptyEl = document.getElementById('tx-empty');
@@ -436,12 +473,18 @@ import EmptyState from '../../components/EmptyState.astro';
 
     const status = statusSelect?.value ?? 'all';
     const gateway = gatewayInput?.value.trim() ?? '';
+    const q = searchInput?.value.trim() ?? '';
+    const from = fromInput?.value ?? '';
+    const to = toInput?.value ?? '';
 
     try {
       const result: unknown = await listTransactions({
         merchant_id: merchantId,
         status: status && status !== 'all' ? status : undefined,
         gateway: gateway || undefined,
+        q: q || undefined,
+        from: from || undefined,
+        to: to || undefined,
         limit: PAGE_SIZE,
         offset: txPage * PAGE_SIZE,
       });
@@ -560,8 +603,31 @@ import EmptyState from '../../components/EmptyState.astro';
   resetButton?.addEventListener('click', () => {
     if (statusSelect) statusSelect.value = 'all';
     if (gatewayInput) gatewayInput.value = '';
+    if (searchInput) searchInput.value = '';
+    if (fromInput) fromInput.value = '';
+    if (toInput) toInput.value = '';
     txPage = 0;
     void loadTransactions();
+  });
+
+  // Export CSV (Wave 2): the endpoint is authenticated, so the CSV
+  // is fetched as a blob and saved via an object URL.
+  exportButton?.addEventListener('click', async () => {
+    if (!merchantId) return;
+    try {
+      await withBusy(exportButton, 'Exporting…', async () => {
+        const blob = await apiDownload(
+          `/api/v1/transactions/export.csv?merchant_id=${encodeURIComponent(merchantId as string)}`,
+        );
+        downloadBlob(blob, 'transactions.csv');
+      });
+      toast('Transactions exported.');
+    } catch (error) {
+      toast(
+        error instanceof Error ? error.message : 'Export failed.',
+        'error',
+      );
+    }
   });
 
   document.getElementById('tx-prev')?.addEventListener('click', () => {

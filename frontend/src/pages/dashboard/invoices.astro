@@ -265,7 +265,9 @@ const currencies = ['BDT', 'USD', 'EUR', 'GBP', 'INR', 'PKR'];
 
 <script>
   import {
+    apiDownload,
     createInvoice,
+    downloadBlob,
     formatMoney,
     getToken,
     listInvoices,
@@ -274,7 +276,7 @@ const currencies = ['BDT', 'USD', 'EUR', 'GBP', 'INR', 'PKR'];
     type Invoice,
     type Merchant,
   } from '../../lib/api';
-  import { statusBadge } from '../../lib/ui';
+  import { statusBadge, toast } from '../../lib/ui';
 
   // ------------------------------------------------------------------
   // Auth guard
@@ -600,6 +602,31 @@ const currencies = ['BDT', 'USD', 'EUR', 'GBP', 'INR', 'PKR'];
       createdCell.textContent = formatDate(invoice.created_at);
 
       const actionsCell = document.createElement('td');
+      const actionsRow = document.createElement('div');
+      actionsRow.className = 'row';
+
+      // PDF download (Wave 2): the endpoint is authenticated, so
+      // the PDF is fetched as a blob and saved via an object URL.
+      const pdfButton = document.createElement('button');
+      pdfButton.type = 'button';
+      pdfButton.className = 'btn btn-ghost btn-sm';
+      pdfButton.textContent = 'PDF';
+      pdfButton.addEventListener('click', async () => {
+        pdfButton.disabled = true;
+        try {
+          const blob = await apiDownload(
+            `/api/v1/invoices/${encodeURIComponent(invoice.id)}/pdf`,
+          );
+          downloadBlob(blob, `${invoice.number ?? invoice.id}.pdf`);
+          toast(`Invoice ${invoice.number ?? invoice.id} PDF downloaded.`);
+        } catch (error) {
+          toast(errorMessage(error, 'Could not download the invoice PDF.'), 'error');
+        } finally {
+          pdfButton.disabled = false;
+        }
+      });
+      actionsRow.append(pdfButton);
+
       if ((invoice.status ?? '').toLowerCase() === 'draft') {
         const sendButton = document.createElement('button');
         sendButton.type = 'button';
@@ -614,17 +641,18 @@ const currencies = ['BDT', 'USD', 'EUR', 'GBP', 'INR', 'PKR'];
             showPageSuccess(
               `Invoice ${invoice.number ?? invoice.id} sent. Customers pay it through the public pay API in v0.0.1.`,
             );
+            toast(`Invoice ${invoice.number ?? invoice.id} sent.`);
             await loadInvoices();
           } catch (error) {
             showPageError(errorMessage(error, 'Could not send the invoice.'));
+            toast(errorMessage(error, 'Could not send the invoice.'), 'error');
             sendButton.disabled = false;
             sendButton.textContent = 'Send';
           }
         });
-        actionsCell.append(sendButton);
-      } else {
-        actionsCell.textContent = '—';
+        actionsRow.append(sendButton);
       }
+      actionsCell.append(actionsRow);
 
       row.append(numberCell, customerCell, totalCell, statusCell, createdCell, actionsCell);
       tbodyEl.append(row);

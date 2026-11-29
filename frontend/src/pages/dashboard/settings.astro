@@ -133,16 +133,53 @@ import DashboardNav from '../../components/DashboardNav.astro';
         <button id="settings-submit" class="btn" type="submit">Save settings</button>
       </div>
     </form>
+
+    <form id="password-form" class="card stack" hidden novalidate
+      aria-labelledby="security-heading">
+      <h2 id="security-heading" class="u-m0">Security</h2>
+      <p class="muted u-m0">
+        Change your account password. Changing it signs you out on
+        every other device; this session stays signed in.
+      </p>
+
+      <div class="field">
+        <label class="label" for="current-password">Current password</label>
+        <input id="current-password" class="input" type="password"
+          autocomplete="current-password" />
+      </div>
+
+      <div class="field">
+        <label class="label" for="new-password">New password</label>
+        <input id="new-password" class="input" type="password"
+          autocomplete="new-password" />
+        <p class="field-hint">At least 8 characters, with at least one digit.</p>
+      </div>
+
+      <div class="field">
+        <label class="label" for="confirm-password">Confirm new password</label>
+        <input id="confirm-password" class="input" type="password"
+          autocomplete="new-password" />
+      </div>
+
+      <p id="password-error" class="alert alert-error" role="alert" hidden></p>
+      <p id="password-saved" class="alert alert-success" role="status" hidden></p>
+
+      <div class="row">
+        <button id="password-submit" class="btn" type="submit">Change password</button>
+      </div>
+    </form>
   </main>
 </BaseLayout>
 
 <script>
   import {
     apiFetch,
+    changePassword,
     getToken,
     listMerchants,
     type MerchantSettings,
   } from '../../lib/api';
+  import { clearFieldError, fieldError, toast, withBusy } from '../../lib/ui';
 
   // The settings object as loaded from the API. Saved back whole so
   // fields this form does not edit (fee_bps, …) survive the round-trip.
@@ -327,6 +364,66 @@ import DashboardNav from '../../components/DashboardNav.astro';
     }
   });
 
+  // ── Security: change password (Wave 2) ─────────────────────────
+
+  const passwordForm = $<HTMLFormElement>('password-form');
+  const currentPasswordInput = $<HTMLInputElement>('current-password');
+  const newPasswordInput = $<HTMLInputElement>('new-password');
+  const confirmPasswordInput = $<HTMLInputElement>('confirm-password');
+  const passwordErrorEl = $('password-error');
+  const passwordSavedEl = $('password-saved');
+  const passwordSubmitBtn = $<HTMLButtonElement>('password-submit');
+
+  passwordForm?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (passwordErrorEl) passwordErrorEl.hidden = true;
+    if (passwordSavedEl) passwordSavedEl.hidden = true;
+    if (currentPasswordInput) clearFieldError(currentPasswordInput);
+    if (newPasswordInput) clearFieldError(newPasswordInput);
+    if (confirmPasswordInput) clearFieldError(confirmPasswordInput);
+
+    const current = currentPasswordInput?.value ?? '';
+    const next = newPasswordInput?.value ?? '';
+    const confirm = confirmPasswordInput?.value ?? '';
+    if (!current) {
+      if (currentPasswordInput) fieldError(currentPasswordInput, 'Enter your current password.');
+      return;
+    }
+    if (next.length < 8 || !/\d/.test(next)) {
+      if (newPasswordInput) {
+        fieldError(newPasswordInput, 'Use at least 8 characters with at least one digit.');
+      }
+      return;
+    }
+    if (next !== confirm) {
+      if (confirmPasswordInput) fieldError(confirmPasswordInput, 'Passwords do not match.');
+      return;
+    }
+
+    if (!passwordSubmitBtn) return;
+    try {
+      const result = await withBusy(passwordSubmitBtn, 'Changing…', () =>
+        changePassword(current, next),
+      );
+      passwordForm.reset();
+      if (passwordSavedEl) {
+        passwordSavedEl.textContent =
+          result.other_sessions_revoked > 0
+            ? `Password changed. ${result.other_sessions_revoked} other session(s) signed out.`
+            : 'Password changed.';
+        passwordSavedEl.hidden = false;
+      }
+      toast('Password changed.');
+    } catch (error) {
+      const message = errMessage(error, 'Could not change your password.');
+      if (passwordErrorEl) {
+        passwordErrorEl.textContent = message;
+        passwordErrorEl.hidden = false;
+      }
+      toast(message, 'error');
+    }
+  });
+
   // ── Merchant switcher (mirrors dashboard/index.astro) ──────────
 
   function populateMerchantSelect(): void {
@@ -369,6 +466,9 @@ import DashboardNav from '../../components/DashboardNav.astro';
       return;
     }
     if (loadingEl) loadingEl.hidden = true;
+    // The security card is account-level: show it even when the
+    // account has no merchant yet.
+    if (passwordForm) passwordForm.hidden = false;
 
     if (!merchants.length) {
       if (noMerchantEl) noMerchantEl.hidden = false;

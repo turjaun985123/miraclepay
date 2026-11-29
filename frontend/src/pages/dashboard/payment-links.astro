@@ -12,10 +12,12 @@
 // merchant returned by `listMerchants`, and the list is reloaded
 // after every successful create.
 //
-// Note on deactivation: src/lib/api.ts exposes listLinks /
-// createLink / publicLink / payLink for payment links, but no
-// deactivate (or delete / update) call — so this page deliberately
-// offers no deactivation button.
+// Challenge Wave 2: each active link row carries a Deactivate
+// action (confirm dialog, POST /payment-links/:id/deactivate) and
+// a QR button that loads the owner-scoped SVG QR
+// (GET /payment-links/:id/qr.svg) into a dialog. The create form
+// can set an expiry (expires_at), which the list shows and the
+// public pay page enforces.
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import DashboardNav from '../../components/DashboardNav.astro';
 ---
@@ -111,6 +113,20 @@ import DashboardNav from '../../components/DashboardNav.astro';
               Stop accepting payments after this many successful uses.
             </p>
           </div>
+
+          <div class="field">
+            <label class="label" for="link-expires">Expires at (optional)</label>
+            <input
+              id="link-expires"
+              name="expires_at"
+              class="input"
+              type="datetime-local"
+            />
+            <p class="field-hint">
+              After this time the pay page stops accepting payments.
+              Leave empty for a link that never expires.
+            </p>
+          </div>
         </div>
 
         <fieldset class="field collect-fieldset">
@@ -157,12 +173,25 @@ import DashboardNav from '../../components/DashboardNav.astro';
               <th scope="col">Amount</th>
               <th scope="col">Uses</th>
               <th scope="col">Status</th>
+              <th scope="col">Actions</th>
             </tr>
           </thead>
           <tbody id="links-body"></tbody>
         </table>
       </div>
     </section>
+
+    <dialog id="qr-dialog" class="mp-dialog qr-dialog" aria-labelledby="qr-title">
+      <h2 id="qr-title" class="u-m0">QR code</h2>
+      <p class="small muted">Scan to open the pay page.</p>
+      <p id="qr-loading" class="muted">Loading QR code…</p>
+      <img id="qr-image" alt="QR code for the payment link" width="240" height="240" hidden />
+      <p id="qr-url" class="mono small"></p>
+      <div class="row qr-actions">
+        <button id="qr-download" type="button" class="btn btn-sm">Download SVG</button>
+        <button id="qr-close" type="button" class="btn btn-ghost btn-sm">Close</button>
+      </div>
+    </dialog>
   </main>
 </BaseLayout>
 
@@ -221,11 +250,33 @@ import DashboardNav from '../../components/DashboardNav.astro';
     display: block;
     margin-top: 0.125rem;
   }
+
+  .link-expiry {
+    display: block;
+    margin-top: 0.125rem;
+  }
+
+  .qr-dialog {
+    text-align: center;
+  }
+
+  .qr-dialog img {
+    margin: 0 auto;
+    background: var(--color-surface);
+  }
+
+  .qr-actions {
+    justify-content: center;
+    margin-top: 0.75rem;
+  }
 </style>
 
 <script>
   import {
+    apiDownload,
     createLink,
+    deactivateLink,
+    downloadBlob,
     formatMoney,
     getToken,
     listLinks,
@@ -234,6 +285,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
     type Merchant,
     type PaymentLink,
   } from '../../lib/api';
+  import { confirmAction, toast, withBusy } from '../../lib/ui';
 
   // ---------------------------------------------------------------------
   // Auth guard — no stored token, no dashboard.
@@ -257,6 +309,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
     'link-currency',
   ) as HTMLSelectElement | null;
   const maxUsesInput = document.getElementById('link-max-uses') as HTMLInputElement | null;
+  const expiresInput = document.getElementById('link-expires') as HTMLInputElement | null;
   const collectPhoneInput = document.getElementById(
     'link-collect-phone',
   ) as HTMLInputElement | null;
@@ -471,26 +524,125 @@ import DashboardNav from '../../components/DashboardNav.astro';
         maxUses != null ? `${uses ?? 0} / ${maxUses}` : `${uses ?? 0} / Unlimited`;
       row.appendChild(usesCell);
 
-      // Active / inactive badge from the link status
+      // Status badge. The API serialises `active` (bool) +
+      // `expires_at`; a status string, when present, wins. An
+      // expired-but-active link reads Expired, matching what the
+      // public pay page enforces.
       const statusCell = document.createElement('td');
-      const status = (link.status ?? 'active').toString().toLowerCase();
+      const expiresAt = typeof link.expires_at === 'string' ? link.expires_at : null;
+      const expired = expiresAt ? new Date(expiresAt).getTime() <= Date.now() : false;
+      const rawStatus = (link.status ?? '').toString().toLowerCase();
+      const isActive = rawStatus
+        ? rawStatus === 'active'
+        : (link as { active?: unknown }).active !== false;
       const badge = document.createElement('span');
-      if (status === 'active') {
+      if (!isActive) {
+        badge.className = 'badge badge-failed';
+        badge.textContent = 'Deactivated';
+      } else if (expired) {
+        badge.className = 'badge badge-failed';
+        badge.textContent = 'Expired';
+      } else {
         badge.className = 'badge badge-success';
         badge.textContent = 'Active';
-      } else if (['inactive', 'disabled', 'deactivated', 'expired', 'closed'].includes(status)) {
-        badge.className = 'badge badge-failed';
-        badge.textContent = status.charAt(0).toUpperCase() + status.slice(1);
-      } else {
-        badge.className = 'badge badge-pending';
-        badge.textContent = status.charAt(0).toUpperCase() + status.slice(1);
       }
       statusCell.appendChild(badge);
+      if (expiresAt) {
+        const expirySpan = document.createElement('span');
+        expirySpan.className = 'link-expiry small muted';
+        expirySpan.textContent = `${expired ? 'Expired' : 'Expires'} ${new Date(expiresAt).toLocaleString()}`;
+        statusCell.appendChild(expirySpan);
+      }
       row.appendChild(statusCell);
+
+      // Actions (Wave 2): QR popover for every link; Deactivate
+      // for links that are still active.
+      const actionsCell = document.createElement('td');
+      const actionsRow = document.createElement('div');
+      actionsRow.className = 'row';
+      const qrButton = document.createElement('button');
+      qrButton.type = 'button';
+      qrButton.className = 'btn btn-ghost btn-sm';
+      qrButton.textContent = 'QR';
+      qrButton.addEventListener('click', () => {
+        void showQr(link);
+      });
+      actionsRow.appendChild(qrButton);
+      if (isActive && !expired) {
+        const deactivateButton = document.createElement('button');
+        deactivateButton.type = 'button';
+        deactivateButton.className = 'btn btn-ghost btn-sm';
+        deactivateButton.textContent = 'Deactivate';
+        deactivateButton.addEventListener('click', async () => {
+          const confirmed = await confirmAction(
+            `Deactivate “${link.title || link.slug}”? Customers will no longer be able to pay through it.`,
+            'Deactivate',
+          );
+          if (!confirmed) return;
+          try {
+            await withBusy(deactivateButton, 'Deactivating…', () =>
+              deactivateLink(link.id),
+            );
+            toast('Payment link deactivated.');
+            await loadLinks();
+          } catch (error) {
+            toast(
+              error instanceof Error
+                ? error.message
+                : 'Could not deactivate the link.',
+              'error',
+            );
+          }
+        });
+        actionsRow.appendChild(deactivateButton);
+      }
+      actionsCell.appendChild(actionsRow);
+      row.appendChild(actionsCell);
 
       linksBody.appendChild(row);
     }
   }
+
+  // ---------------------------------------------------------------------
+  // QR dialog (Wave 2): the SVG endpoint is owner-scoped, so the
+  // image is fetched with auth as a blob and shown via object URL.
+  // ---------------------------------------------------------------------
+  const qrDialog = document.getElementById('qr-dialog') as HTMLDialogElement | null;
+  const qrImage = document.getElementById('qr-image') as HTMLImageElement | null;
+  const qrLoading = document.getElementById('qr-loading');
+  const qrUrlEl = document.getElementById('qr-url');
+  const qrDownload = document.getElementById('qr-download') as HTMLButtonElement | null;
+  const qrClose = document.getElementById('qr-close');
+  let qrBlob: Blob | null = null;
+  let qrObjectUrl: string | null = null;
+  let qrSlug = '';
+
+  async function showQr(link: PaymentLink): Promise<void> {
+    if (!qrDialog || !qrImage) return;
+    qrSlug = link.slug;
+    if (qrUrlEl) qrUrlEl.textContent = payUrl(link.slug);
+    qrImage.hidden = true;
+    if (qrLoading) qrLoading.hidden = false;
+    if (!qrDialog.open) qrDialog.showModal();
+    try {
+      qrBlob = await apiDownload(
+        `/api/v1/payment-links/${encodeURIComponent(link.id)}/qr.svg`,
+      );
+      if (qrObjectUrl) URL.revokeObjectURL(qrObjectUrl);
+      qrObjectUrl = URL.createObjectURL(qrBlob);
+      qrImage.src = qrObjectUrl;
+      qrImage.hidden = false;
+    } catch {
+      toast('Could not load the QR code.', 'error');
+    } finally {
+      if (qrLoading) qrLoading.hidden = true;
+    }
+  }
+
+  qrDownload?.addEventListener('click', () => {
+    if (qrBlob) downloadBlob(qrBlob, `payment-link-${qrSlug}.svg`);
+  });
+  qrClose?.addEventListener('click', () => qrDialog?.close());
 
   async function loadLinks(): Promise<void> {
     if (!merchantId) return;
@@ -565,6 +717,19 @@ import DashboardNav from '../../components/DashboardNav.astro';
         return;
       }
       data.max_uses = maxUses;
+    }
+
+    // Expiry (Wave 2): datetime-local has no zone; interpret it in
+    // the browser's zone and send an absolute RFC 3339 instant.
+    const expiresRaw = expiresInput?.value.trim() ?? '';
+    if (expiresRaw) {
+      const expires = new Date(expiresRaw);
+      if (Number.isNaN(expires.getTime()) || expires.getTime() <= Date.now()) {
+        showFormError('Expiry must be a future date and time, or left empty.');
+        expiresInput?.focus();
+        return;
+      }
+      data.expires_at = expires.toISOString();
     }
 
     if (submitButton) submitButton.disabled = true;
