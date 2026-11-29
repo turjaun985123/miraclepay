@@ -118,6 +118,13 @@ const ROUTES: &[(&str, &[&str], &str, &str, bool)] = &[
         true,
     ),
     (
+        "/api/v1/auth/change-password",
+        &["post"],
+        "Change the signed-in user's password; revokes other sessions",
+        "Auth",
+        true,
+    ),
+    (
         "/api/v1/auth/2fa/enable",
         &["post"],
         "Enable TOTP 2FA with a code",
@@ -255,6 +262,27 @@ const ROUTES: &[(&str, &[&str], &str, &str, bool)] = &[
         &["post"],
         "Deactivate a payment link",
         "Payment Links",
+        true,
+    ),
+    (
+        "/api/v1/payment-links/{id}/qr.svg",
+        &["get"],
+        "SVG QR code of the link's public pay URL",
+        "Payment Links",
+        true,
+    ),
+    (
+        "/api/v1/customers",
+        &["get"],
+        "Customers aggregated from the merchant's transactions",
+        "Dashboard",
+        true,
+    ),
+    (
+        "/api/v1/reports/summary",
+        &["get"],
+        "Report summary: totals, status/gateway breakdowns, daily series",
+        "Dashboard",
         true,
     ),
     (
@@ -943,7 +971,7 @@ mod tests {
         // (GET /settlements/{id}) and its table entry.
         // If you add a route, add it to ROUTES above and update
         // this number.
-        assert_eq!(operation_count(), 119);
+        assert_eq!(operation_count(), 123);
     }
 
     #[test]

@@ -27,7 +27,7 @@ use axum::{
 };
 
 use crate::handlers::{
-    admin, api_keys, auth, auth_flows, disputes, fx, gateways, invoices, kyc, merchants,
+    admin, api_keys, auth, auth_flows, dashboard, disputes, fx, gateways, invoices, kyc, merchants,
     payment_links, payments, plugins_admin, product, provider_webhooks, settlements, sms,
     subscriptions, transactions, webhooks,
 };
@@ -141,6 +141,8 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/auth/sessions/:id",
             delete(auth_flows::revoke_session),
         )
+        // Challenge Wave 2: logged-in password change.
+        .route("/api/v1/auth/change-password", post(auth::change_password))
         .route("/api/v1/auth/2fa/setup", post(auth::totp_setup))
         .route("/api/v1/auth/2fa/enable", post(auth::totp_enable))
         .route("/api/v1/auth/2fa/disable", post(auth::totp_disable))
@@ -202,6 +204,14 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/payment-links/:id/deactivate",
             post(payment_links::deactivate_link),
         )
+        // Challenge Wave 2: SVG QR of the link's public pay URL.
+        .route(
+            "/api/v1/payment-links/:id/qr.svg",
+            get(payment_links::link_qr_svg),
+        )
+        // Challenge Wave 2: merchant customers + reports.
+        .route("/api/v1/customers", get(dashboard::list_customers))
+        .route("/api/v1/reports/summary", get(dashboard::report_summary))
         // Public (unauthenticated) payment-link API — the canonical
         // contract the hosted pay page calls. It lives under
         // /api/v1 like every other API route; the browser page path

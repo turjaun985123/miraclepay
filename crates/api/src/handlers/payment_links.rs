@@ -23,7 +23,8 @@
 //! the browser page, served by the embedded frontend.)
 
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
 use axum::Json;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -410,6 +411,62 @@ pub async fn deactivate_link(
     Ok(Json(link.clone()))
 }
 
+/// Render `url` as a standalone SVG QR code (Challenge Wave 2).
+///
+/// Pure helper so the encoding can be unit-tested without HTTP.
+/// The SVG uses the `qrcode` crate's vector renderer: dark modules
+/// on a light background, with the standard quiet zone.
+pub fn qr_svg_for_url(url: &str) -> Result<String, ApiError> {
+    let code = qrcode::QrCode::new(url.as_bytes())
+        .map_err(|error| ApiError::Internal(format!("rendering QR code: {error}")))?;
+    let svg = code
+        .render::<qrcode::render::svg::Color>()
+        .min_dimensions(240, 240)
+        .build();
+    Ok(svg)
+}
+
+/// Absolute public pay URL for `slug`, built from the request's
+/// `Host` header (and `x-forwarded-proto` when a proxy supplies it),
+/// matching the browser page path the frontend links to: `/pay/<slug>`.
+fn pay_url_from_headers(headers: &HeaderMap, slug: &str) -> String {
+    let host = headers
+        .get(header::HOST)
+        .and_then(|value| value.to_str().ok())
+        .filter(|host| !host.trim().is_empty())
+        .unwrap_or("localhost:8080");
+    let scheme = headers
+        .get("x-forwarded-proto")
+        .and_then(|value| value.to_str().ok())
+        .map(|proto| proto.split(',').next().unwrap_or("http").trim())
+        .filter(|proto| *proto == "http" || *proto == "https")
+        .unwrap_or("http");
+    format!("{scheme}://{host}/pay/{slug}")
+}
+
+/// `GET /payment-links/{id}/qr.svg` — an SVG QR code encoding the
+/// link's absolute public pay URL (Challenge Wave 2).
+///
+/// Authenticated and owner-scoped exactly like [`get_link`]: the
+/// link's merchant must belong to the caller.
+pub async fn link_qr_svg(
+    auth: AuthUser,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Response, ApiError> {
+    let link = {
+        let links = state.payment_links.read().await;
+        links
+            .get(&id)
+            .cloned()
+            .ok_or_else(|| ApiError::NotFound(format!("payment link {id} not found")))?
+    };
+    ensure_merchant_owned(&state, &auth, &link.merchant_id)?;
+    let svg = qr_svg_for_url(&pay_url_from_headers(&headers, &link.slug))?;
+    Ok(([(header::CONTENT_TYPE, "image/svg+xml")], svg).into_response())
+}
+
 // ---------------------------------------------------------------------------
 // Public handlers (no authentication; addressed by slug)
 // ---------------------------------------------------------------------------
@@ -650,5 +707,44 @@ mod expiry_tests {
         assert_eq!(got, Some(now() + chrono::Duration::hours(48)));
         assert!(resolve_expiry(&req(None, Some(0)), now()).is_err());
         assert!(resolve_expiry(&req(None, Some(-5)), now()).is_err());
+    }
+}
+
+#[cfg(test)]
+mod qr_tests {
+    use super::*;
+
+    #[test]
+    fn qr_svg_is_an_svg_document() {
+        let svg = qr_svg_for_url("http://localhost:8080/pay/coaching-abc123").unwrap();
+        assert!(svg.contains("<svg"), "not an svg document: {svg:.80}");
+        assert!(svg.contains("</svg>"));
+    }
+
+    #[test]
+    fn qr_svg_differs_by_url() {
+        let a = qr_svg_for_url("http://example.com/pay/one").unwrap();
+        let b = qr_svg_for_url("http://example.com/pay/two").unwrap();
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn pay_url_uses_host_header_and_defaults() {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::HOST, "pay.example.com".parse().unwrap());
+        assert_eq!(
+            pay_url_from_headers(&headers, "slug-1"),
+            "http://pay.example.com/pay/slug-1"
+        );
+        headers.insert("x-forwarded-proto", "https".parse().unwrap());
+        assert_eq!(
+            pay_url_from_headers(&headers, "slug-1"),
+            "https://pay.example.com/pay/slug-1"
+        );
+        let empty = HeaderMap::new();
+        assert_eq!(
+            pay_url_from_headers(&empty, "slug-1"),
+            "http://localhost:8080/pay/slug-1"
+        );
     }
 }

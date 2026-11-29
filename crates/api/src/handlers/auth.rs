@@ -365,6 +365,86 @@ pub async fn totp_disable(
     Ok(Json(json!({ "enabled": false })))
 }
 
+/// Body of `POST /auth/change-password` (Challenge Wave 2).
+#[derive(Debug, Clone, Deserialize)]
+pub struct ChangePasswordReq {
+    pub current_password: String,
+    pub new_password: String,
+    /// The caller's current refresh token, when the client has one:
+    /// it is kept alive while every *other* session is revoked.
+    pub keep_refresh_token: Option<String>,
+}
+
+/// `POST /auth/change-password` (Challenge Wave 2) — change the
+/// signed-in user's password after proving knowledge of the current
+/// one (verified against the stored Argon2id hash).
+///
+/// The new password must satisfy the same domain rules as at
+/// registration (≥ 8 characters, at least one digit). On success,
+/// every refresh token belonging to the user is revoked except the
+/// one presented as `keep_refresh_token` — sessions are refresh
+/// tokens in this codebase (see `auth_flows::list_sessions`), so
+/// this signs the user out everywhere else. Already-issued JWT
+/// access tokens are stateless and remain valid until their 24h
+/// expiry; that limitation is inherent to the token design.
+pub async fn change_password(
+    auth: AuthUser,
+    State(state): State<AppState>,
+    Json(req): Json<ChangePasswordReq>,
+) -> Result<Json<Value>, ApiError> {
+    if req.new_password.chars().count() < 8 {
+        return Err(ApiError::BadRequest(
+            "password must be at least 8 characters long".to_string(),
+        ));
+    }
+    if !req.new_password.chars().any(|c| c.is_ascii_digit()) {
+        return Err(ApiError::BadRequest(
+            "password must contain at least one digit".to_string(),
+        ));
+    }
+
+    {
+        let mut users = state.users.write().await;
+        let user = users.get_mut(&auth.user_id).ok_or(ApiError::Unauthorized)?;
+        if !miraclepay_domain::password::verify_password(&req.current_password, &user.password_hash)
+        {
+            return Err(ApiError::Unauthorized);
+        }
+        user.password_hash = miraclepay_domain::password::hash_password(&req.new_password);
+    }
+
+    // Revoke other sessions (refresh tokens), keeping the caller's
+    // current one when it was presented.
+    let keep_hash = req
+        .keep_refresh_token
+        .as_deref()
+        .map(crate::refresh::hash_refresh_token);
+    let mut revoked: u64 = 0;
+    {
+        let mut tokens = state.refresh_tokens.write().await;
+        for (hash, record) in tokens.iter_mut() {
+            if record.user_id == auth.user_id && !record.revoked && Some(hash) != keep_hash.as_ref()
+            {
+                record.revoked = true;
+                revoked += 1;
+            }
+        }
+    }
+
+    state.audit(
+        Some(auth.user_id.clone()),
+        None,
+        "auth.password_changed",
+        "user",
+        Some(auth.user_id.clone()),
+    );
+
+    Ok(Json(json!({
+        "ok": true,
+        "other_sessions_revoked": revoked,
+    })))
+}
+
 /// `GET /auth/me`
 ///
 /// Returns the currently authenticated user as JSON. The response

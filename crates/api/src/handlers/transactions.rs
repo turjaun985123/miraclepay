@@ -53,6 +53,18 @@ pub struct ListQ {
     pub status: Option<String>,
     /// Restrict to one gateway identifier (for example `"bkash"`).
     pub gateway: Option<String>,
+    /// Challenge Wave 2: free-text search — a case-insensitive
+    /// substring matched against the transaction id, customer email
+    /// / phone, provider transaction id, sender number and reference.
+    pub q: Option<String>,
+    /// Challenge Wave 2: inclusive lower bound on `created_at`.
+    /// RFC 3339 timestamp, or a plain `YYYY-MM-DD` date (start of
+    /// that UTC day).
+    pub from: Option<String>,
+    /// Challenge Wave 2: inclusive upper bound on `created_at`.
+    /// RFC 3339 timestamp, or a plain `YYYY-MM-DD` date (the whole
+    /// of that UTC day is included).
+    pub to: Option<String>,
     /// Maximum number of transactions to return. Defaults to 50 and
     /// is capped at 200.
     pub limit: Option<usize>,
@@ -121,6 +133,60 @@ fn effective_merchant_filter<'a>(
     }
 }
 
+/// Challenge Wave 2: whether `tx` contains the (already
+/// lowercased, non-empty) search needle in any searchable field:
+/// id, customer email / phone, provider transaction id, sender
+/// number, or reference.
+pub fn tx_matches_search(tx: &Transaction, needle: &str) -> bool {
+    let fields = [
+        Some(tx.id.as_str()),
+        tx.customer_email.as_deref(),
+        tx.customer_phone.as_deref(),
+        tx.provider_trx_id.as_deref(),
+        tx.sender_number.as_deref(),
+        tx.reference.as_deref(),
+    ];
+    fields
+        .into_iter()
+        .flatten()
+        .any(|field| field.to_ascii_lowercase().contains(needle))
+}
+
+/// Challenge Wave 2: parse one `from` / `to` range bound.
+///
+/// Accepts an RFC 3339 timestamp, or a plain `YYYY-MM-DD` date —
+/// for `from` the date means the start of that UTC day, for `to`
+/// the end of it (so a same-day `from`/`to` pair covers the day).
+pub fn parse_range_bound(raw: &str, is_upper: bool) -> Result<chrono::DateTime<Utc>, ApiError> {
+    let raw = raw.trim();
+    if let Ok(parsed) = chrono::DateTime::parse_from_rfc3339(raw) {
+        return Ok(parsed.with_timezone(&Utc));
+    }
+    if let Ok(date) = chrono::NaiveDate::parse_from_str(raw, "%Y-%m-%d") {
+        let day = if is_upper {
+            date + chrono::Duration::days(1)
+        } else {
+            date
+        };
+        let start = day
+            .and_hms_opt(0, 0, 0)
+            .ok_or_else(|| ApiError::BadRequest(format!("invalid date: {raw}")))?;
+        // For an upper date bound, step back one microsecond so the
+        // named day itself is fully included.
+        let bound = if is_upper {
+            start - chrono::Duration::microseconds(1)
+        } else {
+            start
+        };
+        return Ok(chrono::DateTime::<Utc>::from_naive_utc_and_offset(
+            bound, Utc,
+        ));
+    }
+    Err(ApiError::BadRequest(format!(
+        "invalid date filter: {raw} (expected RFC 3339 or YYYY-MM-DD)"
+    )))
+}
+
 /// Serialised (snake_case) form of a transaction status, used to
 /// compare a status against the `status` query filter without
 /// depending on the variant's `Debug` spelling.
@@ -160,6 +226,20 @@ pub async fn list_transactions(
         .gateway
         .as_deref()
         .map(|gateway| gateway.trim().to_ascii_lowercase());
+    // Challenge Wave 2: text search + created_at range.
+    let search_filter = query
+        .q
+        .as_deref()
+        .map(|q| q.trim().to_ascii_lowercase())
+        .filter(|q| !q.is_empty());
+    let from_filter = match query.from.as_deref() {
+        Some(raw) => Some(parse_range_bound(raw, false)?),
+        None => None,
+    };
+    let to_filter = match query.to.as_deref() {
+        Some(raw) => Some(parse_range_bound(raw, true)?),
+        None => None,
+    };
 
     let transactions = state.transactions.read().await;
     let mut items: Vec<Transaction> = transactions
@@ -181,6 +261,18 @@ pub async fn list_transactions(
         })
         .filter(|tx| match gateway_filter.as_deref() {
             Some(gateway) => tx.gateway.to_ascii_lowercase() == gateway,
+            None => true,
+        })
+        .filter(|tx| match search_filter.as_deref() {
+            Some(needle) => tx_matches_search(tx, needle),
+            None => true,
+        })
+        .filter(|tx| match from_filter {
+            Some(from) => tx.created_at >= from,
+            None => true,
+        })
+        .filter(|tx| match to_filter {
+            Some(to) => tx.created_at <= to,
             None => true,
         })
         .cloned()
@@ -557,4 +649,67 @@ pub async fn list_refunds(
     // Newest first.
     items.sort_by_key(|a| std::cmp::Reverse(a.created_at));
     Ok(Json(items))
+}
+
+#[cfg(test)]
+mod search_filter_tests {
+    use super::*;
+    use chrono::TimeZone;
+    use miraclepay_domain::money::{Currency, Money};
+
+    fn tx() -> Transaction {
+        let at = Utc.with_ymd_and_hms(2026, 11, 20, 10, 30, 0).unwrap();
+        Transaction {
+            id: "txn_ABC123".to_string(),
+            merchant_id: "mch_1".to_string(),
+            gateway: "bkash".to_string(),
+            amount: Money::new(10_000, Currency::BDT),
+            status: TxStatus::Completed,
+            customer_email: Some("Ayesha@Example.com".to_string()),
+            customer_phone: Some("01712345678".to_string()),
+            provider_trx_id: Some("9HX7K2LMNP".to_string()),
+            sender_number: None,
+            reference: Some("order-42".to_string()),
+            metadata: serde_json::Value::Null,
+            created_at: at,
+            updated_at: at,
+        }
+    }
+
+    #[test]
+    fn search_matches_id_customer_and_trx_case_insensitively() {
+        let tx = tx();
+        assert!(tx_matches_search(&tx, "abc123"));
+        assert!(tx_matches_search(&tx, "ayesha@example"));
+        assert!(tx_matches_search(&tx, "0171234"));
+        assert!(tx_matches_search(&tx, "9hx7k2"));
+        assert!(tx_matches_search(&tx, "order-42"));
+    }
+
+    #[test]
+    fn search_rejects_absent_needles_and_ignores_gateway() {
+        let tx = tx();
+        assert!(!tx_matches_search(&tx, "nagad"));
+        assert!(!tx_matches_search(&tx, "bkash"));
+        assert!(!tx_matches_search(&tx, "nobody@elsewhere.test"));
+    }
+
+    #[test]
+    fn date_only_bounds_cover_the_whole_day() {
+        let from = parse_range_bound("2026-11-20", false).unwrap();
+        let to = parse_range_bound("2026-11-20", true).unwrap();
+        let tx = tx();
+        assert!(tx.created_at >= from);
+        assert!(tx.created_at <= to);
+        let next_day_from = parse_range_bound("2026-11-21", false).unwrap();
+        assert!(tx.created_at < next_day_from);
+    }
+
+    #[test]
+    fn rfc3339_bounds_parse_and_invalid_bounds_are_rejected() {
+        let bound = parse_range_bound("2026-11-20T10:30:00Z", false).unwrap();
+        assert_eq!(bound, tx().created_at);
+        assert!(parse_range_bound("20/11/2026", false).is_err());
+        assert!(parse_range_bound("not-a-date", true).is_err());
+    }
 }

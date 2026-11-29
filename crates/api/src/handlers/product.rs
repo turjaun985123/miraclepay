@@ -79,6 +79,15 @@ pub async fn onboarding(
             owner.map(|u| u.email_verified).unwrap_or(false),
         ),
         (
+            "webhook_configured",
+            "Set your webhook URL",
+            merchant
+                .webhook_url
+                .as_deref()
+                .map(|url| !url.trim().is_empty())
+                .unwrap_or(false),
+        ),
+        (
             "gateway_configured",
             "Configure a payment gateway",
             state
