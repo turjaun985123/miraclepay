@@ -1,8 +1,16 @@
-# MiraclePay v0.0.2
+# MiraclePay v0.0.4
+
+[![GitHub release](https://img.shields.io/github/v/release/turjaun985123/miraclepay)](https://github.com/turjaun985123/miraclepay/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/turjaun985123/miraclepay/ci.yml?branch=main)](https://github.com/turjaun985123/miraclepay/actions/workflows/ci.yml)
+[![Licence: AGPL-3.0](https://img.shields.io/github/license/turjaun985123/miraclepay)](https://github.com/turjaun985123/miraclepay/blob/main/LICENSE)
+[![GitHub stars](https://img.shields.io/github/stars/turjaun985123/miraclepay)](https://github.com/turjaun985123/miraclepay)
 
 Self-hosted payment automation platform — a clean-room reimplementation of
 PipraPay's feature set (see `NOTICE.md`), written from scratch in Rust,
 Astro and Java. Licence: AGPL-3.0.
+
+MiraclePay is an independent open-source project — not affiliated with
+miraclepay.com or any other company using a similar name.
 
 MiraclePay lets a merchant accept mobile-wallet payments (bKash, Nagad,
 Rocket, Upay, SureCash, UPI, Paytm, PhonePe, Razorpay, Easypaisa, JazzCash,
@@ -69,7 +77,7 @@ unset = in-memory state), gateway credentials, `SMTP_*`,
 
 - `docs/API.md` — REST API conventions (auth, money, errors); the
   canonical endpoint catalogue is the OpenAPI document at
-  `GET /openapi.json` (89 operations)
+  `GET /openapi.json` (119 operations)
 - `docs/ARCHITECTURE.md` — design, modularity rules, data model, security notes
 - `docs/webhooks.md` — delivery, retries, both signing schemes, event catalogue
 - `docs/errors.md` — the error-code catalogue for the unified error envelope
@@ -86,8 +94,8 @@ unset = in-memory state), gateway credentials, `SMTP_*`,
 ## Tests
 
 ```bash
-cargo test --workspace        # 678 tests, verified locally
-cd sdk/js && npm test         # 7 SDK tests (stubbed fetch)
+cargo test --workspace        # 787 tests
+cd sdk/js && npm test         # 8 SDK tests (stubbed fetch)
 cd frontend && npm run build  # Astro build
 ```
 
@@ -95,3 +103,11 @@ CI (`.github/workflows/ci.yml`) runs four jobs on every push:
 Rust (test + build), Frontend (Astro build + SDK tests), Docker
 (API + frontend images) and Android (debug + release APK,
 uploaded as the `miraclepay-apks` artifact).
+
+## Support
+
+- **GitHub Issues** — https://github.com/turjaun985123/miraclepay/issues
+  is the support channel for bugs and setup questions.
+- **Docs** — start with the guides under
+  [`docs/`](https://github.com/turjaun985123/miraclepay/tree/main/docs)
+  (API, webhooks, operations runbook, upgrade and backup guides).

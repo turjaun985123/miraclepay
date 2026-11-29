@@ -11,6 +11,7 @@ const gatewayGroups = [
   { region: "India", items: ["UPI", "Paytm", "PhonePe", "Razorpay"] },
   { region: "Pakistan", items: ["Easypaisa", "JazzCash"] },
   { region: "Global cards", items: ["Stripe", "PayPal"] },
+  { region: "Bank & manual", items: ["Manual / bank transfer"] },
 ];
 
 const features = [
@@ -19,7 +20,9 @@ const features = [
   { icon: "receipt", title: "Invoices", description: "Issue clean, trackable invoices with a built-in pay button. See at a glance what is unpaid, paid, or overdue, and let customers settle in one tap." },
   { icon: "phone", title: "SMS verification engine", description: "Incoming payment SMS messages are parsed and matched against pending payments automatically, so a send-money payment is confirmed without manual screenshots or phone calls." },
   { icon: "send", title: "Webhooks with HMAC signatures", description: "Get a signed server-to-server callback the moment a payment is verified. Every webhook carries an HMAC signature so you can prove it really came from MiraclePay." },
-  { icon: "key", title: "REST API + API keys", description: "Create and check payments from any stack over a simple REST API, authenticated with scoped API keys you can issue, rotate, and revoke from the dashboard." },
+  { icon: "key", title: "REST API, JS SDK + API keys", description: "Create and check payments from any stack over a simple REST API (119 OpenAPI-documented operations) or with the zero-dependency JavaScript SDK (@miraclepay/sdk), authenticated with scoped API keys you can issue, rotate, and revoke from the dashboard." },
+  { icon: "plug", title: "Plugins", description: "Extend MiraclePay with plugins: confined psychoscript plugins run in-process for gateways, SMS parsers, and transformers, and an HTTP lane lets external services plug in too — without giving plugin code free rein over your server." },
+  { icon: "phone", title: "Android companion app", description: "The free Android app sits on the phone that receives your wallet SMS, forwards each confirmation securely to your own server, and keeps working offline with a retry queue — in English and Bangla." },
   { icon: "chart", title: "Settlements", description: "Track verified payments, balances, and payouts per gateway and per currency, with a clear record of what has been settled and what is still pending." },
   { icon: "shield", title: "Self-hosted AGPL", description: "Run MiraclePay on your own server, under your own control. Your payment data, SMS data, and keys stay on infrastructure you own — no middleman holding your money flow." },
 ];
@@ -28,6 +31,17 @@ const steps = [
   { title: "Create a payment", description: "Create a payment from the dashboard, a payment link, an invoice, or the REST API. MiraclePay shows the customer exactly where and how much to pay." },
   { title: "Customer pays with send-money", description: "The customer pays with send-money from their own mobile banking app — bKash, Nagad, Rocket, and more — using the number and amount on the checkout page." },
   { title: "SMS verifies it automatically", description: "The confirmation SMS is matched to the pending payment, the payment is marked paid, and a signed webhook fires to your system." },
+];
+
+const faqs = [
+  { q: "Do you hold my money?", a: "No. MiraclePay is self-hosted software, not a wallet or an aggregator. With send-money, your customer pays directly into your own wallet account, and MiraclePay only reads the confirmation SMS to verify the payment. MiraclePay never custodies, routes, or touches your funds." },
+  { q: "Is it really free?", a: "Yes. MiraclePay is AGPL-3.0 open-source software: ৳0 to download and run, and 0% per transaction — we take no cut. You pay for your own hosting, and your payment gateways may charge you their own fees directly; those are between you and the gateway." },
+  { q: "How does SMS verification work — do I need the Android app?", a: "For send-money gateways (bKash, Nagad, Rocket and similar), yes: install the free MiraclePay Android app on the phone that receives the wallet's confirmation SMS. The app forwards each SMS to your server, where the verification engine matches amount, sender, and transaction ID against the pending payment. Gateways with their own online APIs (for example Stripe or PayPal) verify without the app." },
+  { q: "What does AGPL-3.0 require of me?", a: "In plain English: you may use, modify, and run MiraclePay freely, including commercially. If you distribute it, or run a modified version as a network service that others use, you must offer those users the corresponding source code under the same AGPL-3.0 licence. This is a summary, not legal advice — read the LICENSE file for the full terms." },
+  { q: "Where does my data live?", a: "On your server. MiraclePay runs on infrastructure you control, and your payment and customer data stays in your own database. SMS content is sent only from your Android phone to your own MiraclePay instance — it is never sent to us or to any third party by the software." },
+  { q: "What if verification fails?", a: "Nothing is silently lost. Payments that cannot be matched automatically are flagged for manual review in the dashboard, where you can check the SMS evidence and approve or reject them. If a customer paid the wrong amount or to the wrong number, the dispute flow gives you a recorded path to resolve it with the customer." },
+  { q: "Is this a licensed payment service?", a: "No — and it does not claim to be. MiraclePay is self-hosted software, not a licensed payment service or aggregator. You accept payments through your own wallet and gateway accounts, under those providers' terms; MiraclePay is the automation layer on top." },
+  { q: "Where do I get help?", a: "Open an issue on the GitHub repository — that is the support channel — and check the documentation in the repo (install, operations, API and webhook guides) first; most setup questions are answered there." },
 ];
 
 const stats = [
@@ -49,6 +63,7 @@ const stats = [
         <li><a href="#features">Features</a></li>
         <li><a href="#gateways">Gateways</a></li>
         <li><a href="#pricing">Pricing</a></li>
+        <li><a href="#faq">FAQ</a></li>
         <li><a href="/login">Login</a></li>
       </ul>
       <a class="btn nav-cta" href="/register">Get started</a>
@@ -70,6 +85,20 @@ const stats = [
       </div>
       <p class="hero-note">Free forever — ৳0 monthly, 0% per transaction. You run it on your own server.</p>
       <div class="verify-card" aria-hidden="true">
+        <div class="dash-head">
+          <span class="dash-title">Merchant dashboard</span>
+          <span class="badge badge-success">Live</span>
+        </div>
+        <div class="dash-stats">
+          <span class="dash-chip"><span class="dash-chip-label">Today</span><strong>৳48,250</strong></span>
+          <span class="dash-chip"><span class="dash-chip-label">Verified</span><strong>132</strong></span>
+          <span class="dash-chip"><span class="dash-chip-label">Pending</span><strong>3</strong></span>
+        </div>
+        <ul class="dash-rows">
+          <li class="dash-row"><span class="dash-row-main">Payment #1042 · bKash</span><span class="dash-row-amt">৳1,250</span><span class="badge badge-success">Verified</span></li>
+          <li class="dash-row"><span class="dash-row-main">Payment #1041 · Nagad</span><span class="dash-row-amt">৳860</span><span class="badge badge-success">Verified</span></li>
+          <li class="dash-row"><span class="dash-row-main">Payment #1040 · Rocket</span><span class="dash-row-amt">৳2,400</span><span class="badge badge-pending">Review</span></li>
+        </ul>
         <div class="verify-row"><Icon name="phone" size={18} /><span>bKash send-money received · ৳1,250 · TrxID 9HX…</span></div>
         <div class="verify-row verify-ok"><Icon name="check" size={18} /><span>Matched to payment #1042 — <strong>Verified by SMS</strong></span></div>
       </div>
@@ -134,6 +163,43 @@ const stats = [
         <a class="btn" href="/register">Get started</a>
       </div>
     </section>
+
+    <section id="faq" class="container section" aria-labelledby="faq-heading">
+      <h2 id="faq-heading">Frequently asked questions</h2>
+      <p class="section-sub">Straight answers about custody, cost, licensing, and where your data lives.</p>
+      <div class="faq-list">
+        {faqs.map((f) => (
+          <details class="card faq-item">
+            <summary>{f.q}</summary>
+            <p>{f.a}</p>
+          </details>
+        ))}
+      </div>
+    </section>
+
+    <section class="container section" aria-labelledby="bangla-heading">
+      <div class="card bangla-card" lang="bn">
+        <h2 id="bangla-heading">বাংলাদেশের ব্যবসায়ীদের জন্য</h2>
+        <p>
+          বিকাশ, নগদ, রকেট, উপায় — আপনার গ্রাহক সেন্ড-মানি করলেই এসএমএস দিয়ে
+          পেমেন্ট যাচাই হয়ে যাবে, কোনো স্ক্রিনশট বা ফোন কলের ঝামেলা ছাড়াই।
+          ড্যাশবোর্ড, চেকআউট আর অ্যান্ড্রয়েড অ্যাপ — সবই বাংলায় ব্যবহার করা যায়।
+        </p>
+        <a class="btn" href="/register">ফ্রি শুরু করুন</a>
+      </div>
+    </section>
+
+    <section class="container section open-strip" aria-labelledby="open-heading">
+      <h2 id="open-heading">Built in the open</h2>
+      <p class="section-sub">No testimonials and no invented numbers — the proof is the public repository: every release, CI run, and test is there to check.</p>
+      <div class="badge-row">
+        <a href="https://github.com/turjaun985123/miraclepay"><img src="https://img.shields.io/github/stars/turjaun985123/miraclepay" alt="GitHub stars for turjaun985123/miraclepay" loading="lazy" /></a>
+        <a href="https://github.com/turjaun985123/miraclepay/releases"><img src="https://img.shields.io/github/v/release/turjaun985123/miraclepay" alt="Latest GitHub release" loading="lazy" /></a>
+        <a href="https://github.com/turjaun985123/miraclepay/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/turjaun985123/miraclepay/ci.yml?branch=main" alt="CI status" loading="lazy" /></a>
+        <a href="https://github.com/turjaun985123/miraclepay/blob/main/LICENSE"><img src="https://img.shields.io/github/license/turjaun985123/miraclepay" alt="Licence: AGPL-3.0" loading="lazy" /></a>
+      </div>
+      <p class="muted">787 Rust tests + 8 SDK tests, run in CI on every push · AGPL-3.0 · Developed in public on GitHub.</p>
+    </section>
   </main>
 
   <footer class="site-footer">
@@ -143,12 +209,18 @@ const stats = [
         <a href="#features">Features</a>
         <a href="#gateways">Gateways</a>
         <a href="#pricing">Pricing</a>
+        <a href="#faq">FAQ</a>
         <a href="https://github.com/turjaun985123/miraclepay">GitHub</a>
         <a href="https://github.com/turjaun985123/miraclepay/blob/main/docs/API.md">API docs</a>
+        <a href="https://github.com/turjaun985123/miraclepay/tree/main/docs">Docs</a>
+        <a href="https://github.com/turjaun985123/miraclepay/releases">Changelog</a>
+        <a href="https://github.com/turjaun985123/miraclepay/blob/main/LICENSE">License</a>
+        <a href="https://github.com/turjaun985123/miraclepay/issues">Support</a>
         <a href="/login">Login</a>
         <a href="/register">Get started</a>
       </nav>
       <p class="muted small">MiraclePay v0.0.4 · Self-hosted, free, AGPL-3.0 · <span lang="bn">বাংলাদেশের জন্য তৈরি</span></p>
+      <p class="muted small">MiraclePay is an independent open-source project — not affiliated with miraclepay.com or any other company using a similar name.</p>
     </div>
   </footer>
 </BaseLayout>
@@ -164,7 +236,25 @@ const stats = [
   .hero-sub { max-width: var(--measure); margin: 0 auto; font-size: var(--text-lg); color: var(--color-ink-2); }
   .hero-ctas { display: flex; flex-wrap: wrap; gap: var(--space-3); justify-content: center; margin-top: var(--space-8); }
   .hero-note { margin-top: var(--space-4); color: var(--color-muted); }
-  .verify-card { max-width: 30rem; margin: var(--space-8) auto 0; text-align: left; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-xl); box-shadow: var(--shadow-md); padding: var(--space-4); display: grid; gap: var(--space-3); }
+  .verify-card { max-width: 34rem; margin: var(--space-8) auto 0; text-align: left; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-xl); box-shadow: var(--shadow-md); padding: var(--space-4); display: grid; gap: var(--space-3); }
+  .dash-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+  .dash-title { font-weight: 700; }
+  .dash-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2_5); }
+  .dash-chip { display: grid; gap: var(--space-0_5); padding: var(--space-2_5) var(--space-3); background: var(--color-surface-sunken); border-radius: var(--radius-md); }
+  .dash-chip-label { color: var(--color-muted); font-size: var(--text-sm); font-weight: 600; text-transform: uppercase; letter-spacing: var(--tracking-caps); }
+  .dash-rows { list-style: none; margin: 0; padding: 0; display: grid; }
+  .dash-row { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) 0; border-bottom: 1px solid var(--color-border); font-size: var(--text-base-sm); }
+  .dash-row-main { flex: 1; color: var(--color-ink-2); }
+  .dash-row-amt { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .faq-list { display: grid; gap: var(--space-3); margin-top: var(--space-6); }
+  .faq-item summary { font-weight: 700; cursor: pointer; min-height: var(--target-min); display: flex; align-items: center; }
+  .faq-item p { color: var(--color-muted); margin: var(--space-2) 0 0; }
+  .bangla-card { text-align: center; padding: var(--space-10); }
+  .bangla-card p { max-width: var(--measure); margin-inline: auto; color: var(--color-ink-2); }
+  .open-strip { text-align: center; }
+  .open-strip .section-sub { margin-inline: auto; }
+  .badge-row { display: flex; flex-wrap: wrap; gap: var(--space-3); justify-content: center; margin: var(--space-5) 0 var(--space-3); }
+  .badge-row img { display: block; }
   .verify-row { display: flex; gap: var(--space-3); align-items: center; color: var(--color-ink-2); font-size: var(--text-body); }
   .verify-ok { color: var(--color-brand-hover); border-top: 1px dashed var(--color-border); padding-top: var(--space-3); }
   .stats { padding-bottom: var(--space-6); }

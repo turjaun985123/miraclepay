@@ -15,6 +15,16 @@ const {
   title = "Dashboard",
   description = "MiraclePay — self-hosted payment automation for gateways, checkout, webhooks and verification.",
 } = Astro.props;
+
+// Normalise the brand prefix at this layer: most pages pass a plain
+// title ("Dashboard"), a few pass a branded one ("MiraclePay — …" or
+// "… — MiraclePay"). Strip any existing brand affix and add it once,
+// so the rendered <title> never doubles the brand.
+const bareTitle = title
+  .replace(/^MiraclePay\s+—\s+/, "")
+  .replace(/\s+—\s+MiraclePay$/, "");
+const pageTitle = `MiraclePay — ${bareTitle}`;
+const canonical = Astro.url.href;
 ---
 
 <!doctype html>
@@ -23,6 +33,14 @@ const {
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    <meta property="og:title" content={pageTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content={canonical} />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content={pageTitle} />
+    <meta name="twitter:description" content={description} />
     <meta name="color-scheme" content="light dark" />
     <script is:inline>
       // Apply the stored theme before first paint (Wave 198):
@@ -33,7 +51,7 @@ const {
       } catch (e) { /* storage unavailable: follow the system */ }
     </script>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <title>MiraclePay — {title}</title>
+    <title>{pageTitle}</title>
     <style>
       *, *::before, *::after { box-sizing: border-box; }
       html { -webkit-text-size-adjust: 100%; }
