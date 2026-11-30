@@ -4,6 +4,56 @@ All notable changes to MiraclePay. Versions follow the wave log
 in `WAVES.md`; the API surface is specified by the OpenAPI
 document the server itself serves (`GET /openapi.json`).
 
+## [0.0.7] — 2026-11-30
+
+The **deep-audit fix** release. An eleven-agent empirical audit of
+the v0.0.6 release binary found two critical defects and a tail of
+high/medium findings; this release fixes all of them:
+
+- **Webhooks now deliver.** A delivery executor runs inside the API
+  process: pending deliveries are POSTed with the documented
+  v1/v2 HMAC signing (per-endpoint `secret`, returned at creation),
+  attempts are recorded, failures retry with backoff and exhaust
+  to `failed`. Payment-link pays now emit `payment.created`. The
+  worker binary remains a heartbeat stub and says so; delivery
+  lives in the API.
+- **Admin seeding fixed.** `seed_admin` no longer aborts when an
+  unrelated user exists, so `SANDBOX_MODE=1` + `ADMIN_*` actually
+  creates the admin.
+- **JWT merchant scoping.** Transactions, refunds, search and CSV
+  export resolve scope from the caller's owned merchants when the
+  token carries no merchant claim (owner JWTs work again; API-key
+  behaviour unchanged).
+- **SMS settlement hardened.** Hyphenated payer numbers parse;
+  exact settlement validates the envelope sender against the
+  gateway's known sender identities and blocks when the SMS payer
+  contradicts the payer recorded at checkout submit — the audit's
+  live spoof (envelope "RandomFraud") no longer settles.
+- **BRAC Bank settles.** The native template extracts Ref No +
+  Avl Bal, and the plugin-parser fallback also runs on partial
+  (probable) native parses, in ingest and in `/sms/parse` preview
+  (labelled `via: plugin_parser`).
+- **Over-refund closed.** Refunds in pending/processing/succeeded
+  states count against the payment amount on both refund entry
+  points; excess is a 422 envelope error.
+- **Receiving numbers** are exposed on checkout/payment-link for
+  cellfin, tap, okwallet, ibbl, dbblbank, bracbank and agrani too.
+- **Error envelope everywhere.** Extractor rejections (415/422/…)
+  return the `{error, code, status}` envelope across the API;
+  `PUT /admin/settings` checks admin before validating the body.
+  Unconfigured-gateway errors are structured
+  (`gateway_not_configured`).
+- **Plugin gateways confirmable by merchants.**
+  `POST /transactions/:id/confirm` dispatches to the plugin
+  gateway's confirm for the owning merchant (manual-bank-transfer
+  settles without an admin).
+- **Checkout submit** accepts `processing` payments (gateway
+  change on a submitted transaction still 409s).
+- **Docs/OpenAPI corrected**: SMS device-key scope + security
+  scheme, required fields, register response shape, auth rate
+  limits, settlements pay marked admin-only, onboarding
+  `first_payment` counts completed payments only, 138 operations.
+
 ## [0.0.6] — 2026-11-30
 
 The **empirical scorecard follow-up** release. The post-build

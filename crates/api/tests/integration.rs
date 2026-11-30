@@ -284,7 +284,7 @@ async fn health_reports_ok_and_version_0_0_2() {
 
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["status"], json!("ok"));
-    assert_eq!(body["version"], json!("0.0.6"));
+    assert_eq!(body["version"], json!("0.0.7"));
     assert_eq!(body["name"], json!("MiraclePay"));
 }
 
@@ -857,7 +857,7 @@ async fn public_payment_link_flow_settles_via_sms() {
 }
 
 // ---------------------------------------------------------------------------
-// v0.0.6 — merchant analytics window: the overview range selector
+// v0.0.7 — merchant analytics window: the overview range selector
 // (7/14/30/90) is backed by `GET /merchants/:id/analytics?days=`;
 // pin the contract the UI now depends on: the daily series length
 // follows `days`, the response echoes the effective window, and

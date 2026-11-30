@@ -190,7 +190,7 @@ const STRINGS: Record<string, { en: string; bn: string }> = {
   auth_login: { en: 'Log in', bn: 'লগ ইন' },
   auth_register: { en: 'Create account', bn: 'অ্যাকাউন্ট তৈরি করুন' },
 
-  // Landing page (v0.0.6 — full externalisation; English above is the
+  // Landing page (v0.0.7 — full externalisation; English above is the
   // source text, these keys mirror every landing string).
   landing_nav_features: { en: 'Features', bn: 'ফিচার' },
   landing_nav_gateways: { en: 'Gateways', bn: 'গেটওয়ে' },
