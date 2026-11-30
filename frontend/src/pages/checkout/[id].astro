@@ -776,7 +776,7 @@ import Icon from '../../components/Icon.astro';
     return getLang() === 'bn' ? entry.bn : entry.en;
   }
 
-  // Display names / hints for all 22 native gateway ids
+  // Display names / hints for all 23 native gateway ids
   // (Stream B spec §4.2): manual wallet gateways hint "Send
   // money", `manual` hints "Bank or cash", API gateways hint
   // "Online payment".
@@ -794,6 +794,7 @@ import Icon from '../../components/Icon.astro';
     bracbank: { name: 'BRAC Bank', hint: 'Bank transfer' },
     agrani: { name: 'Agrani Bank', hint: 'Bank transfer' },
     sslcommerz: { name: 'SSLCommerz', hint: 'Online payment' },
+    aamarpay: { name: 'aamarPay', hint: 'Online payment' },
     upi: { name: 'UPI', hint: 'Send money' },
     paytm: { name: 'Paytm', hint: 'Send money' },
     phonepe: { name: 'PhonePe', hint: 'Send money' },
@@ -978,7 +979,7 @@ import Icon from '../../components/Icon.astro';
   function stepTemplateKey(gateway: string): keyof typeof STEP_STRINGS {
     const g = gateway.trim().toLowerCase();
     if (g === 'upi' || g === 'paytm' || g === 'phonepe') return 'upi';
-    if (g === 'stripe' || g === 'paypal' || g === 'razorpay' || g === 'sslcommerz') return 'card';
+    if (g === 'stripe' || g === 'paypal' || g === 'razorpay' || g === 'sslcommerz' || g === 'aamarpay') return 'card';
     if (g === 'manual' || g === 'ibbl' || g === 'agrani' || g.includes('manual') || g.includes('bank')) return 'manual';
     return 'wallet';
   }

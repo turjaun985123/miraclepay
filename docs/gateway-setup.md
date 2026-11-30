@@ -1,4 +1,4 @@
-# Gateway setup — all 22 gateways
+# Gateway setup — all 23 gateways
 
 Every gateway is configured in the same place —
 **Dashboard → Gateways**, click the gateway's card — and every
@@ -50,8 +50,15 @@ wallets — the providers offer no test SMS.
 ### Nagad (`nagad`)
 - **Fields:** `merchant_number` only.
 - **Verification:** SMS / manual. (A server-side verify call exists
-  in the live transport, env-configured with a merchant-issued API
-  base — it is not a dashboard field and has no default.)
+  in the live transport — `nagad_verify_payment` /
+  `NagadApiConfig::verify_request` in
+  `crates/gateways/src/transport.rs` — env-configured with a
+  merchant-issued API base; it is not a dashboard field and has
+  no default.) Nagad exposes no provider-initiated push/IPN
+  channel for this integration class, so there is deliberately
+  no Nagad webhook receiver: completion proof is that
+  merchant-side verify API plus SMS, both already implemented
+  (see `docs/piprapay-comparison.md` §9).
 - **Sandbox:** none at the dashboard level.
 
 ### Rocket (`rocket`)
@@ -119,6 +126,22 @@ instruction template is bank-specific.
 - **Sandbox:** tick Sandbox and use the store credentials
   SSLCommerz issues for its sandbox; untick for live.
 
+### aamarPay (`aamarpay`)
+- **Fields:** `api_key` = store id, `api_secret` = signature key,
+  `sandbox` picks the sandbox vs live host. Optional
+  `extra.api_base` overrides the API base URL (otherwise
+  `sandbox.aamarpay.com` / `secure.aamarpay.com`).
+- **Verification:** API — hosted session init redirects the payer
+  to the provider page; the IPN (`POST /api/v1/webhooks/aamarpay`)
+  is re-validated server-to-server via aamarPay's
+  transaction-check API and settles only on a `Successful`
+  verdict with matching transaction id and amount. The IPN
+  receiver reads its credentials from `AAMARPAY_STORE_ID` /
+  `AAMARPAY_SIGNATURE_KEY` (with `AAMARPAY_SANDBOX` /
+  `AAMARPAY_API_BASE` for the host).
+- **Sandbox:** tick Sandbox and use the store credentials
+  aamarPay issues for its sandbox; untick for live.
+
 ## India
 
 Indian manual gateways accept **INR only**; other currencies are
@@ -131,13 +154,27 @@ rejected by the adapter.
 
 ### Paytm (`paytm`)
 - **Fields:** `merchant_number` = Indian mobile (10 digits starting
-  6–9, optionally `+91`-prefixed) or a UPI VPA.
-- **Verification:** SMS / manual.
+  6–9, optionally `+91`-prefixed) or a UPI VPA. For the inbound
+  callback, `api_secret` = the Paytm merchant key (16 characters)
+  used to verify `CHECKSUMHASH` (`PAYTM_MERCHANT_KEY` env is the
+  deployment-level fallback).
+- **Verification:** SMS / manual, plus the inbound callback
+  receiver (`POST /api/v1/webhooks/paytm`, v0.0.8 W1):
+  checksum-verified, settles on `TXN_SUCCESS` with matching
+  order id + amount, idempotently; unconfigured → 503, bad
+  checksum → 400.
 
 ### PhonePe (`phonepe`)
 - **Fields:** `merchant_number` = Indian mobile or UPI VPA (same
-  validation as Paytm).
-- **Verification:** SMS / manual.
+  validation as Paytm). For the inbound callback, `api_secret` =
+  the PhonePe salt key and `extra.salt_index` the salt index
+  (default `1`) used to verify `X-VERIFY` (`PHONEPE_SALT_KEY` /
+  `PHONEPE_SALT_INDEX` env are the deployment-level fallbacks).
+- **Verification:** SMS / manual, plus the inbound callback
+  receiver (`POST /api/v1/webhooks/phonepe`, v0.0.8 W1):
+  `X-VERIFY` checksum-verified, settles on a success code with
+  matching merchant transaction id + amount (paise),
+  idempotently; unconfigured → 503, bad checksum → 400.
 
 ### Razorpay (`razorpay`)
 - **Fields:** `api_key` = key id, `api_secret` = key secret. Both

@@ -7,6 +7,7 @@
 
 //! MiraclePay gateway adapters — one module per gateway, all implementing
 //! the shared `PaymentGateway` trait (individually callable operations).
+pub mod aamarpay;
 pub mod bd_banks;
 pub mod bd_wallets;
 pub mod bkash;
