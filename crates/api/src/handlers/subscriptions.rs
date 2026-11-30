@@ -42,7 +42,7 @@ use miraclepay_domain::money::Money;
 use miraclepay_domain::subscription::{BillingInterval, Plan, Subscription, SubscriptionStatus};
 
 use crate::auth_middleware::AuthUser;
-use crate::dto::ApiError;
+use crate::dto::{ApiError, ApiJson, ApiQuery};
 use crate::state::AppState;
 
 // ---------------------------------------------------------------------------
@@ -197,7 +197,7 @@ async fn load_owned_subscription(
 pub async fn create_plan(
     auth: AuthUser,
     State(state): State<AppState>,
-    Json(req): Json<CreatePlanRequest>,
+    ApiJson(req): ApiJson<CreatePlanRequest>,
 ) -> Result<(StatusCode, Json<Plan>), ApiError> {
     if req.name.trim().is_empty() {
         return Err(ApiError::BadRequest("name must not be empty".to_string()));
@@ -248,7 +248,7 @@ pub async fn create_plan(
 pub async fn list_plans(
     auth: AuthUser,
     State(state): State<AppState>,
-    Query(query): Query<ListPlansQuery>,
+    ApiQuery(query): ApiQuery<ListPlansQuery>,
 ) -> Result<Json<Vec<Plan>>, ApiError> {
     let plans = state.plans.read().await;
     let mut out: Vec<Plan> = plans
@@ -288,7 +288,7 @@ pub async fn update_plan(
     auth: AuthUser,
     State(state): State<AppState>,
     Path(id): Path<String>,
-    Json(req): Json<UpdatePlanRequest>,
+    ApiJson(req): ApiJson<UpdatePlanRequest>,
 ) -> Result<Json<Plan>, ApiError> {
     if let Some(name) = &req.name {
         if name.trim().is_empty() {
@@ -349,7 +349,7 @@ pub async fn update_plan(
 pub async fn list_subscriptions(
     auth: AuthUser,
     State(state): State<AppState>,
-    Query(query): Query<ListSubscriptionsQuery>,
+    ApiQuery(query): ApiQuery<ListSubscriptionsQuery>,
 ) -> Result<Json<Vec<Subscription>>, ApiError> {
     let status_filter = match query.status.as_deref() {
         Some(raw) => Some(parse_status(raw)?),
@@ -385,7 +385,7 @@ pub async fn list_subscriptions(
 pub async fn create_subscription(
     auth: AuthUser,
     State(state): State<AppState>,
-    Json(req): Json<CreateSubscriptionRequest>,
+    ApiJson(req): ApiJson<CreateSubscriptionRequest>,
 ) -> Result<(StatusCode, Json<Subscription>), ApiError> {
     let customer_email = req.customer_email.trim();
     if customer_email.is_empty() || !customer_email.contains('@') {

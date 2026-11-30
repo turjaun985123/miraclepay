@@ -18,7 +18,7 @@ use miraclepay_domain::ids;
 use miraclepay_domain::user::{validate_register, RegisterInput, User, UserRole};
 
 use crate::auth_middleware::{create_token, AuthUser};
-use crate::dto::ApiError;
+use crate::dto::{ApiError, ApiJson};
 use crate::state::AppState;
 
 /// Request body for [`register`].
@@ -72,7 +72,7 @@ fn user_json(user: &User) -> Value {
 /// `{id, email, role}`.
 pub async fn register(
     State(state): State<AppState>,
-    Json(req): Json<RegisterReq>,
+    ApiJson(req): ApiJson<RegisterReq>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let name = req.name.trim().to_string();
     // Normalise the email once so duplicate checks, storage, and
@@ -141,7 +141,7 @@ pub async fn register(
 /// without revealing which part failed.
 pub async fn login(
     State(state): State<AppState>,
-    Json(req): Json<LoginReq>,
+    ApiJson(req): ApiJson<LoginReq>,
 ) -> Result<Json<Value>, ApiError> {
     let email = req.email.trim().to_lowercase();
 
@@ -222,7 +222,7 @@ pub struct RefreshReq {
 /// old token cannot be replayed after a legitimate refresh.
 pub async fn refresh(
     State(state): State<AppState>,
-    Json(req): Json<RefreshReq>,
+    ApiJson(req): ApiJson<RefreshReq>,
 ) -> Result<Json<Value>, ApiError> {
     let user_id = crate::refresh::rotate_refresh_token(&state, &req.refresh_token)
         .await
@@ -265,7 +265,7 @@ pub async fn refresh(
 /// unconditionally at sign-out.
 pub async fn logout(
     State(state): State<AppState>,
-    Json(req): Json<RefreshReq>,
+    ApiJson(req): ApiJson<RefreshReq>,
 ) -> Result<Json<Value>, ApiError> {
     let revoked = crate::refresh::revoke_refresh_token(&state, &req.refresh_token).await;
     Ok(Json(json!({ "revoked": revoked })))
@@ -311,7 +311,7 @@ pub struct TotpCodeReq {
 pub async fn totp_enable(
     auth: AuthUser,
     State(state): State<AppState>,
-    Json(req): Json<TotpCodeReq>,
+    ApiJson(req): ApiJson<TotpCodeReq>,
 ) -> Result<Json<Value>, ApiError> {
     let mut users = state.users.write().await;
     let user = users.get_mut(&auth.user_id).ok_or(ApiError::Unauthorized)?;
@@ -340,7 +340,7 @@ pub async fn totp_enable(
 pub async fn totp_disable(
     auth: AuthUser,
     State(state): State<AppState>,
-    Json(req): Json<TotpCodeReq>,
+    ApiJson(req): ApiJson<TotpCodeReq>,
 ) -> Result<Json<Value>, ApiError> {
     let mut users = state.users.write().await;
     let user = users.get_mut(&auth.user_id).ok_or(ApiError::Unauthorized)?;
@@ -390,7 +390,7 @@ pub struct ChangePasswordReq {
 pub async fn change_password(
     auth: AuthUser,
     State(state): State<AppState>,
-    Json(req): Json<ChangePasswordReq>,
+    ApiJson(req): ApiJson<ChangePasswordReq>,
 ) -> Result<Json<Value>, ApiError> {
     if req.new_password.chars().count() < 8 {
         return Err(ApiError::BadRequest(

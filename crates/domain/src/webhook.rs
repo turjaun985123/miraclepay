@@ -138,6 +138,14 @@ pub struct WebhookEndpoint {
     pub events: Vec<String>,
     /// Whether deliveries are created for this endpoint.
     pub active: bool,
+    /// Signing secret for deliveries to this endpoint (v0.0.7):
+    /// generated at creation (`whsec_…`), returned to the owning
+    /// merchant on the authenticated endpoint surfaces so receivers
+    /// can verify `x-miraclepay-signature`. Defaults to empty for
+    /// records persisted before v0.0.7; the delivery executor falls
+    /// back to a platform-derived secret in that case.
+    #[serde(default)]
+    pub secret: String,
     /// When the endpoint was created.
     pub created_at: DateTime<Utc>,
 }
@@ -661,6 +669,7 @@ mod tests {
             url: format!("https://example.com/{id}"),
             events: events.iter().map(|e| e.to_string()).collect(),
             active,
+            secret: "whsec_test".to_string(),
             created_at: Utc::now(),
         }
     }

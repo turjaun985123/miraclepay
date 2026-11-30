@@ -71,7 +71,7 @@ use miraclepay_domain::webhook::WebhookEvent;
 use miraclepay_sms_verify::types::IncomingSms;
 use miraclepay_sms_verify::verifier::{parse_incoming, verify_sms, VerificationOutcome};
 
-use crate::dto::ApiError;
+use crate::dto::{ApiError, ApiJson};
 use crate::state::AppState;
 
 /// Header the Android forwarder uses to present its raw API key.
@@ -159,7 +159,7 @@ async fn authenticate_device(state: &AppState, headers: &HeaderMap) -> Result<Ap
 pub async fn receive_sms(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(sms): Json<IncomingSms>,
+    ApiJson(sms): ApiJson<IncomingSms>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let api_key = authenticate_device(&state, &headers).await?;
     let merchant_id = api_key.merchant_id.clone();
@@ -373,6 +373,18 @@ async fn receive_sms_inner(
         }
 
         VerificationOutcome::ProbableMatch(tx_id) => {
+            // v0.0.7 (audit F-5): a native *probable* can mean the
+            // native parse was partial (BRAC Bank: amount matched
+            // but the Ref No was not extracted natively before the
+            // template fix). Give the SMS-parser plugins a chance to
+            // produce an exact match before reporting probable; only
+            // an exact plugin match settles.
+            if let Some(settled) =
+                plugin_settle_attempt(&state, &merchant_id, &sms, &pending, &used_trx_snapshot)
+                    .await
+            {
+                return settled;
+            }
             // A likely match is reported for a human / follow-up step
             // to settle; the automatic path must not complete a
             // transaction on a guess, and the provider transaction
@@ -412,19 +424,31 @@ async fn plugin_fallback(
     pending: &[miraclepay_domain::transaction::Transaction],
     used_trx_snapshot: &std::collections::HashSet<String>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
-    let unmatched = || {
-        Ok((
+    match plugin_settle_attempt(state, merchant_id, sms, pending, used_trx_snapshot).await {
+        Some(result) => result,
+        None => Ok((
             StatusCode::ACCEPTED,
             Json(json!({ "outcome": "unmatched" })),
-        ))
-    };
-    let Some(parsed) = crate::plugins::plugin_parse_sms(state, sms).await else {
-        return unmatched();
-    };
+        )),
+    }
+}
+
+/// Try to settle via an SMS-parser plugin: `Some(response)` when a
+/// plugin parse matched a pending transaction exactly and settled
+/// it, `None` when no plugin produced an exact match (the caller
+/// then keeps its native outcome).
+async fn plugin_settle_attempt(
+    state: &AppState,
+    merchant_id: &str,
+    sms: &IncomingSms,
+    pending: &[miraclepay_domain::transaction::Transaction],
+    used_trx_snapshot: &std::collections::HashSet<String>,
+) -> Option<Result<(StatusCode, Json<Value>), ApiError>> {
+    let parsed = crate::plugins::plugin_parse_sms(state, sms).await?;
     use miraclepay_sms_verify::matcher::{match_transaction, MatchOutcome};
     let tx_id = match match_transaction(&parsed, pending, used_trx_snapshot) {
         MatchOutcome::Exact(tx_id) => tx_id,
-        _ => return unmatched(),
+        _ => return None,
     };
     let completed = {
         let mut transactions = state.transactions.write().await;
@@ -444,7 +468,7 @@ async fn plugin_fallback(
         }
     };
     let Some(completed) = completed else {
-        return unmatched();
+        return None;
     };
     if let Some(trx_id) = parsed.trx_id {
         state.used_trx.write().await.insert(trx_id);
@@ -499,14 +523,14 @@ async fn plugin_fallback(
         crate::plugins::notification_arg("payment.completed", &event_id, &completed, None),
     )
     .await;
-    Ok((
+    Some(Ok((
         StatusCode::OK,
         Json(json!({
             "outcome": "verified",
             "transaction_id": completed.id,
             "via": "plugin_parser",
         })),
-    ))
+    )))
 }
 
 // ---------------------------------------------------------------------------
@@ -527,13 +551,42 @@ async fn plugin_fallback(
 pub async fn parse_preview(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(sms): Json<IncomingSms>,
+    ApiJson(sms): ApiJson<IncomingSms>,
 ) -> Result<Json<Value>, ApiError> {
     authenticate_device(&state, &headers).await?;
 
     match parse_incoming(&sms) {
-        Ok(parsed) => Ok(Json(serde_json::to_value(&parsed).unwrap_or(Value::Null))),
-        Err(error) => Ok(Json(json!({ "error": error.to_string() }))),
+        Ok(parsed) => {
+            // v0.0.7 (audit F-5): when the native parse lacks a
+            // transaction id (a partial parse — the BRAC Bank case
+            // before the native template fix), consult the
+            // SMS-parser plugins and report their resolved parse,
+            // labelled with `"via": "plugin_parser"`.
+            if parsed.trx_id.is_none() {
+                if let Some(plugin_parsed) = crate::plugins::plugin_parse_sms(&state, &sms).await
+                {
+                    let mut value =
+                        serde_json::to_value(&plugin_parsed).unwrap_or(Value::Null);
+                    if let Some(object) = value.as_object_mut() {
+                        object.insert("via".to_string(), json!("plugin_parser"));
+                    }
+                    return Ok(Json(value));
+                }
+            }
+            Ok(Json(serde_json::to_value(&parsed).unwrap_or(Value::Null)))
+        }
+        Err(error) => {
+            // Native parsers found nothing: a plugin may still
+            // recognise the message (same labelling as above).
+            if let Some(plugin_parsed) = crate::plugins::plugin_parse_sms(&state, &sms).await {
+                let mut value = serde_json::to_value(&plugin_parsed).unwrap_or(Value::Null);
+                if let Some(object) = value.as_object_mut() {
+                    object.insert("via".to_string(), json!("plugin_parser"));
+                }
+                return Ok(Json(value));
+            }
+            Ok(Json(json!({ "error": error.to_string() })))
+        }
     }
 }
 

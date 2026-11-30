@@ -6,9 +6,16 @@ MiraclePay v0.0.1 — how webhook delivery, signing, and events work
 ## Delivery
 
 When something happens to a merchant's resources, the API records a
-`WebhookEvent`; the worker delivers it by HTTPS POST to the
-merchant's configured webhook URL with a JSON body (the full event
-object, including `payload`).
+`WebhookEvent`; delivery is performed by a background executor **in
+the API process** (v0.0.7 — before v0.0.7 deliveries were recorded
+but never sent; the standalone worker binary hosts the delivery
+job engine but does not itself deliver). The executor drains due
+deliveries every ~2 seconds and delivers each by HTTP(S) POST to
+the merchant's configured webhook URL with a JSON body (the full
+event object, including `payload`), signed with the endpoint's
+`secret` (generated at endpoint creation and returned on the
+owner-authenticated endpoint surfaces; legacy `webhook_url`
+deliveries use a platform-derived secret).
 
 Headers sent with every delivery:
 

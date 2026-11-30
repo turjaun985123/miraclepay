@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 use miraclepay_domain::kyc::{validate_submission, KycProfile, KycStatus};
 
 use crate::auth_middleware::AuthUser;
-use crate::dto::ApiError;
+use crate::dto::{ApiError, ApiJson};
 use crate::state::AppState;
 
 /// Load a merchant the caller owns (owner-only actions).
@@ -55,7 +55,7 @@ pub async fn submit_kyc(
     auth: AuthUser,
     State(state): State<AppState>,
     Path(merchant_id): Path<String>,
-    Json(req): Json<SubmitKycReq>,
+    ApiJson(req): ApiJson<SubmitKycReq>,
 ) -> Result<(StatusCode, Json<KycProfile>), ApiError> {
     load_owned_merchant(&state, &auth, &merchant_id).await?;
     let errors = validate_submission(
@@ -154,7 +154,7 @@ pub async fn decide_kyc(
     auth: AuthUser,
     State(state): State<AppState>,
     Path(merchant_id): Path<String>,
-    Json(req): Json<KycDecisionReq>,
+    ApiJson(req): ApiJson<KycDecisionReq>,
 ) -> Result<Json<KycProfile>, ApiError> {
     if !auth.is_admin() {
         return Err(ApiError::Forbidden("admin role required".to_string()));

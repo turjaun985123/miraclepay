@@ -37,7 +37,7 @@ use axum::http::HeaderMap;
 use miraclepay_domain::api_key::ApiScope;
 
 use crate::auth_middleware::AuthUser;
-use crate::dto::ApiError;
+use crate::dto::{ApiError, ApiJson, ApiQuery};
 use crate::key_auth::resolve_caller;
 use crate::state::AppState;
 
@@ -118,6 +118,37 @@ fn caller_merchant(auth: &AuthUser) -> Option<&str> {
 /// merchant's records.
 fn may_access(auth: &AuthUser, merchant_id: &str) -> bool {
     is_admin(auth) || caller_merchant(auth) == Some(merchant_id)
+}
+
+/// v0.0.7 (audit F1): ids of every merchant the caller owns,
+/// resolved from state. Issued JWTs carry only sub/role/exp — no
+/// merchant claim — so merchant scoping for JWT callers must be
+/// resolved from the merchants they OWN, not from a claim that is
+/// never issued. API keys carry their merchant scope directly and
+/// are unaffected (their owned set is simply empty).
+pub async fn owned_merchant_ids(
+    state: &AppState,
+    auth: &AuthUser,
+) -> std::collections::HashSet<String> {
+    state
+        .merchants
+        .read()
+        .await
+        .values()
+        .filter(|merchant| merchant.owner_user_id == auth.user_id)
+        .map(|merchant| merchant.id.clone())
+        .collect()
+}
+
+/// Whether the caller may access a record owned by `merchant_id`,
+/// honouring both the token's merchant claim (API keys) and the
+/// caller's owned merchants (JWT owners).
+fn may_access_scoped(
+    auth: &AuthUser,
+    owned: &std::collections::HashSet<String>,
+    merchant_id: &str,
+) -> bool {
+    may_access(auth, merchant_id) || owned.contains(merchant_id)
 }
 
 /// The effective merchant filter for a list call.
@@ -216,10 +247,11 @@ pub async fn list_transactions(
     auth: Option<AuthUser>,
     headers: HeaderMap,
     State(state): State<AppState>,
-    Query(query): Query<ListQ>,
+    ApiQuery(query): ApiQuery<ListQ>,
 ) -> Result<Json<Vec<Transaction>>, ApiError> {
     // Challenge Wave 6: JWT or a PaymentsRead API key.
     let auth = resolve_caller(&state, auth, &headers, ApiScope::PaymentsRead).await?;
+    let owned = owned_merchant_ids(&state, &auth).await;
     let limit = match query.limit {
         None | Some(0) => 50,
         Some(limit) => limit.min(200),
@@ -251,7 +283,7 @@ pub async fn list_transactions(
     let transactions = state.transactions.read().await;
     let mut items: Vec<Transaction> = transactions
         .values()
-        .filter(|tx| may_access(&auth, &tx.merchant_id))
+        .filter(|tx| may_access_scoped(&auth, &owned, &tx.merchant_id))
         .filter(|tx| match merchant_filter {
             Some(merchant_id) => tx.merchant_id == merchant_id,
             None => true,
@@ -306,11 +338,12 @@ pub async fn get_transaction(
 ) -> Result<Json<Transaction>, ApiError> {
     // Challenge Wave 6: JWT or a PaymentsRead API key.
     let auth = resolve_caller(&state, auth, &headers, ApiScope::PaymentsRead).await?;
+    let owned = owned_merchant_ids(&state, &auth).await;
     let transactions = state.transactions.read().await;
     let tx = transactions
         .get(&id)
         .ok_or_else(|| ApiError::NotFound(format!("transaction {id} not found")))?;
-    if !may_access(&auth, &tx.merchant_id) {
+    if !may_access_scoped(&auth, &owned, &tx.merchant_id) {
         return Err(ApiError::Forbidden("forbidden".to_string()));
     }
     Ok(Json(tx.clone()))
@@ -355,7 +388,7 @@ pub async fn create_refund(
     headers: HeaderMap,
     State(state): State<AppState>,
     Path(tx_id): Path<String>,
-    Json(body): Json<RefundReq>,
+    ApiJson(body): ApiJson<RefundReq>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     // Challenge Wave 6: JWT or a RefundsWrite API key.
     let auth = resolve_caller(&state, auth, &headers, ApiScope::RefundsWrite).await?;
@@ -367,7 +400,7 @@ pub async fn create_refund(
         let tx = transactions
             .get(&tx_id)
             .ok_or_else(|| ApiError::NotFound(format!("transaction {tx_id} not found")))?;
-        if !may_access(&auth, &tx.merchant_id) {
+        if !may_access_scoped(&auth, &owned_merchant_ids(&state, &auth).await, &tx.merchant_id) {
             return Err(ApiError::Forbidden("forbidden".to_string()));
         }
         tx.clone()
@@ -380,7 +413,10 @@ pub async fn create_refund(
     }
 
     // Total already on its way back to the customer: refunds that
-    // succeeded plus refunds the gateway is still processing.
+    // succeeded, refunds the gateway is still processing, AND
+    // refunds still Pending (v0.0.7, audit F-1b: manual refunds sit
+    // in Pending, and excluding them let two full-amount refunds
+    // be accepted on one payment — an over-refund).
     let already_refunded: i64 = {
         let refunds = state.refunds.read().await;
         refunds
@@ -389,7 +425,7 @@ pub async fn create_refund(
             .filter(|refund| {
                 matches!(
                     refund.status,
-                    RefundStatus::Succeeded | RefundStatus::Processing
+                    RefundStatus::Succeeded | RefundStatus::Processing | RefundStatus::Pending
                 )
             })
             .map(|refund| refund.amount.amount_minor)
@@ -397,9 +433,22 @@ pub async fn create_refund(
     };
 
     let total_minor = tx.amount.amount_minor;
+    if already_refunded >= total_minor {
+        return Err(ApiError::Unprocessable(format!(
+            "refund exceeds the payment amount: {already_refunded} of {total_minor} already refunded or in flight"
+        )));
+    }
     let amount_minor = body.amount_minor.unwrap_or(total_minor - already_refunded);
-    validate_refund(total_minor, already_refunded, amount_minor)
-        .map_err(|error: DomainError| ApiError::BadRequest(error.to_string()))?;
+    validate_refund(total_minor, already_refunded, amount_minor).map_err(
+        |error: DomainError| match error {
+            // v0.0.7: an over-refund is a semantic rejection of a
+            // well-formed request — 422 in the envelope.
+            DomainError::RefundExceedsTransaction => {
+                ApiError::Unprocessable(error.to_string())
+            }
+            other => ApiError::BadRequest(other.to_string()),
+        },
+    )?;
 
     let mut refund = Refund::new(
         refund_id(),
@@ -582,7 +631,7 @@ pub async fn settle_refund(
     auth: AuthUser,
     State(state): State<AppState>,
     Path(id): Path<String>,
-    Json(body): Json<SettleRefundReq>,
+    ApiJson(body): ApiJson<SettleRefundReq>,
 ) -> Result<Json<Value>, ApiError> {
     let outcome = match body.outcome.trim().to_ascii_lowercase().as_str() {
         "succeeded" => RefundStatus::Succeeded,
@@ -599,7 +648,7 @@ pub async fn settle_refund(
         let refund = refunds
             .get_mut(&id)
             .ok_or_else(|| ApiError::NotFound(format!("refund {id} not found")))?;
-        if !may_access(&auth, &refund.merchant_id) {
+        if !may_access_scoped(&auth, &owned_merchant_ids(&state, &auth).await, &refund.merchant_id) {
             return Err(ApiError::Forbidden("forbidden".to_string()));
         }
         if !refund.status.is_in_flight() {
@@ -663,14 +712,15 @@ pub async fn settle_refund(
 pub async fn list_refunds(
     auth: AuthUser,
     State(state): State<AppState>,
-    Query(query): Query<ListRefundsQuery>,
+    ApiQuery(query): ApiQuery<ListRefundsQuery>,
 ) -> Result<Json<Vec<Refund>>, ApiError> {
     let merchant_filter = effective_merchant_filter(&auth, query.merchant_id.as_deref());
+    let owned = owned_merchant_ids(&state, &auth).await;
 
     let refunds = state.refunds.read().await;
     let mut items: Vec<Refund> = refunds
         .values()
-        .filter(|refund| may_access(&auth, &refund.merchant_id))
+        .filter(|refund| may_access_scoped(&auth, &owned, &refund.merchant_id))
         .filter(|refund| match merchant_filter {
             Some(merchant_id) => refund.merchant_id == merchant_id,
             None => true,

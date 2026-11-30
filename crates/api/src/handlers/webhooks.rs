@@ -38,7 +38,7 @@ use miraclepay_domain::api_key::ApiScope;
 use miraclepay_domain::webhook::{WebhookEndpoint, EVENT_TYPES};
 
 use crate::key_auth::resolve_caller;
-use crate::{auth_middleware::AuthUser, dto::ApiError, state::AppState};
+use crate::{auth_middleware::AuthUser, dto::ApiError, dto::ApiJson, dto::ApiQuery, state::AppState};
 
 // ---------------------------------------------------------------------------
 // Query / body / response types
@@ -138,7 +138,7 @@ pub fn event_payload_preview(event: &WebhookEvent) -> String {
 pub async fn list_events(
     auth: AuthUser,
     State(state): State<AppState>,
-    Query(query): Query<ListEventsQuery>,
+    ApiQuery(query): ApiQuery<ListEventsQuery>,
 ) -> Result<Json<Vec<WebhookEvent>>, ApiError> {
     let owned = owned_merchant_ids(&state, &auth).await;
 
@@ -177,7 +177,7 @@ pub async fn list_events(
 pub async fn list_deliveries(
     auth: AuthUser,
     State(state): State<AppState>,
-    Query(query): Query<ListDeliveriesQuery>,
+    ApiQuery(query): ApiQuery<ListDeliveriesQuery>,
 ) -> Result<Json<Vec<WebhookDelivery>>, ApiError> {
     let owned = owned_merchant_ids(&state, &auth).await;
 
@@ -360,7 +360,7 @@ pub async fn list_endpoints(
     auth: Option<AuthUser>,
     headers: HeaderMap,
     State(state): State<AppState>,
-    Query(query): Query<ListEndpointsQuery>,
+    ApiQuery(query): ApiQuery<ListEndpointsQuery>,
 ) -> Result<Json<Vec<WebhookEndpoint>>, ApiError> {
     let auth = resolve_endpoint_caller(&state, auth, &headers).await?;
     let owned = owned_merchant_ids(&state, &auth).await;
@@ -388,7 +388,7 @@ pub async fn create_endpoint(
     auth: Option<AuthUser>,
     headers: HeaderMap,
     State(state): State<AppState>,
-    Json(req): Json<EndpointReq>,
+    ApiJson(req): ApiJson<EndpointReq>,
 ) -> Result<(StatusCode, Json<WebhookEndpoint>), ApiError> {
     let auth = resolve_endpoint_caller(&state, auth, &headers).await?;
     let merchant_id = req
@@ -417,6 +417,9 @@ pub async fn create_endpoint(
         url,
         events,
         active: req.active.unwrap_or(true),
+        // v0.0.7: every endpoint gets its own CSPRNG signing secret
+        // so receivers can verify deliveries (audit F3).
+        secret: generate_endpoint_secret(),
         created_at: Utc::now(),
     };
     state
@@ -466,7 +469,7 @@ pub async fn update_endpoint(
     headers: HeaderMap,
     State(state): State<AppState>,
     Path(id): Path<String>,
-    Json(req): Json<EndpointReq>,
+    ApiJson(req): ApiJson<EndpointReq>,
 ) -> Result<Json<WebhookEndpoint>, ApiError> {
     let auth = resolve_endpoint_caller(&state, auth, &headers).await?;
     load_managed_endpoint(&state, &auth, &id).await?;
@@ -516,6 +519,16 @@ pub async fn delete_endpoint(
     Ok(Json(serde_json::json!({ "deleted": true, "id": id })))
 }
 
+/// Generate a webhook endpoint signing secret: `whsec_` + 64 hex
+/// chars from the OS CSPRNG (same construction as refresh tokens).
+pub fn generate_endpoint_secret() -> String {
+    use rand_core::{OsRng, RngCore};
+    let mut bytes = [0u8; 32];
+    OsRng.fill_bytes(&mut bytes);
+    let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    format!("whsec_{hex}")
+}
+
 /// Checks a webhook signature without delivering anything.
 ///
 /// Requires authentication (the `AuthUser` extractor rejects
@@ -527,7 +540,7 @@ pub async fn delete_endpoint(
 pub async fn test_signature(
     _auth: AuthUser,
     State(_state): State<AppState>,
-    Json(req): Json<SigReq>,
+    ApiJson(req): ApiJson<SigReq>,
 ) -> Result<Json<SigResp>, ApiError> {
     let valid = verify_signature(&req.secret, req.payload.as_bytes(), &req.signature);
     Ok(Json(SigResp { valid }))

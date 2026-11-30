@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 use miraclepay_domain::api_key::ApiScope;
 
 use crate::auth_middleware::AuthUser;
-use crate::dto::ApiError;
+use crate::dto::{ApiError, ApiJson, ApiQuery};
 use crate::state::AppState;
 
 async fn merchant_owned(state: &AppState, auth: &AuthUser, merchant_id: &str) -> bool {
@@ -147,7 +147,13 @@ pub async fn onboarding(
                 .read()
                 .await
                 .values()
-                .any(|t| t.merchant_id == merchant_id),
+                // v0.0.7: only a COMPLETED payment completes this
+                // step (previously any transaction, even a merely
+                // processing one, counted).
+                .any(|t| {
+                    t.merchant_id == merchant_id
+                        && t.status == miraclepay_domain::transaction::TxStatus::Completed
+                }),
         ),
     ];
     let done = steps.iter().filter(|(_, _, done)| *done).count();
@@ -208,7 +214,7 @@ pub async fn invite_team_member(
     auth: AuthUser,
     State(state): State<AppState>,
     Path(merchant_id): Path<String>,
-    Json(req): Json<InviteReq>,
+    ApiJson(req): ApiJson<InviteReq>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     if !merchant_owned(&state, &auth, &merchant_id).await {
         return Err(ApiError::Forbidden("forbidden".to_string()));
@@ -269,7 +275,33 @@ pub async fn remove_team_member(
 
 #[derive(Debug, Deserialize)]
 pub struct ExportQuery {
-    pub merchant_id: String,
+    /// v0.0.7: optional — defaults to the caller's own merchant
+    /// (token scope, else first owned) when absent.
+    pub merchant_id: Option<String>,
+}
+
+/// v0.0.7 (audit F1/F10): resolve the merchant a search/export
+/// call applies to — the explicit `merchant_id` when given, else
+/// the caller's token-scoped merchant, else their first owned
+/// merchant. `None` when the caller has no merchant at all.
+async fn default_merchant_id(
+    state: &AppState,
+    auth: &AuthUser,
+    requested: Option<String>,
+) -> Option<String> {
+    if requested.is_some() {
+        return requested;
+    }
+    if let Some(scoped) = auth.merchant_id.clone() {
+        return Some(scoped);
+    }
+    let merchants = state.merchants.read().await;
+    let mut owned: Vec<&miraclepay_domain::merchant::Merchant> = merchants
+        .values()
+        .filter(|merchant| merchant.owner_user_id == auth.user_id)
+        .collect();
+    owned.sort_by_key(|merchant| merchant.created_at);
+    owned.first().map(|merchant| merchant.id.clone())
 }
 
 fn csv_escape(field: &str) -> String {
@@ -284,9 +316,16 @@ fn csv_escape(field: &str) -> String {
 pub async fn export_transactions_csv(
     auth: AuthUser,
     State(state): State<AppState>,
-    Query(query): Query<ExportQuery>,
+    ApiQuery(query): ApiQuery<ExportQuery>,
 ) -> Result<impl IntoResponse, ApiError> {
-    if !merchant_owned(&state, &auth, &query.merchant_id).await {
+    let merchant_id = default_merchant_id(&state, &auth, query.merchant_id)
+        .await
+        .ok_or_else(|| {
+            ApiError::Unprocessable(
+                "merchant_id is required and the caller has no merchant".to_string(),
+            )
+        })?;
+    if !merchant_owned(&state, &auth, &merchant_id).await {
         return Err(ApiError::Forbidden("forbidden".to_string()));
     }
     let mut rows = vec!["id,created_at,gateway,amount_minor,currency,status,reference".to_string()];
@@ -295,7 +334,7 @@ pub async fn export_transactions_csv(
         .read()
         .await
         .values()
-        .filter(|t| t.merchant_id == query.merchant_id)
+        .filter(|t| t.merchant_id == merchant_id)
         .cloned()
         .collect();
     txs.sort_by_key(|t| t.created_at);
@@ -335,16 +374,24 @@ pub async fn export_transactions_csv(
 #[derive(Debug, Deserialize)]
 pub struct SearchQuery {
     pub q: String,
-    pub merchant_id: String,
+    /// v0.0.7: optional — defaults like [`ExportQuery::merchant_id`].
+    pub merchant_id: Option<String>,
 }
 
 /// `GET /search?q=&merchant_id=`
 pub async fn search(
     auth: AuthUser,
     State(state): State<AppState>,
-    Query(query): Query<SearchQuery>,
+    ApiQuery(query): ApiQuery<SearchQuery>,
 ) -> Result<Json<Value>, ApiError> {
-    if !merchant_owned(&state, &auth, &query.merchant_id).await {
+    let merchant_id = default_merchant_id(&state, &auth, query.merchant_id)
+        .await
+        .ok_or_else(|| {
+            ApiError::Unprocessable(
+                "merchant_id is required and the caller has no merchant".to_string(),
+            )
+        })?;
+    if !merchant_owned(&state, &auth, &merchant_id).await {
         return Err(ApiError::Forbidden("forbidden".to_string()));
     }
     let needle = query.q.trim().to_lowercase();
@@ -358,7 +405,7 @@ pub async fn search(
         .read()
         .await
         .values()
-        .filter(|t| t.merchant_id == query.merchant_id)
+        .filter(|t| t.merchant_id == merchant_id)
         .filter(|t| {
             t.id.to_lowercase().contains(&needle)
                 || t.reference
@@ -374,7 +421,7 @@ pub async fn search(
         .read()
         .await
         .values()
-        .filter(|l| l.merchant_id == query.merchant_id)
+        .filter(|l| l.merchant_id == merchant_id)
         .filter(|l| {
             l.slug.to_lowercase().contains(&needle) || l.title.to_lowercase().contains(&needle)
         })
@@ -386,7 +433,7 @@ pub async fn search(
         .read()
         .await
         .values()
-        .filter(|i| i.merchant_id == query.merchant_id)
+        .filter(|i| i.merchant_id == merchant_id)
         .filter(|i| {
             i.id.to_lowercase().contains(&needle) || i.number.to_lowercase().contains(&needle)
         })
@@ -414,7 +461,7 @@ pub async fn test_gateway(
     auth: AuthUser,
     State(state): State<AppState>,
     Path(provider): Path<String>,
-    Json(req): Json<TestGatewayReq>,
+    ApiJson(req): ApiJson<TestGatewayReq>,
 ) -> Result<Json<Value>, ApiError> {
     if !merchant_owned(&state, &auth, &req.merchant_id).await {
         return Err(ApiError::Forbidden("forbidden".to_string()));

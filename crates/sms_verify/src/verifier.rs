@@ -82,6 +82,18 @@ pub fn parse_incoming(sms: &IncomingSms) -> Result<ParsedSms, SmsParseError> {
     let gateway = detect_bd_gateway(&sms.sender, &sms.body)
         .or_else(|| detect_in_pk_gateway(&sms.sender, &sms.body));
 
+    // v0.0.7: a BRAC Bank *debit* alert reports money LEAVING the
+    // merchant's account — it is not a payer payment and must never
+    // settle one (the brac-bank-sms plugin applies the same rule).
+    // Now that the native template extracts the Ref No, this guard
+    // keeps debit alerts non-payments.
+    if gateway == Some(GatewayId::BracBank) {
+        let lower = sms.body.to_ascii_lowercase();
+        if lower.contains("debited") && !lower.contains("credited") {
+            return Err(SmsParseError::NotAPaymentSms);
+        }
+    }
+
     let amount_minor = extract_amount_minor(&sms.body);
     let trx_id = extract_trx_id(&sms.body);
 

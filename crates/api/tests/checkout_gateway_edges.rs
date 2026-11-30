@@ -698,19 +698,28 @@ async fn submit_gateway_null_and_blank_keep_creation_gateway() {
 }
 
 #[tokio::test]
-async fn submit_invalid_gateway_on_processing_transaction_is_409_not_400() {
+async fn submit_on_processing_transaction_is_accepted_since_v007() {
+    // v0.0.7 (audit F5): checkout submit accepts Processing
+    // transactions (payments created via POST /payments live there)
+    // — the submit records sender/TrxID and stays Processing. This
+    // replaces the pre-v0.0.7 expectation of 409 on a second submit.
     let app = app();
     let (_t, _m, tx) = bkash_nagad_pending(&app, "edge-409@example.com").await;
 
     let (status, body) = submit(&app, &tx, SHARED_TRX, Some("bkash")).await;
     assert_eq!(status, StatusCode::OK, "first submit: {body}");
 
-    // The transaction is now Processing: the status check runs
-    // before gateway validation, so even a bogus gateway is a 409.
+    // A valid re-submit on the Processing transaction succeeds.
+    let (status, body) = submit(&app, &tx, SHARED_TRX, Some("bkash")).await;
+    assert_eq!(status, StatusCode::OK, "second submit: {body}");
+    assert_eq!(body["transaction"]["status"], json!("processing"));
+
+    // Gateway validation now runs for Processing transactions too:
+    // a bogus gateway is a 400, not a 409.
     let (status, body) = submit(&app, &tx, SHARED_TRX, Some("bogus-gateway")).await;
     assert_eq!(
         status,
-        StatusCode::CONFLICT,
-        "second submit with invalid gateway must be 409: {body}"
+        StatusCode::BAD_REQUEST,
+        "submit with invalid gateway on processing tx must be 400: {body}"
     );
 }

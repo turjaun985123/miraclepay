@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 use miraclepay_domain::money::{Currency, Money};
 
 use crate::auth_middleware::AuthUser;
-use crate::dto::ApiError;
+use crate::dto::{ApiError, ApiQuery};
 use crate::state::AppState;
 
 /// `GET /fx/rates` — the configured FX table (public display data).
@@ -45,7 +45,7 @@ pub struct ConvertQuery {
 pub async fn convert(
     _auth: AuthUser,
     State(state): State<AppState>,
-    Query(query): Query<ConvertQuery>,
+    ApiQuery(query): ApiQuery<ConvertQuery>,
 ) -> Result<Json<Value>, ApiError> {
     let from = Currency::from_code(&query.from.to_uppercase())
         .ok_or_else(|| ApiError::BadRequest(format!("unknown currency: {}", query.from)))?;

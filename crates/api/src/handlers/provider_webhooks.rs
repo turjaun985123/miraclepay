@@ -42,7 +42,7 @@ use sha2::Sha256;
 
 use miraclepay_domain::transaction::TxStatus;
 
-use crate::dto::ApiError;
+use crate::dto::{ApiError, ApiJson};
 use crate::state::AppState;
 
 type HmacSha256 = Hmac<Sha256>;
@@ -592,7 +592,7 @@ pub async fn paypal_webhook(
 /// `POST /api/v1/callbacks/bkash` (Wave 82).
 pub async fn bkash_callback(
     State(state): State<AppState>,
-    Json(body): Json<Value>,
+    ApiJson(body): ApiJson<Value>,
 ) -> Result<impl IntoResponse, ApiError> {
     use miraclepay_gateways::bkash_tokenized::BkashTokenizedConfig;
     use miraclepay_gateways::transport as gateway_transport;

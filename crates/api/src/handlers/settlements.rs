@@ -29,7 +29,7 @@ use miraclepay_domain::settlement::{Settlement, SettlementStatus};
 use serde::Serialize;
 
 use crate::auth_middleware::AuthUser;
-use crate::dto::ApiError;
+use crate::dto::{ApiError, ApiJson, ApiQuery};
 use crate::state::AppState;
 
 /// Serialised (snake_case) form of a settlement status, used for
@@ -110,7 +110,7 @@ pub struct ListSettlementsQuery {
 pub async fn list_settlements(
     auth: AuthUser,
     State(state): State<AppState>,
-    Query(query): Query<ListSettlementsQuery>,
+    ApiQuery(query): ApiQuery<ListSettlementsQuery>,
 ) -> Result<Json<Vec<SettlementView>>, ApiError> {
     let settlements = state.settlements.read().await;
     let mut items: Vec<Settlement> = Vec::new();
@@ -185,7 +185,7 @@ pub struct RunSettlementsReq {
 pub async fn run_settlements(
     auth: AuthUser,
     State(state): State<AppState>,
-    Json(req): Json<RunSettlementsReq>,
+    ApiJson(req): ApiJson<RunSettlementsReq>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     if req.period_end <= req.period_start {
         return Err(ApiError::BadRequest(
@@ -302,7 +302,7 @@ pub async fn pay_settlement(
     auth: AuthUser,
     State(state): State<AppState>,
     Path(id): Path<String>,
-    Json(req): Json<PaySettlementReq>,
+    ApiJson(req): ApiJson<PaySettlementReq>,
 ) -> Result<Json<Settlement>, ApiError> {
     if !auth.is_admin() {
         return Err(ApiError::Forbidden("admin only".to_string()));

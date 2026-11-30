@@ -22,7 +22,7 @@ use miraclepay_domain::transaction::TxStatus;
 use miraclepay_domain::webhook::WebhookEvent;
 
 use crate::auth_middleware::AuthUser;
-use crate::dto::ApiError;
+use crate::dto::{ApiError, ApiJson};
 use crate::plugins;
 use crate::state::AppState;
 
@@ -153,7 +153,7 @@ pub async fn put_plugin_config(
     auth: AuthUser,
     State(state): State<AppState>,
     Path(id): Path<String>,
-    Json(config): Json<Value>,
+    ApiJson(config): ApiJson<Value>,
 ) -> Result<Json<Value>, ApiError> {
     require_admin(&auth)?;
     if !config.is_object() {
@@ -229,7 +229,7 @@ const MAX_PLUGIN_UNCOMPRESSED_BYTES: u64 = 25 * 1024 * 1024;
 pub async fn install_plugin(
     auth: AuthUser,
     State(state): State<AppState>,
-    Json(req): Json<InstallPluginReq>,
+    ApiJson(req): ApiJson<InstallPluginReq>,
 ) -> Result<Json<Value>, ApiError> {
     require_admin(&auth)?;
     if !req.filename.to_ascii_lowercase().ends_with(".zip") {
@@ -442,7 +442,7 @@ pub async fn invoke_plugin(
     auth: AuthUser,
     State(state): State<AppState>,
     Path(id): Path<String>,
-    Json(req): Json<InvokeReq>,
+    ApiJson(req): ApiJson<InvokeReq>,
 ) -> Result<Json<Value>, ApiError> {
     require_admin(&auth)?;
     let plugins = state.plugins.read().await;
@@ -482,6 +482,55 @@ pub async fn plugin_logs(
         .map(|e| e.drain_logs())
         .unwrap_or_default();
     Ok(Json(json!({"logs": logs})))
+}
+
+/// `POST /transactions/:id/confirm` — merchant-facing confirm for
+/// plugin-lane gateways (v0.0.7, audit F5): the merchant who owns
+/// the transaction confirms receipt through the plugin gateway's
+/// `confirm_payment` operation, then the normal verify path
+/// settles the transaction. Previously confirm existed only as an
+/// admin plugin invoke, so plugin-gateway payments could never
+/// settle through the merchant flow. Admin invoke is unchanged.
+pub async fn confirm_transaction(
+    auth: AuthUser,
+    State(state): State<AppState>,
+    Path(tx_id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let tx = state
+        .transactions
+        .read()
+        .await
+        .get(&tx_id)
+        .cloned()
+        .ok_or_else(|| ApiError::NotFound("transaction".to_string()))?;
+    let is_owner = auth.role == "admin"
+        || auth.merchant_id.as_deref() == Some(tx.merchant_id.as_str())
+        || state
+            .merchants
+            .read()
+            .await
+            .get(&tx.merchant_id)
+            .map(|m| m.owner_user_id == auth.user_id)
+            .unwrap_or(false);
+    if !is_owner {
+        return Err(ApiError::Forbidden("forbidden".to_string()));
+    }
+    if !plugins::plugin_provides_gateway(&state, &tx.gateway).await {
+        return Err(ApiError::BadRequest(format!(
+            "gateway {} is not a plugin gateway; use the verify path",
+            tx.gateway
+        )));
+    }
+    let provider_ref = tx
+        .provider_trx_id
+        .clone()
+        .ok_or_else(|| ApiError::BadRequest("transaction has no provider reference".to_string()))?;
+    plugins::plugin_confirm(&state, &tx.gateway, &provider_ref)
+        .await
+        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    // Confirm recorded by the plugin: settle through the same
+    // verify path the native gateways use.
+    verify_transaction(auth, State(state), Path(tx_id)).await
 }
 
 /// `POST /transactions/:id/verify` — merchant-triggered

@@ -46,7 +46,7 @@ use miraclepay_domain::{
 
 use miraclepay_plugin_spi::PluginKind;
 
-use crate::{auth_middleware::AuthUser, dto::ApiError, state::AppState};
+use crate::{auth_middleware::AuthUser, dto::ApiError, dto::ApiJson, state::AppState};
 
 /// Request body for [`update_merchant`].
 ///
@@ -167,7 +167,7 @@ pub async fn update_merchant(
     auth: AuthUser,
     State(state): State<AppState>,
     Path(id): Path<String>,
-    Json(update): Json<UpdateReq>,
+    ApiJson(update): ApiJson<UpdateReq>,
 ) -> Result<Json<Merchant>, ApiError> {
     // Validate the supplied fields before touching stored state, so
     // a rejected update is never partially applied.

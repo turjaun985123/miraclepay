@@ -401,7 +401,7 @@ const ROUTES: &[(&str, &[&str], &str, &str, bool)] = &[
     (
         "/api/v1/settlements/{id}/pay",
         &["post"],
-        "Record a settlement payout",
+        "Record a settlement payout (admin only)",
         "Settlements",
         true,
     ),
@@ -695,8 +695,15 @@ const ROUTES: &[(&str, &[&str], &str, &str, bool)] = &[
     (
         "/api/v1/sms/parse",
         &["post"],
-        "Preview SMS parsing",
+        "Preview SMS parsing (device key: x-device-key header, payments_write scope)",
         "SMS",
+        false,
+    ),
+    (
+        "/api/v1/transactions/{id}/confirm",
+        &["post"],
+        "Confirm a plugin-gateway payment as its merchant (v0.0.7)",
+        "Transactions",
         true,
     ),
     (
@@ -878,6 +885,11 @@ pub fn spec() -> Value {
             if *auth {
                 op.insert("security".to_string(), json!([{ "bearerAuth": [] }]));
             }
+            // v0.0.7: the SMS surfaces authenticate with the device
+            // key, not a bearer JWT (audit F6).
+            if path == "/api/v1/sms" || path == "/api/v1/sms/parse" {
+                op.insert("security".to_string(), json!([{ "deviceKey": [] }]));
+            }
             op.insert(
                 "responses".to_string(),
                 json!({
@@ -941,6 +953,12 @@ pub fn spec() -> Value {
                     "scheme": "bearer",
                     "bearerFormat": "JWT",
                     "description": "JWT from POST /api/v1/auth/login. The SMS ingest endpoint instead uses the x-device-key header with a merchant API key."
+                },
+                "deviceKey": {
+                    "type": "apiKey",
+                    "in": "header",
+                    "name": "x-device-key",
+                    "description": "Merchant API key (raw value) presented by the Android SMS forwarder. The key MUST carry the payments_write scope (or full_access); test keys (mp_test_) are accepted only on sandbox instances."
                 }
             }
         }
@@ -1060,7 +1078,7 @@ mod tests {
         // Challenge Wave 8 added GET /admin/update-check (1).
         // If you add a route, add it to ROUTES above and update
         // this number.
-        assert_eq!(operation_count(), 137);
+        assert_eq!(operation_count(), 138);
     }
 
     #[test]

@@ -32,7 +32,7 @@ use miraclepay_domain::transaction::Transaction;
 use miraclepay_domain::user::User;
 
 use crate::auth_middleware::AuthUser;
-use crate::dto::ApiError;
+use crate::dto::{ApiError, ApiJson, ApiQuery};
 use crate::state::AppState;
 
 /// Default page size for the list endpoints when the caller does not
@@ -184,7 +184,7 @@ pub async fn dispatch_notifications(
 pub async fn fraud_flagged(
     State(state): State<AppState>,
     auth: AuthUser,
-    Query(page): Query<crate::pagination::PageQuery>,
+    ApiQuery(page): ApiQuery<crate::pagination::PageQuery>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require_admin(&auth)?;
     let assessments = state.risk_assessments.read().await;
@@ -226,7 +226,7 @@ pub struct AnalyticsQuery {
 pub async fn platform_analytics(
     State(state): State<AppState>,
     auth: AuthUser,
-    Query(query): Query<AnalyticsQuery>,
+    ApiQuery(query): ApiQuery<AnalyticsQuery>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require_admin(&auth)?;
     let days = query.days.unwrap_or(30).clamp(1, 90);
@@ -251,7 +251,7 @@ pub async fn platform_analytics(
 pub async fn list_users(
     State(state): State<AppState>,
     auth: AuthUser,
-    Query(query): Query<LimitQuery>,
+    ApiQuery(query): ApiQuery<LimitQuery>,
 ) -> Result<Json<Vec<User>>, ApiError> {
     require_admin(&auth)?;
 
@@ -311,7 +311,7 @@ pub async fn set_merchant_status(
     State(state): State<AppState>,
     auth: AuthUser,
     Path(id): Path<String>,
-    Json(req): Json<StatusReq>,
+    ApiJson(req): ApiJson<StatusReq>,
 ) -> Result<Json<Merchant>, ApiError> {
     require_admin(&auth)?;
     let new_status = parse_merchant_status(&req.status)?;
@@ -389,7 +389,7 @@ pub struct AuditQuery {
 pub async fn list_audit(
     State(state): State<AppState>,
     auth: AuthUser,
-    Query(query): Query<AuditQuery>,
+    ApiQuery(query): ApiQuery<AuditQuery>,
 ) -> Result<Json<Vec<AuditEntry>>, ApiError> {
     require_admin(&auth)?;
 
@@ -459,7 +459,7 @@ pub struct AdminTransactionsQuery {
 pub async fn list_admin_transactions(
     State(state): State<AppState>,
     auth: AuthUser,
-    Query(query): Query<AdminTransactionsQuery>,
+    ApiQuery(query): ApiQuery<AdminTransactionsQuery>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require_admin(&auth)?;
 
@@ -558,7 +558,7 @@ pub struct AdminSmsQuery {
 pub async fn list_admin_sms(
     State(state): State<AppState>,
     auth: AuthUser,
-    Query(query): Query<AdminSmsQuery>,
+    ApiQuery(query): ApiQuery<AdminSmsQuery>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require_admin(&auth)?;
 
@@ -611,7 +611,7 @@ pub struct AdminDisputesQuery {
 pub async fn list_admin_disputes(
     State(state): State<AppState>,
     auth: AuthUser,
-    Query(query): Query<AdminDisputesQuery>,
+    ApiQuery(query): ApiQuery<AdminDisputesQuery>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require_admin(&auth)?;
 
@@ -701,9 +701,17 @@ pub async fn get_settings(
 pub async fn update_settings(
     State(state): State<AppState>,
     auth: AuthUser,
-    Json(new_settings): Json<PlatformSettings>,
+    body: axum::body::Bytes,
 ) -> Result<Json<PlatformSettings>, ApiError> {
+    // v0.0.7 (audit F4): the admin check runs BEFORE the body is
+    // parsed — a non-admin gets 403 even with a malformed body.
+    // The body therefore arrives as raw bytes and is decoded only
+    // after `require_admin` passes; decode failures still answer
+    // in the error envelope.
     require_admin(&auth)?;
+    let new_settings: PlatformSettings = serde_json::from_slice(&body).map_err(|error| {
+        ApiError::Unprocessable(format!("failed to deserialize settings body: {error}"))
+    })?;
 
     if new_settings.default_fee_bps > MAX_FEE_BPS {
         return Err(ApiError::BadRequest(format!(

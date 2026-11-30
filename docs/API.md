@@ -57,7 +57,7 @@ Used by most endpoints in this reference (labelled **JWT** in the tables).
 Authorization: Bearer <jwt>
 ```
 
-- Obtain a token from `POST /api/v1/auth/register` or `POST /api/v1/auth/login`.
+- Obtain a token from `POST /api/v1/auth/login`. `POST /api/v1/auth/register` creates the account and returns only `{id, email, role}` with `201` — it does **not** return a token; log in afterwards to get one (v0.0.7 doc correction).
 - Tokens are HS256 JSON Web Tokens: `base64url(header).base64url(payload).base64url(signature)`, where the signature is HMAC-SHA256 keyed by the server's JWT secret.
 - Claims are `sub` (user ID), `role` (for example `admin`, `merchant`, `staff`, `customer`), an optional `merchant_id` scope, and `exp`.
 - Tokens expire **24 hours** after they are minted. A missing, malformed, wrongly signed, or expired token is rejected with `401`.
@@ -96,9 +96,19 @@ x-device-key: mp_live_<32 hex characters>
 ```
 
 - The server hashes the presented raw key (`hash_key`, SHA-256 hex) and matches it against stored API keys. The raw key is never stored, logged, or echoed back.
-- The key must exist, must not be revoked, and must carry `payments_write` (or `full_access`).
+- **REQUIRED SCOPE:** the key must exist, must not be revoked, and must carry the `payments_write` scope (or `full_access`). A key with any other scope (for example `payments_read`) is rejected with `401` on both SMS endpoints — this is the most common forwarder setup mistake.
 - The key's `merchant_id` is the only merchant the device can act for: an SMS forwarded by one merchant's device can never settle another merchant's payment.
 - Any failure — missing/empty header, unknown key, revoked key, insufficient scope — is `401`.
+
+### 2.5 Rate limits
+
+Requests are rate-limited per client in fixed one-minute windows; exceeding a budget answers `429 {"error":"rate_limited","code":"rate_limited","status":429,"class":…}`:
+
+| Class | Paths | Budget |
+|---|---|---|
+| `auth` | `/api/v1/auth/*` | **10 requests/minute** — deliberately aggressive: credential guessing and repeated failed logins trip it quickly (an unauthenticated probe can therefore see `429` where it would otherwise see `401`) |
+| `sms` | `/api/v1/sms` ingest | 120 requests/minute |
+| general | other `/api/v1/*` | 600 requests/minute |
 
 ### 2.4 Public endpoints
 
@@ -189,7 +199,7 @@ Gateway IDs are lowercase strings: `bkash`, `nagad`, `rocket`, `upay`, `surecash
 |---|---|---|---|
 | GET | `/api/v1/gateways` | Public | List all gateways with ID, display name, and primary country / `GLOBAL`. |
 | GET | `/api/v1/merchants/{id}/gateways` | JWT | List the merchant's gateway configurations (secrets are masked in the view). |
-| PUT | `/api/v1/merchants/{id}/gateways` | JWT | Create or replace (upsert) one gateway configuration for the merchant; the body is a gateway config naming the gateway. |
+| PUT | `/api/v1/merchants/{id}/gateways` | JWT | Create or replace (upsert) one gateway configuration for the merchant; the body is a gateway config naming the gateway. **Required body fields:** `gateway`, `sandbox` (boolean — `true` for sandbox/test credentials, `false` for live), `enabled`; `merchant_number` is the receiving wallet/account number payers send to, `api_key`/`api_secret`/`extra` carry credentials where the gateway needs them. |
 | DELETE | `/api/v1/merchants/{id}/gateways/{gateway}` | JWT | Delete the merchant's configuration for that gateway. |
 | GET | `/api/v1/merchants/{id}/gateways/status` | JWT | Configured vs. unconfigured gateway IDs for the merchant, in canonical gateway order. |
 
@@ -217,7 +227,7 @@ The PipraPay-style flow: create a charge, redirect the payer to its `checkout_ur
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| POST | `/api/v1/payment-links` | JWT | Create a payment link for a merchant the caller owns. Body includes `merchant_id` and `title`; the title is slugified into the public slug. The amount may be fixed or open. |
+| POST | `/api/v1/payment-links` | JWT | Create a payment link for a merchant the caller owns. **Required body fields:** `merchant_id`, `title`, `currency`, `collect_phone` (boolean), `collect_email` (boolean); `amount_minor` fixes the amount (omit for an open-amount link), `description`, `max_uses`, `expires_at`/`expires_in_hours` are optional. The title is slugified into the public slug. |
 | GET | `/api/v1/payment-links` | JWT | List payment links; optional `merchant_id` filter. |
 | GET | `/api/v1/payment-links/{id}` | JWT | Get one payment link. |
 | POST | `/api/v1/payment-links/{id}/deactivate` | JWT | Deactivate a payment link so its public page no longer accepts payment. |
@@ -233,7 +243,7 @@ So a payer knows where to send the money, the two public read endpoints above ex
 | `receiving_number` | `GET /api/v1/checkout/{id}` | `string \| null` | The receiving number for **the transaction's (selected) gateway**. `null` when the merchant has not configured an exposable receiving number for that gateway. |
 | `receiving_numbers` | `GET /api/v1/payment-links/public/{slug}` **and** `GET /api/v1/checkout/{id}` | array of `{gateway, number}` | One entry per **offered** gateway that has an exposable receiving number (on checkout this list powers the gateway picker), for example `{"gateway": "bkash", "number": "01…"}`. Offered gateways **without** a configured number are omitted entirely (never listed with a `null` number); the array is empty when no offered gateway has one. |
 
-> **Exposure rule (all surfaces):** a number is exposable only when the gateway is a number-based manual gateway (bkash, nagad, rocket, upay, surecash, upi, paytm, phonepe, easypaisa, jazzcash, manual), its config is **enabled**, the stored number is non-blank, and it passes the gateway adapter's own identifier validation. Credential gateways (stripe, paypal, razorpay) never expose a number, even if one is stored. These are published pay-to addresses, so listing every offered gateway's number is payer-safe.
+> **Exposure rule (all surfaces):** a number is exposable only when the gateway is a number-based manual/SMS gateway (bkash, nagad, rocket, upay, surecash, cellfin, tap, okwallet, ibbl, dbblbank, bracbank, agrani, upi, paytm, phonepe, easypaisa, jazzcash, manual — v0.0.7: cellfin/tap/okwallet and the four bank adapters were added; their configured numbers are the payer's destination by design), its config is **enabled**, the stored number is non-blank, and it passes the gateway adapter's own identifier validation. Credential gateways (stripe, paypal, razorpay) never expose a number, even if one is stored. These are published pay-to addresses, so listing every offered gateway's number is payer-safe.
 
 > **Security note:** only the receiving number is public. Gateway credentials — `api_key`, `api_secret`, and the rest of the gateway config (`extra`) — are **never** part of any public response, including the two endpoints above. The masked gateway views returned to authenticated merchant endpoints are unchanged.
 
@@ -258,18 +268,32 @@ Invoice statuses: `draft`, `sent`, `paid`, `overdue`, `cancelled`, `void`.
 | GET | `/api/v1/transactions/{id}` | JWT or API key (`payments_read`) | Get one transaction. |
 | POST | `/api/v1/transactions/{id}/refunds` | JWT or API key (`refunds_write`) | Create a refund against a transaction. Body: optional `amount_minor` (omit for the full remaining refundable amount) and optional `reason`. Queues a `payment.refunded` webhook event. |
 | GET | `/api/v1/refunds` | JWT | List refunds; optional `merchant_id` filter, owner-scoped for non-admins. |
+| POST | `/api/v1/transactions/{id}/confirm` | JWT | **v0.0.7:** merchant-facing confirm for plugin-lane gateways (e.g. `manual_bank_transfer`): invokes the plugin gateway's `confirm_payment` for the caller's own transaction, then settles through the verify path. (Admins can still confirm via `POST /api/v1/admin/plugins/{id}/invoke`.) |
+| POST | `/api/v1/transactions/{id}/verify` | JWT | Ask the transaction's gateway (native or plugin lane) to verify its provider reference; settles on a confirmed, amount-matching result. |
+
+> **Over-refund rule (v0.0.7):** the sum of a payment's refunds in `pending`, `processing` or `succeeded` states plus a new refund may not exceed the payment amount; an excess refund is rejected with `422` in the error envelope, on both refund entry points (this table and the charges façade).
+
+### 4.8.1 Disputes & Settlements
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| POST | `/api/v1/disputes` | JWT | Open a dispute on a completed transaction. **Required body fields:** `transaction_id`, `reason` — one of the enum values `fraudulent`, `product_not_received`, `duplicate`, `credit_not_processed`, `other` (free text is rejected with `422`) — and `amount_minor` (the disputed amount in minor units). |
+| GET | `/api/v1/disputes` | JWT | List the caller's disputes. |
+| GET | `/api/v1/disputes/{id}` | JWT | Get one dispute. |
+| POST | `/api/v1/settlements/run` | JWT | Run settlements for a period. Required: `merchant_id`, `period_start`, `period_end`. |
+| POST | `/api/v1/settlements/{id}/pay` | **Admin** | Record a settlement payout. **Admin-only** (the owning merchant gets `403`). |
 
 ### 4.9 Webhooks
 
-Management endpoints only — actual delivery is performed by the background worker (see §5).
+Management endpoints plus delivery status. Actual delivery is performed by the **API process itself** (v0.0.7: a background executor in the API drains pending deliveries every ~2 s, signs with the endpoint's `secret`, retries with backoff, and dead-letters after the configured max attempts; the standalone worker binary hosts the job engines but does not deliver). See §5.
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | GET | `/api/v1/webhooks/events` | JWT | List webhook events for merchants the caller owns (admins: all). Newest first, capped at 100; optional `merchant_id` filter. |
 | GET | `/api/v1/webhooks/deliveries` | JWT | List webhook deliveries visible to the caller; optional `event_id` filter. |
-| POST | `/api/v1/webhooks/events/{id}/redeliver` | JWT | Queue a fresh delivery attempt for an existing event (the merchant must have a webhook URL configured). Returns `202`; this enqueues, it does not itself POST to the merchant. |
+| POST | `/api/v1/webhooks/events/{id}/redeliver` | JWT | Queue a fresh delivery for an existing event (the merchant must have a webhook URL configured). Returns `202`; the API-process executor picks the queued delivery up within ~2 s and POSTs it. |
 | POST | `/api/v1/webhooks/test-signature` | JWT | Check a signature without delivering anything. Body: `{secret, payload, signature}`; returns `{"valid": true|false}` — `false` also for malformed signatures. |
-| GET | `/api/v1/webhooks/endpoints` | JWT or API key (`webhooks_manage`) | List the caller's merchants' webhook endpoints (Challenge Wave 6); optional `merchant_id` filter. An endpoint is `{id, merchant_id, url, events, active, created_at}`; an empty `events` list means *all* events. |
+| GET | `/api/v1/webhooks/endpoints` | JWT or API key (`webhooks_manage`) | List the caller's merchants' webhook endpoints (Challenge Wave 6); optional `merchant_id` filter. An endpoint is `{id, merchant_id, url, events, active, secret, created_at}` — `secret` (`whsec_…`) is generated at creation and returned on these owner-authenticated surfaces so receivers can verify delivery signatures (v0.0.7); an empty `events` list means *all* events. |
 | POST | `/api/v1/webhooks/endpoints` | JWT or API key (`webhooks_manage`) | Create an endpoint. Body: `{merchant_id, url, events?, active?}`. The URL must start with `http://` or `https://`; every entry of `events` must be one of the 12 catalogue types (§5.3) — anything else is `400`. Returns `201`. |
 | PUT | `/api/v1/webhooks/endpoints/{id}` | JWT or API key (`webhooks_manage`) | Update an endpoint's `url`, `events`, and/or `active`; omitted fields keep their stored values. Other merchants' endpoints are `404`. |
 | DELETE | `/api/v1/webhooks/endpoints/{id}` | JWT or API key (`webhooks_manage`) | Delete an endpoint. When a merchant's last endpoint is deleted, its legacy `webhook_url` (below) becomes the delivery destination again. |

@@ -63,8 +63,11 @@ fn amount_re() -> &'static Regex {
 fn balance_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
+        // v0.0.7: BRAC Bank alerts abbreviate the available balance
+        // as `Avl Bal: BDT 25,300.50` — accept that label alongside
+        // the full `Balance` wording.
         let pattern = format!(
-            r"(?i)balance\s*[:\-]?\s*(?:is\s+)?{currency}?\s*(?P<bal>{num})",
+            r"(?i)(?:balance|avl\.?\s*bal\.?)\s*[:\-]?\s*(?:is\s+)?{currency}?\s*(?P<bal>{num})",
             currency = CURRENCY,
             num = NUM,
         );
@@ -78,7 +81,7 @@ fn trx_id_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
         Regex::new(
-            r"(?i)(?:trx\s*id|transaction\s*id|trans\s*id|txn\s*id|upi\s*ref(?:erence)?|tid|ref(?:erence)?\s*id|utr)(?:\s*(?:no|number)\.?)?\s*[:#\-.]?\s*([A-Za-z0-9]{6,24})",
+            r"(?i)(?:trx\s*id|transaction\s*id|trans\s*id|txn\s*id|upi\s*ref(?:erence)?|tid|ref(?:erence)?\s*id|ref\s*no\.?|utr)(?:\s*(?:no|number)\.?)?\s*[:#\-.]?\s*([A-Za-z0-9]{6,24})",
         )
         .expect("trx id pattern is a valid regex")
     })
@@ -99,7 +102,7 @@ fn phone_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
         Regex::new(
-            r"(?:^|[^0-9])(\+8801[3-9][0-9]{8}|\+91[6-9][0-9]{9}|8801[3-9][0-9]{8}|01[3-9][0-9]{8}|03[0-9]{9}|[6-9][0-9]{9})(?:[^0-9]|$)",
+            r"(?:^|[^0-9])(\+8801[3-9][0-9]{8}|\+91[6-9][0-9]{9}|8801[3-9][0-9]{8}|01[3-9][0-9]{4}-[0-9]{6}|01[3-9][0-9]{8}|03[0-9]{9}|[6-9][0-9]{9})(?:[^0-9]|$)",
         )
         .expect("phone pattern is a valid regex")
     })
@@ -265,7 +268,10 @@ pub fn extract_trx_id(body: &str) -> Option<String> {
 /// * `"no phone in this text"` → `None`
 pub fn extract_phone(body: &str) -> Option<String> {
     let caps = phone_re().captures(body)?;
-    Some(caps.get(1)?.as_str().to_string())
+    // v0.0.7: several BD gateways print the payer number hyphenated
+    // (`01712-345678`); normalise to the plain digit form so the
+    // sender number is present and comparable.
+    Some(caps.get(1)?.as_str().replace('-', ""))
 }
 
 // ---------------------------------------------------------------------------
@@ -589,6 +595,28 @@ mod tests {
         assert_eq!(extract_trx_id(body), Some("PKTX88Q21Z".to_string()));
         assert_eq!(extract_phone(body), Some("03219876543".to_string()));
         assert_eq!(extract_balance_minor(body), Some(4550000));
+    }
+
+    #[test]
+    fn hyphenated_bd_sender_number_is_extracted_normalised() {
+        // v0.0.7 regression (audit F-4): Nagad/Rocket/Upay/Cellfin/
+        // Tap/OK Wallet templates print the payer number hyphenated.
+        assert_eq!(
+            extract_phone("You have received Tk 1,250.00 from 01712-345678. TrxID: NAG7X2K9P1"),
+            Some("01712345678".to_string())
+        );
+    }
+
+    #[test]
+    fn brac_ref_no_and_avl_bal_are_extracted() {
+        // v0.0.7 regression (audit F-5): the native BRAC template
+        // missed both the Ref No transaction id and the Avl Bal
+        // balance.
+        let body = "Your A/C **1234 has been credited with BDT 5,000.00 on 26-Nov-2026 14:32. \
+                    Ref No: FT26330123456. Avl Bal: BDT 25,300.50. - BRAC BANK";
+        assert_eq!(extract_trx_id(body), Some("FT26330123456".to_string()));
+        assert_eq!(extract_balance_minor(body), Some(2530050));
+        assert_eq!(extract_amount_minor(body), Some(500000));
     }
 
     #[test]

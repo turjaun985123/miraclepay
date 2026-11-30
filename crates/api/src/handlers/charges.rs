@@ -27,7 +27,7 @@ use miraclepay_domain::api_key::ApiScope;
 use miraclepay_domain::transaction::Transaction;
 
 use crate::auth_middleware::AuthUser;
-use crate::dto::ApiError;
+use crate::dto::{ApiError, ApiJson};
 use crate::key_auth::resolve_caller;
 use crate::state::AppState;
 
@@ -125,7 +125,7 @@ pub async fn create_charge(
     auth: Option<AuthUser>,
     headers: HeaderMap,
     State(state): State<AppState>,
-    Json(req): Json<CreateChargeReq>,
+    ApiJson(req): ApiJson<CreateChargeReq>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let auth = resolve_caller(&state, auth, &headers, ApiScope::PaymentsWrite).await?;
     let (_, body) = create_payment(
@@ -170,7 +170,7 @@ pub async fn refund_charge(
     headers: HeaderMap,
     State(state): State<AppState>,
     Path(id): Path<String>,
-    Json(req): Json<ChargeRefundReq>,
+    ApiJson(req): ApiJson<ChargeRefundReq>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let auth = resolve_caller(&state, auth, &headers, ApiScope::RefundsWrite).await?;
     let tx = load_owned_charge(&state, &auth, &id).await?;

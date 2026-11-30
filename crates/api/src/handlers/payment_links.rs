@@ -36,7 +36,7 @@ use miraclepay_domain::payment_link::{slugify, PaymentLink};
 use miraclepay_domain::transaction::{Transaction, TxStatus};
 
 use crate::auth_middleware::AuthUser;
-use crate::dto::ApiError;
+use crate::dto::{ApiError, ApiJson, ApiQuery};
 use crate::state::AppState;
 
 // ---------------------------------------------------------------------------
@@ -291,7 +291,7 @@ fn map_link_use_error(error: DomainError) -> ApiError {
 pub async fn create_link(
     auth: AuthUser,
     State(state): State<AppState>,
-    Json(req): Json<CreateLinkRequest>,
+    ApiJson(req): ApiJson<CreateLinkRequest>,
 ) -> Result<(StatusCode, Json<PaymentLink>), ApiError> {
     if req.title.trim().is_empty() {
         return Err(ApiError::BadRequest("title must not be empty".to_string()));
@@ -367,7 +367,7 @@ pub async fn create_link(
 pub async fn list_links(
     auth: AuthUser,
     State(state): State<AppState>,
-    Query(query): Query<ListLinksQuery>,
+    ApiQuery(query): ApiQuery<ListLinksQuery>,
 ) -> Result<Json<Vec<PaymentLink>>, ApiError> {
     let links = state.payment_links.read().await;
     let mut out: Vec<PaymentLink> = links
@@ -625,7 +625,7 @@ pub async fn public_link(
 pub async fn pay_link(
     State(state): State<AppState>,
     Path(slug): Path<String>,
-    Json(req): Json<PayLinkRequest>,
+    ApiJson(req): ApiJson<PayLinkRequest>,
 ) -> Result<(StatusCode, Json<PayLinkResponse>), ApiError> {
     if req.gateway.trim().is_empty() {
         return Err(ApiError::BadRequest(
@@ -691,6 +691,29 @@ pub async fn pay_link(
         transactions.insert(id.clone(), transaction.clone());
     }
     state.assess_risk(&transaction).await;
+
+    // v0.0.7 (audit F8): payment-link pays emit `payment.created`
+    // exactly like `POST /payments` does — subscribers must see
+    // every new payment, however it was created.
+    state
+        .record_webhook_event(miraclepay_domain::webhook::WebhookEvent {
+            id: miraclepay_domain::ids::webhook_event_id(),
+            merchant_id: transaction.merchant_id.clone(),
+            event_type: "payment.created".to_string(),
+            payload: serde_json::json!({
+                "transaction_id": transaction.id,
+                "merchant_id": transaction.merchant_id,
+                "gateway": transaction.gateway,
+                "amount_minor": transaction.amount.amount_minor,
+                "currency": transaction.amount.currency.code(),
+                "status": transaction.status,
+                "provider_trx_id": transaction.provider_trx_id,
+                "reference": transaction.reference,
+                "via": "payment_link",
+            }),
+            created_at: Utc::now(),
+        })
+        .await;
 
     Ok((
         StatusCode::CREATED,

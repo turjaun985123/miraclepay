@@ -38,7 +38,7 @@ use axum::http::HeaderMap;
 use miraclepay_domain::api_key::ApiScope;
 
 use crate::auth_middleware::AuthUser;
-use crate::dto::ApiError;
+use crate::dto::{ApiError, ApiJson, ApiQuery};
 use crate::key_auth::authenticate_api_key;
 use crate::state::AppState;
 
@@ -284,7 +284,7 @@ pub async fn create_invoice(
     auth: Option<AuthUser>,
     headers: HeaderMap,
     State(state): State<AppState>,
-    Json(req): Json<CreateInvoiceRequest>,
+    ApiJson(req): ApiJson<CreateInvoiceRequest>,
 ) -> Result<Response, ApiError> {
     let auth = resolve_invoice_caller(&state, auth, &headers, true).await?;
     ensure_merchant_owned(&state, &auth, &req.merchant_id).await?;
@@ -351,7 +351,7 @@ pub async fn list_invoices(
     auth: Option<AuthUser>,
     headers: HeaderMap,
     State(state): State<AppState>,
-    Query(query): Query<ListInvoicesQuery>,
+    ApiQuery(query): ApiQuery<ListInvoicesQuery>,
 ) -> Result<Response, ApiError> {
     let auth = resolve_invoice_caller(&state, auth, &headers, false).await?;
     let status_filter = match query.status.as_deref() {
@@ -504,7 +504,7 @@ pub async fn pay_invoice(
     headers: HeaderMap,
     State(state): State<AppState>,
     Path(id): Path<String>,
-    Json(req): Json<PayInvoiceRequest>,
+    ApiJson(req): ApiJson<PayInvoiceRequest>,
 ) -> Result<Response, ApiError> {
     // Challenge Wave 6: a presented credential must resolve with
     // InvoicesWrite (key) or be a valid JWT; with no credential at

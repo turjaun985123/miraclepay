@@ -549,8 +549,8 @@ impl AppState {
         }
     }
 
-    /// Seed the first administrator account, if there are no users
-    /// at all yet.
+    /// Seed the administrator account, unless an admin (or a user
+    /// with the admin email) already exists.
     ///
     /// The seeded account has the display name `"Admin"`, the
     /// [`UserRole::Admin`] role, and a pre-verified email address;
@@ -561,7 +561,15 @@ impl AppState {
     /// very first boot of an empty platform creates the account.
     pub async fn seed_admin(&self, email: &str, password_hash: String) {
         let mut users = self.users.write().await;
-        if !users.is_empty() {
+        // v0.0.7 (audit F1/F2): seed the admin unless a user with
+        // the admin email or an existing admin already exists —
+        // independent of other users. Previously ANY existing user
+        // (e.g. the sandbox demo user, seeded first) suppressed the
+        // admin entirely, leaving every admin route unreachable.
+        if users
+            .values()
+            .any(|user| user.email == email || user.role == UserRole::Admin)
+        {
             return;
         }
 

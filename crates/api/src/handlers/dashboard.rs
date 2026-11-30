@@ -26,7 +26,7 @@ use miraclepay_domain::stats::{compute_stats, DashboardStats};
 use miraclepay_domain::transaction::{Transaction, TxStatus};
 
 use crate::auth_middleware::AuthUser;
-use crate::dto::ApiError;
+use crate::dto::{ApiError, ApiQuery};
 use crate::state::AppState;
 
 /// Shared query for the dashboard aggregate endpoints.
@@ -207,7 +207,7 @@ pub fn aggregate_customers(transactions: &[Transaction]) -> Vec<CustomerSummary>
 pub async fn list_customers(
     auth: AuthUser,
     State(state): State<AppState>,
-    Query(query): Query<ScopeQuery>,
+    ApiQuery(query): ApiQuery<ScopeQuery>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let merchant_ids = scoped_merchant_ids(&state, &auth, query.merchant_id.as_deref()).await?;
     let txs = scoped_transactions(&state, &merchant_ids).await;
@@ -306,7 +306,7 @@ pub fn build_report(
 pub async fn report_summary(
     auth: AuthUser,
     State(state): State<AppState>,
-    Query(query): Query<ScopeQuery>,
+    ApiQuery(query): ApiQuery<ScopeQuery>,
 ) -> Result<Json<ReportSummary>, ApiError> {
     let merchant_ids = scoped_merchant_ids(&state, &auth, query.merchant_id.as_deref()).await?;
     let txs = scoped_transactions(&state, &merchant_ids).await;

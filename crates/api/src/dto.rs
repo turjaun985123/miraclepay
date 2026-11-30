@@ -43,6 +43,19 @@ pub enum ApiError {
     NotFound(String),
     /// The request conflicts with current state — HTTP 409.
     Conflict(String),
+    /// The request was well-formed but failed semantic validation
+    /// — HTTP 422 (v0.0.7: over-refund and other domain-rule
+    /// rejections that are not the caller's syntax fault).
+    Unprocessable(String),
+    /// The named gateway has no configuration for this merchant —
+    /// HTTP 400 with the structured body
+    /// `{"error":"gateway_not_configured","gateway":…,"message":…}`
+    /// (v0.0.7; previously the bare gateway id was returned as the
+    /// error message). Carries `(gateway_id, message)`.
+    GatewayNotConfigured(String, String),
+    /// The request body's media type is not supported — HTTP 415
+    /// (v0.0.7, from the envelope extractor below).
+    UnsupportedMediaType(String),
     /// An unexpected internal failure — HTTP 500. The payload is
     /// logged server-side only; clients see `"internal error"`.
     Internal(String),
@@ -62,6 +75,9 @@ impl ApiError {
             ApiError::Forbidden(_) => "forbidden",
             ApiError::NotFound(_) => "not_found",
             ApiError::Conflict(_) => "conflict",
+            ApiError::Unprocessable(_) => "unprocessable_entity",
+            ApiError::GatewayNotConfigured(..) => "gateway_not_configured",
+            ApiError::UnsupportedMediaType(_) => "unsupported_media_type",
             ApiError::Internal(_) => "internal_error",
         }
     }
@@ -76,6 +92,9 @@ impl ApiError {
             ApiError::Forbidden(_) => StatusCode::FORBIDDEN,
             ApiError::NotFound(_) => StatusCode::NOT_FOUND,
             ApiError::Conflict(_) => StatusCode::CONFLICT,
+            ApiError::Unprocessable(_) => StatusCode::UNPROCESSABLE_ENTITY,
+            ApiError::GatewayNotConfigured(..) => StatusCode::BAD_REQUEST,
+            ApiError::UnsupportedMediaType(_) => StatusCode::UNSUPPORTED_MEDIA_TYPE,
             ApiError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -83,6 +102,22 @@ impl ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
+        // v0.0.7: the gateway-not-configured body is structured so
+        // API clients can tell "configure this gateway" apart from a
+        // generic validation failure.
+        if let ApiError::GatewayNotConfigured(gateway, message) = &self {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({
+                    "error": "gateway_not_configured",
+                    "gateway": gateway,
+                    "message": message,
+                    "code": "gateway_not_configured",
+                    "status": 400,
+                })),
+            )
+                .into_response();
+        }
         let code = self.code();
         let (status, message) = match self {
             ApiError::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
@@ -92,6 +127,13 @@ impl IntoResponse for ApiError {
             ApiError::Forbidden(message) => (StatusCode::FORBIDDEN, message),
             ApiError::NotFound(message) => (StatusCode::NOT_FOUND, message),
             ApiError::Conflict(message) => (StatusCode::CONFLICT, message),
+            ApiError::Unprocessable(message) => (StatusCode::UNPROCESSABLE_ENTITY, message),
+            ApiError::GatewayNotConfigured(..) => {
+                unreachable!("handled before the envelope match")
+            }
+            ApiError::UnsupportedMediaType(message) => {
+                (StatusCode::UNSUPPORTED_MEDIA_TYPE, message)
+            }
             ApiError::Internal(detail) => {
                 // Log the real detail server-side, but never leak
                 // internals to the client.
@@ -145,11 +187,90 @@ impl From<GatewayError> for ApiError {
             GatewayError::Provider(_) | GatewayError::Network(_) => {
                 ApiError::Internal("gateway error".to_string())
             }
-            // NotConfigured, Unsupported, and InvalidConfig are all
-            // problems with how the gateway was asked to operate, so
-            // they are reported as bad requests with the Display
-            // message.
+            // v0.0.7: NotConfigured gets the structured body (see
+            // `ApiError::GatewayNotConfigured`); the gateway error's
+            // payload is the gateway id.
+            GatewayError::NotConfigured(gateway) => ApiError::GatewayNotConfigured(
+                gateway.clone(),
+                format!("gateway not configured: {gateway}"),
+            ),
+            // Unsupported and InvalidConfig are problems with how
+            // the gateway was asked to operate, so they are reported
+            // as bad requests with the Display message.
             other => ApiError::BadRequest(other.to_string()),
+        }
+    }
+}
+
+/// Map an Axum extractor rejection status + text onto the
+/// matching [`ApiError`] variant so every rejection leaves through
+/// the `{error, code, status}` envelope (v0.0.7, audit F3).
+fn rejection_to_api_error(status: StatusCode, message: String) -> ApiError {
+    match status {
+        StatusCode::UNPROCESSABLE_ENTITY => ApiError::Unprocessable(message),
+        StatusCode::UNSUPPORTED_MEDIA_TYPE => ApiError::UnsupportedMediaType(message),
+        StatusCode::UNAUTHORIZED => ApiError::Unauthorized,
+        StatusCode::FORBIDDEN => ApiError::Forbidden(message),
+        StatusCode::NOT_FOUND => ApiError::NotFound(message),
+        StatusCode::CONFLICT => ApiError::Conflict(message),
+        _ => ApiError::BadRequest(message),
+    }
+}
+
+/// JSON body extractor with envelope rejections (v0.0.7).
+///
+/// Identical to `axum::Json` on success; on failure the rejection
+/// (malformed JSON → 400, wrong content type → 415, data errors →
+/// 422) is converted to [`ApiError`] instead of Axum's bare
+/// plain-text body, so the documented error envelope holds for
+/// every API route that uses it.
+pub struct ApiJson<T>(pub T);
+
+#[axum::async_trait]
+impl<T, S> axum::extract::FromRequest<S> for ApiJson<T>
+where
+    T: serde::de::DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = ApiError;
+
+    async fn from_request(
+        req: axum::http::Request<axum::body::Body>,
+        state: &S,
+    ) -> Result<Self, Self::Rejection> {
+        match Json::<T>::from_request(req, state).await {
+            Ok(Json(value)) => Ok(ApiJson(value)),
+            Err(rejection) => Err(rejection_to_api_error(
+                rejection.status(),
+                rejection.body_text(),
+            )),
+        }
+    }
+}
+
+/// Query-string extractor with envelope rejections (v0.0.7) —
+/// the `ApiJson` counterpart for `axum::extract::Query` (missing
+/// required parameters answer 422 in the envelope, not bare text).
+pub struct ApiQuery<T>(pub T);
+
+#[axum::async_trait]
+impl<T, S> axum::extract::FromRequestParts<S> for ApiQuery<T>
+where
+    T: serde::de::DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        state: &S,
+    ) -> Result<Self, Self::Rejection> {
+        match axum::extract::Query::<T>::from_request_parts(parts, state).await {
+            Ok(axum::extract::Query(value)) => Ok(ApiQuery(value)),
+            Err(rejection) => Err(rejection_to_api_error(
+                rejection.status(),
+                rejection.body_text(),
+            )),
         }
     }
 }

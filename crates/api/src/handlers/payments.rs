@@ -55,7 +55,7 @@ async fn resolve_caller(
         None => authenticate_api_key(state, headers, scope).await,
     }
 }
-use crate::dto::ApiError;
+use crate::dto::{ApiError, ApiJson, ApiQuery};
 use crate::state::AppState;
 
 // ---------------------------------------------------------------------------
@@ -167,6 +167,14 @@ fn offered_gateway_ids(state: &AppState, merchant_id: &str) -> Vec<GatewayId> {
 /// `merchant_number` is meaningless and must never be exposed, even
 /// if a stored config carries a value.
 fn receiving_number_exposed(gateway: GatewayId) -> bool {
+    // v0.0.7 (audit F-2): every gateway whose configuration carries
+    // a payer-destination receiving number exposes it — including
+    // Cellfin, Tap, OK Wallet and the four bank adapters (IBBL,
+    // DBBL, BRAC, Agrani), whose numbers were previously hidden on
+    // the public surfaces, leaving those payments unpayable. Only
+    // the credential gateways (Stripe / PayPal / Razorpay) and the
+    // hosted aggregator (SSLCommerz) stay excluded: their
+    // `merchant_number` is not a pay-to address.
     matches!(
         gateway,
         GatewayId::Bkash
@@ -174,6 +182,13 @@ fn receiving_number_exposed(gateway: GatewayId) -> bool {
             | GatewayId::Rocket
             | GatewayId::Upay
             | GatewayId::Surecash
+            | GatewayId::Cellfin
+            | GatewayId::Tap
+            | GatewayId::OkWallet
+            | GatewayId::Ibbl
+            | GatewayId::DbblBank
+            | GatewayId::BracBank
+            | GatewayId::Agrani
             | GatewayId::Upi
             | GatewayId::Paytm
             | GatewayId::Phonepe
@@ -290,7 +305,7 @@ pub async fn create_payment(
     auth: Option<AuthUser>,
     headers: HeaderMap,
     State(state): State<AppState>,
-    Json(req): Json<CreatePaymentReq>,
+    ApiJson(req): ApiJson<CreatePaymentReq>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let auth = resolve_caller(&state, auth, &headers, ApiScope::PaymentsWrite).await?;
     // The merchant must exist …
@@ -376,9 +391,14 @@ pub async fn create_payment(
         None => crate::plugins::plugin_initiate(&state, &req.gateway, &payment_request).await,
     }
     .map_err(|err| match err {
-        // An unconfigured gateway is a fixable request-side
-        // problem, surfaced with the gateway's own message.
-        GatewayError::NotConfigured(message) => ApiError::BadRequest(message),
+        // v0.0.7: an unconfigured gateway answers with the
+        // structured body {"error":"gateway_not_configured",
+        // "gateway":<id>,"message":…} — previously the bare gateway
+        // id was the whole error message.
+        GatewayError::NotConfigured(_) => ApiError::GatewayNotConfigured(
+            req.gateway.trim().to_ascii_lowercase(),
+            format!("gateway not configured: {}", req.gateway.trim()),
+        ),
         other => ApiError::BadRequest(other.to_string()),
     })?;
 
@@ -458,7 +478,7 @@ pub async fn list_payments(
     auth: Option<AuthUser>,
     headers: HeaderMap,
     State(state): State<AppState>,
-    Query(query): Query<ListQ>,
+    ApiQuery(query): ApiQuery<ListQ>,
 ) -> Result<Json<Value>, ApiError> {
     let auth = resolve_caller(&state, auth, &headers, ApiScope::PaymentsRead).await?;
     let status_filter = match query.status.as_deref() {
@@ -781,7 +801,7 @@ pub async fn checkout_details(
 pub async fn submit_checkout(
     State(state): State<AppState>,
     Path(id): Path<String>,
-    Json(req): Json<SubmitReq>,
+    ApiJson(req): ApiJson<SubmitReq>,
 ) -> Result<Json<Value>, ApiError> {
     if req.sender_number.trim().is_empty() {
         return Err(ApiError::BadRequest(
@@ -810,7 +830,11 @@ pub async fn submit_checkout(
             transaction.gateway.clone(),
         )
     };
-    if status != TxStatus::Pending {
+    // v0.0.7 (audit F5): payments created via POST /payments sit in
+    // Processing (initiation already happened) — the payer's submit
+    // must still be accepted so it can record the sender/TrxID and
+    // be settled by the confirmation SMS.
+    if !matches!(status, TxStatus::Pending | TxStatus::Processing) {
         return Err(ApiError::Conflict(format!(
             "transaction {id} is not pending and cannot be submitted"
         )));
@@ -866,7 +890,7 @@ pub async fn submit_checkout(
         .get_mut(&id)
         .ok_or_else(|| ApiError::NotFound(format!("transaction not found: {id}")))?;
 
-    if transaction.status != TxStatus::Pending {
+    if !matches!(transaction.status, TxStatus::Pending | TxStatus::Processing) {
         return Err(ApiError::Conflict(format!(
             "transaction {id} is not pending and cannot be submitted"
         )));
@@ -905,7 +929,7 @@ pub async fn submit_checkout(
 pub async fn submit_proof(
     State(state): State<AppState>,
     Path(id): Path<String>,
-    Json(req): Json<ProofFileReq>,
+    ApiJson(req): ApiJson<ProofFileReq>,
 ) -> Result<Json<Value>, ApiError> {
     if req.name.trim().is_empty() || req.name.chars().count() > 200 {
         return Err(ApiError::BadRequest(

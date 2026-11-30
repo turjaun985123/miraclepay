@@ -26,7 +26,7 @@ use miraclepay_domain::notification::{Notification, NotificationChannel};
 
 use crate::auth_middleware::AuthUser;
 use crate::auth_tokens::{self, PURPOSE_EMAIL_VERIFY, PURPOSE_PASSWORD_RESET};
-use crate::dto::ApiError;
+use crate::dto::{ApiError, ApiJson};
 use crate::state::AppState;
 
 async fn queue_email(state: &AppState, to: &str, subject: &str, body: String) {
@@ -69,7 +69,7 @@ fn validate_new_password(password: &str) -> Result<(), ApiError> {
 /// `POST /auth/password-reset/request` (Wave 88).
 pub async fn password_reset_request(
     State(state): State<AppState>,
-    Json(req): Json<EmailReq>,
+    ApiJson(req): ApiJson<EmailReq>,
 ) -> Result<Json<Value>, ApiError> {
     let email = req.email.trim().to_lowercase();
     let user = state
@@ -107,7 +107,7 @@ pub async fn password_reset_request(
 /// `POST /auth/password-reset/confirm` (Wave 88).
 pub async fn password_reset_confirm(
     State(state): State<AppState>,
-    Json(req): Json<ResetConfirmReq>,
+    ApiJson(req): ApiJson<ResetConfirmReq>,
 ) -> Result<Json<Value>, ApiError> {
     validate_new_password(&req.new_password)?;
     let user_id = auth_tokens::consume(&state, PURPOSE_PASSWORD_RESET, &req.token)
@@ -169,7 +169,7 @@ pub async fn email_verification_request(
 /// `POST /auth/email-verification/confirm` (Wave 89).
 pub async fn email_verification_confirm(
     State(state): State<AppState>,
-    Json(req): Json<TokenReq>,
+    ApiJson(req): ApiJson<TokenReq>,
 ) -> Result<Json<Value>, ApiError> {
     let user_id = auth_tokens::consume(&state, PURPOSE_EMAIL_VERIFY, &req.token)
         .await

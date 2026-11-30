@@ -154,6 +154,13 @@ fn is_channel_gateway(id: GatewayId) -> bool {
             | GatewayId::Rocket
             | GatewayId::Upay
             | GatewayId::Surecash
+            | GatewayId::Cellfin
+            | GatewayId::Tap
+            | GatewayId::OkWallet
+            | GatewayId::Ibbl
+            | GatewayId::DbblBank
+            | GatewayId::BracBank
+            | GatewayId::Agrani
             | GatewayId::Upi
             | GatewayId::Paytm
             | GatewayId::Phonepe
@@ -185,6 +192,98 @@ fn channel_contradicted(parsed: &ParsedSms, tx: &Transaction) -> bool {
     match GatewayId::from_str(tx.gateway.trim()) {
         Some(tx_gateway) => is_channel_gateway(tx_gateway) && tx_gateway != sms_gateway,
         None => false,
+    }
+}
+
+/// v0.0.7 envelope-sender identities per gateway (audit F-1): the
+/// service sender names / header fragments the gateway's own alerts
+/// arrive under, derived from the sender-id lists in
+/// `patterns_bd::BD_SENDER_IDS` and `patterns_in_pk::IN_PK_SENDER_IDS`
+/// plus the bank-header markers. Matched against the normalised
+/// (lowercase, alphanumeric-only) envelope sender by substring.
+fn expected_sender_markers(gateway: GatewayId) -> &'static [&'static str] {
+    match gateway {
+        GatewayId::Bkash => &["bkash", "16247"],
+        GatewayId::Nagad => &["nagad", "16167"],
+        GatewayId::Rocket => &["rocket", "dbbl", "16216"],
+        GatewayId::Upay => &["upay"],
+        GatewayId::Surecash => &["surecash", "mycash"],
+        GatewayId::Cellfin => &["cellfin"],
+        GatewayId::Tap => &["tap", "trustaxiata"],
+        GatewayId::OkWallet => &["okwallet"],
+        GatewayId::Ibbl => &["ibbl", "islamibank"],
+        GatewayId::DbblBank => &["dbbl", "dutchbangla"],
+        GatewayId::BracBank => &["bracbank", "brac"],
+        GatewayId::Agrani => &["agrani"],
+        GatewayId::Upi => &[
+            "upi", "sbi", "hdfc", "icici", "axis", "kotak", "pnb", "baroda", "canara", "canbnk",
+            "idbi", "yesbnk", "federal", "fedbnk", "iob", "centbk", "unionbank", "uboibk",
+            "bobinb", "mahabk", "psbibk", "indianbank", "idfc", "rblbnk", "bandhan", "aubank",
+            "paytm",
+        ],
+        GatewayId::Paytm => &["paytm"],
+        GatewayId::Phonepe => &["phonepe"],
+        GatewayId::Easypaisa => &["easypaisa"],
+        GatewayId::Jazzcash => &["jazzcash"],
+        _ => &[],
+    }
+}
+
+/// v0.0.7 envelope guard (audit F-1 / B4a): when the SMS's detected
+/// gateway has known service sender identities and the envelope
+/// sender carries letters (a sender *name*, as opposed to a bare
+/// number, which cannot be attributed either way), the envelope
+/// must match one of those identities. A message whose body claims
+/// bKash while its envelope says `RandomFraud` can be at most
+/// probable — never an exact settlement — because sender-ID
+/// spoofing is routine and amount + TrxID are not secrets.
+fn envelope_contradicted(parsed: &ParsedSms) -> bool {
+    let Some(gateway) = parsed.gateway else {
+        return false;
+    };
+    let markers = expected_sender_markers(gateway);
+    if markers.is_empty() {
+        return false;
+    }
+    let raw = parsed.raw_sender.trim();
+    if !raw.chars().any(|c| c.is_ascii_alphabetic()) {
+        return false;
+    }
+    let normalised: String = raw
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect::<String>()
+        .to_ascii_lowercase();
+    !markers.iter().any(|marker| normalised.contains(marker))
+}
+
+/// Normalise a phone number for comparison: digits only, with the
+/// Bangladesh country code folded to the local trunk form.
+fn normalise_phone(value: &str) -> String {
+    let digits: String = value.chars().filter(|c| c.is_ascii_digit()).collect();
+    if let Some(local) = digits.strip_prefix("880") {
+        format!("0{local}")
+    } else {
+        digits
+    }
+}
+
+/// v0.0.7 recorded-payer guard (audit F-1 / B4b): when the
+/// transaction carries a recorded payer number — the checkout
+/// submit's `sender_number`, or the `customer_phone` given at
+/// creation — and the SMS carries a parsed sender number, a
+/// mismatch blocks exact settlement. The candidate may still be
+/// probable for a human to settle.
+fn sender_contradicted(parsed: &ParsedSms, tx: &Transaction) -> bool {
+    let Some(sms_sender) = parsed.sender_number.as_deref() else {
+        return false;
+    };
+    let recorded = tx.sender_number.as_deref().or(tx.customer_phone.as_deref());
+    match recorded {
+        Some(recorded) if !recorded.trim().is_empty() => {
+            normalise_phone(recorded) != normalise_phone(sms_sender)
+        }
+        _ => false,
     }
 }
 
@@ -247,6 +346,8 @@ pub fn match_transaction(
             score_candidate(parsed, tx) >= EXACT_THRESHOLD
                 && !amount_contradicted(tx)
                 && !channel_contradicted(parsed, tx)
+                && !envelope_contradicted(parsed)
+                && !sender_contradicted(parsed, tx)
         })
         .collect();
     exact.sort_by_key(|tx| tx.created_at);
@@ -351,6 +452,49 @@ mod tests {
         assert_eq!(
             match_transaction(&parsed, &[candidate], &no_used()),
             MatchOutcome::NoMatch
+        );
+    }
+
+    #[test]
+    fn spoofed_envelope_sender_is_never_exact() {
+        // v0.0.7 regression (audit B4a): amount + TrxID match, but
+        // the envelope sender is not a bKash service identity.
+        let mut candidate = tx("tx-spoof-1", 150_000, 9);
+        candidate.provider_trx_id = Some("TRX-ABC123".to_string());
+        let mut parsed = sms();
+        parsed.raw_sender = "RandomFraud".to_string();
+        assert_ne!(
+            match_transaction(&parsed, &[candidate], &no_used()),
+            MatchOutcome::Exact("tx-spoof-1".to_string())
+        );
+    }
+
+    #[test]
+    fn recorded_payer_mismatch_is_never_exact() {
+        // v0.0.7 regression (audit B4b): legit bKash envelope and
+        // matching amount + TrxID, but the SMS payer number differs
+        // from the payer number recorded on the transaction.
+        let mut candidate = tx("tx-spoof-2", 150_000, 9);
+        candidate.provider_trx_id = Some("TRX-ABC123".to_string());
+        let mut parsed = sms();
+        parsed.sender_number = Some(OTHER_SENDER.to_string());
+        parsed.receiver_number = None;
+        assert_ne!(
+            match_transaction(&parsed, &[candidate], &no_used()),
+            MatchOutcome::Exact("tx-spoof-2".to_string())
+        );
+    }
+
+    #[test]
+    fn legit_envelope_and_recorded_payer_still_exact() {
+        // The standard flow must keep settling: real gateway
+        // envelope, recorded payer == SMS payer, amount + TrxID.
+        let mut candidate = tx("tx-ok-1", 150_000, 9);
+        candidate.provider_trx_id = Some("TRX-ABC123".to_string());
+        let parsed = sms();
+        assert_eq!(
+            match_transaction(&parsed, &[candidate], &no_used()),
+            MatchOutcome::Exact("tx-ok-1".to_string())
         );
     }
 

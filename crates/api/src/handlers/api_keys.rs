@@ -35,7 +35,7 @@ use miraclepay_domain::{
     merchant::Merchant,
 };
 
-use crate::{auth_middleware::AuthUser, dto::ApiError, state::AppState};
+use crate::{auth_middleware::AuthUser, dto::ApiError, dto::ApiJson, dto::ApiQuery, state::AppState};
 
 // ---------------------------------------------------------------------------
 // Request / response types
@@ -220,7 +220,7 @@ async fn owned_merchant(
 pub async fn create_api_key(
     auth: AuthUser,
     State(state): State<AppState>,
-    Json(req): Json<CreateReq>,
+    ApiJson(req): ApiJson<CreateReq>,
 ) -> Result<(StatusCode, Json<CreatedApiKey>), ApiError> {
     let merchant = owned_merchant(&state, &auth, &req.merchant_id).await?;
 
@@ -295,7 +295,7 @@ pub async fn create_api_key(
 pub async fn list_api_keys(
     auth: AuthUser,
     State(state): State<AppState>,
-    Query(query): Query<ListQuery>,
+    ApiQuery(query): ApiQuery<ListQuery>,
 ) -> Result<Json<Vec<ApiKeyView>>, ApiError> {
     let merchant = owned_merchant(&state, &auth, &query.merchant_id).await?;
 

@@ -266,6 +266,10 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/transactions/:id/verify",
             post(plugins_admin::verify_transaction),
         )
+        .route(
+            "/api/v1/transactions/:id/confirm",
+            post(plugins_admin::confirm_transaction),
+        )
         .route("/api/v1/refunds", get(transactions::list_refunds))
         .route(
             "/api/v1/refunds/:id/settle",

@@ -387,7 +387,25 @@ pub async fn plugin_verify(
     })
 }
 
-/// Plugin-lane refund: mirrors `PaymentGateway::refund`.
+/// Plugin-lane confirm (v0.0.7): invoke the gateway plugin's
+/// `confirm_payment` operation — the step that marks a plugin
+/// payment as received (manual-bank-transfer's confirm was
+/// previously reachable only through the admin invoke surface, so
+/// a plugin-gateway payment could never settle through the
+/// merchant flow).
+pub async fn plugin_confirm(
+    state: &AppState,
+    gateway_id: &str,
+    provider_ref: &str,
+) -> Result<Value, GatewayError> {
+    call_gateway(
+        state,
+        gateway_id,
+        "confirm_payment",
+        json!({"provider_ref": provider_ref}),
+    )
+    .await
+}
 pub async fn plugin_refund(
     state: &AppState,
     gateway_id: &str,

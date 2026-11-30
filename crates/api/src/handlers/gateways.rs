@@ -28,7 +28,7 @@ use serde::Serialize;
 use miraclepay_gateways::types::{GatewayConfig, GatewayId};
 
 use crate::auth_middleware::AuthUser;
-use crate::dto::ApiError;
+use crate::dto::{ApiError, ApiJson};
 use crate::state::AppState;
 
 /// Placeholder shown in place of a stored API secret in responses.
@@ -208,7 +208,7 @@ pub async fn upsert_gateway_config(
     auth: AuthUser,
     State(state): State<AppState>,
     Path(merchant_id): Path<String>,
-    Json(config): Json<GatewayConfig>,
+    ApiJson(config): ApiJson<GatewayConfig>,
 ) -> Result<Json<GatewayConfigView>, ApiError> {
     ensure_owned_merchant(&state, &auth, &merchant_id).await?;
 

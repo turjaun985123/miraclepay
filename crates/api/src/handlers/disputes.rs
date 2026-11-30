@@ -27,7 +27,7 @@ use miraclepay_domain::money::{Currency, Money};
 use serde::Serialize;
 
 use crate::auth_middleware::AuthUser;
-use crate::dto::ApiError;
+use crate::dto::{ApiError, ApiJson, ApiQuery};
 use crate::pagination::{apply_page, PageQuery};
 use crate::state::AppState;
 
@@ -116,7 +116,7 @@ pub struct OpenDisputeRequest {
 pub async fn open_dispute(
     auth: AuthUser,
     State(state): State<AppState>,
-    Json(body): Json<OpenDisputeRequest>,
+    ApiJson(body): ApiJson<OpenDisputeRequest>,
 ) -> Result<(StatusCode, Json<Dispute>), ApiError> {
     let tx = {
         let transactions = state.transactions.read().await;
@@ -215,7 +215,7 @@ pub struct ListDisputesQuery {
 pub async fn list_disputes(
     auth: AuthUser,
     State(state): State<AppState>,
-    Query(query): Query<ListDisputesQuery>,
+    ApiQuery(query): ApiQuery<ListDisputesQuery>,
 ) -> Result<Json<Value>, ApiError> {
     let disputes = state.disputes.read().await;
     let mut visible: Vec<Dispute> = Vec::new();
@@ -301,7 +301,7 @@ pub async fn add_evidence(
     auth: AuthUser,
     State(state): State<AppState>,
     Path(id): Path<String>,
-    Json(body): Json<EvidenceRequest>,
+    ApiJson(body): ApiJson<EvidenceRequest>,
 ) -> Result<Json<Dispute>, ApiError> {
     if body.note.trim().is_empty() || body.note.chars().count() > 2_000 {
         return Err(ApiError::BadRequest(
@@ -339,7 +339,7 @@ pub async fn add_evidence_file(
     auth: AuthUser,
     State(state): State<AppState>,
     Path(id): Path<String>,
-    Json(body): Json<EvidenceFileRequest>,
+    ApiJson(body): ApiJson<EvidenceFileRequest>,
 ) -> Result<Json<Dispute>, ApiError> {
     if body.name.trim().is_empty() || body.name.chars().count() > 200 {
         return Err(ApiError::BadRequest(
@@ -388,7 +388,7 @@ pub async fn decide_dispute(
     auth: AuthUser,
     State(state): State<AppState>,
     Path(id): Path<String>,
-    Json(body): Json<DecideRequest>,
+    ApiJson(body): ApiJson<DecideRequest>,
 ) -> Result<Json<Dispute>, ApiError> {
     if !auth.is_admin() {
         return Err(ApiError::Forbidden("admin only".to_string()));
