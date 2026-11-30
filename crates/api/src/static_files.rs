@@ -44,10 +44,12 @@
 //! HTML is `no-cache` (so a new binary's pages are never masked by
 //! a stale cached shell); other static files get one hour.
 
-use axum::extract::Request;
+use axum::extract::{Request, State};
 use axum::http::{header, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use rust_embed::RustEmbed;
+
+use crate::state::AppState;
 
 /// The embedded Astro bundle. The folder path is relative to this
 /// crate's manifest dir (`crates/api` → `../../frontend/dist`).
@@ -167,13 +169,43 @@ pub fn cache_control_for(key: &str) -> &'static str {
 
 /// Router fallback: static UI for browser paths, structured JSON
 /// 404 for API paths (see the module docs for the full contract).
-pub async fn static_fallback(request: Request) -> Response {
+pub async fn static_fallback(State(state): State<AppState>, request: Request) -> Response {
     let is_read = matches!(*request.method(), Method::GET | Method::HEAD);
     let path = request.uri().path().to_string();
     if !is_read || path.starts_with("/api/") {
         return crate::versioning::api_fallback(request).await;
     }
     let head_only = *request.method() == Method::HEAD;
+    // v0.0.8 W5: under a merchant's custom domain, the /pay/<slug>
+    // and /checkout/<id> shells are served only for that merchant's
+    // own links/transactions; another merchant's slug/id gets the
+    // plain 404 page. On the default host nothing changes.
+    if let Some(owner) = crate::custom_domain::host_merchant(&state, request.headers()).await {
+        let segments: Vec<&str> = path.trim_matches('/').split('/').collect();
+        if segments.len() == 2 && (segments[0] == "pay" || segments[0] == "checkout") {
+            let entity_merchant = if segments[0] == "pay" {
+                state
+                    .payment_links
+                    .read()
+                    .await
+                    .values()
+                    .find(|link| link.slug == segments[1])
+                    .map(|link| link.merchant_id.clone())
+            } else {
+                state
+                    .transactions
+                    .read()
+                    .await
+                    .get(segments[1])
+                    .map(|tx| tx.merchant_id.clone())
+            };
+            if let Some(entity_merchant) = entity_merchant {
+                if entity_merchant != owner {
+                    return not_found_page(head_only);
+                }
+            }
+        }
+    }
     match resolve_asset(&path) {
         Some(key) => serve_asset(&key, head_only),
         None => not_found_page(head_only),

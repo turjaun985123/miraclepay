@@ -81,6 +81,7 @@ impl AppState {
             country: "BD".to_string(),
             status: MerchantStatus::Active,
             webhook_url: None,
+            custom_domain: None,
             created_at: now,
         };
         let merchant_id = merchant.id.clone();

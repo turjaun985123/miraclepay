@@ -3,11 +3,12 @@
 **Version:** 0.0.7 (API crate version; the in-app update check in
 Challenge Wave 8 compares this version against the latest GitHub
 release)
-**Operations:** 141 OpenAPI operations, counted from
+**Operations:** 142 OpenAPI operations, counted from
 `operation_count()` in `crates/api/src/openapi.rs` after the
 v0.0.8 W1 provider receivers (`POST /api/v1/webhooks/aamarpay`,
 `POST /api/v1/webhooks/paytm`, `POST /api/v1/webhooks/phonepe`)
-landed on top of the v0.0.7 count of 138.
+landed on top of the v0.0.7 count of 138, plus the v0.0.8 W5
+custom-domain registration (`PUT /api/v1/merchants/{id}/custom-domain`).
 The canonical, always-current catalogue is the OpenAPI document
 itself, served at `GET /openapi.json`; this document describes the
 conventions (auth, money, errors, versioning) around it.
@@ -192,6 +193,41 @@ Auth key: **JWT** = §2.1 · **API key / JWT** = see §2.2 note · **Device key*
 | GET | `/api/v1/merchants/{id}` | JWT | Get one merchant (owner or admin). |
 | PATCH | `/api/v1/merchants/{id}` | JWT | Update a merchant; all fields optional: `{business_name, phone, webhook_url}`. |
 | GET | `/api/v1/merchants/{id}/balance` | JWT | Get the merchant's balance. |
+| PUT | `/api/v1/merchants/{id}/custom-domain` | JWT | Register or clear the merchant's ONE custom domain (v0.0.8 W5, §4.3.1). Body: `{custom_domain: "pay.shop.example"}`; `null` or `""` clears it. Owner-only. Invalid hostname → `400`; a domain held by another merchant → `409`. |
+
+#### 4.3.1 Custom domains — hosted pay/checkout on your own hostname (v0.0.8 W5)
+
+A merchant can serve the hosted pay and checkout pages under ONE
+hostname of their own (for example `pay.shop.example`) instead of
+the platform's default host:
+
+1. **Register the domain** (owner only):
+   `PUT /api/v1/merchants/{id}/custom-domain` with
+   `{"custom_domain": "pay.shop.example"}`. The value must be a
+   plain DNS hostname — no scheme, port, path or wildcard — and is
+   stored lower-case on the merchant record (the merchant JSON
+   carries it as `custom_domain`). One domain per merchant; a
+   domain already registered to another merchant is refused with
+   `409 Conflict`.
+2. **Point DNS at MiraclePay:** create a `CNAME` record for that
+   hostname pointing at the platform's public host (the hostname
+   of your MiraclePay deployment), and make sure your reverse
+   proxy / TLS terminator forwards the original `Host` header to
+   the API — host resolution reads `Host` (a `:port` suffix is
+   ignored). TLS for the custom hostname is terminated at your
+   proxy, exactly as for the default host.
+3. **What resolves there:** under the custom host, `/pay/{slug}`,
+   `GET|POST /api/v1/payment-links/public/{slug}[/pay]`,
+   `/checkout/{id}` and `GET|POST /api/v1/checkout/{id}[/submit|/proof]`
+   resolve ONLY for that merchant — a slug or transaction of a
+   different merchant answers `404`, exactly like an unknown one.
+   On the default host nothing changes: every merchant's slugs and
+   checkouts resolve as before.
+
+**Scope boundary:** a custom host is *payer-facing only*. The
+dashboard, admin and authenticated merchant APIs are NOT served
+differently under a custom host — do not point merchants or staff
+at it for management tasks; use the default host for those.
 
 ### 4.4 Gateways
 

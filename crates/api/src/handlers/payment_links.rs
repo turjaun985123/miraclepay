@@ -503,6 +503,7 @@ pub async fn link_qr_svg(
 /// not reveal which slugs exist but are switched off.
 pub async fn public_link(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(slug): Path<String>,
 ) -> Result<Json<PublicLinkView>, ApiError> {
     let link = {
@@ -513,6 +514,12 @@ pub async fn public_link(
         Some(link) if link.is_usable(Utc::now()) => link,
         _ => return Err(ApiError::NotFound("link not available".to_string())),
     };
+    // v0.0.8 W5: under a merchant's custom domain, only that
+    // merchant's slugs resolve; another merchant's slug is the
+    // same 404 as an unknown one.
+    if !crate::custom_domain::visible_under_host(&state, &headers, &link.merchant_id).await {
+        return Err(ApiError::NotFound("link not available".to_string()));
+    }
 
     // Wave 111: count public views for link analytics.
     {
@@ -646,6 +653,7 @@ pub async fn public_link(
 /// stored. Returns `201 Created` with the transaction id and status.
 pub async fn pay_link(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(slug): Path<String>,
     ApiJson(req): ApiJson<PayLinkRequest>,
 ) -> Result<(StatusCode, Json<PayLinkResponse>), ApiError> {
@@ -654,6 +662,10 @@ pub async fn pay_link(
             "gateway must not be empty".to_string(),
         ));
     }
+    // v0.0.8 W5: resolve the custom-host scope up front — under a
+    // merchant's custom domain a pay attempt against another
+    // merchant's slug must 404 BEFORE any use is recorded.
+    let host_merchant = crate::custom_domain::host_merchant(&state, &headers).await;
     let now = Utc::now();
 
     // Resolve everything the transaction needs while holding the
@@ -665,6 +677,11 @@ pub async fn pay_link(
             .values_mut()
             .find(|link| link.slug == slug)
             .ok_or_else(|| ApiError::NotFound("link not available".to_string()))?;
+        if let Some(owner) = host_merchant.as_deref() {
+            if owner != link.merchant_id {
+                return Err(ApiError::NotFound("link not available".to_string()));
+            }
+        }
         if !link.is_usable(now) {
             return Err(ApiError::NotFound("link not available".to_string()));
         }
