@@ -257,6 +257,30 @@ jobs:
       - name: Run the Dart SDK tests
         run: dart test
 
+  # v0.0.8 W3: the CMS integration modules (integrations/) —
+  # WooCommerce plugin + WHMCS gateway module. Same setup as the
+  # php-sdk job (ubuntu-latest ships php-cli): lint every PHP file
+  # under integrations/, then run both dependency-free test suites
+  # (WordPress/WooCommerce and WHMCS functions are stubbed).
+  php-integrations:
+    name: PHP integrations (WooCommerce + WHMCS)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Lint the integration modules
+        run: |
+          php --version
+          find integrations -name '*.php' -print0 \
+            | xargs -0 -n1 php -l
+
+      - name: Run the WooCommerce module tests
+        run: php integrations/woocommerce/tests/WooCommerceTest.php
+
+      - name: Run the WHMCS module tests
+        run: php integrations/whmcs/tests/WhmcsTest.php
+
   docker:
     name: Docker (api + frontend images)
     runs-on: ubuntu-latest
