@@ -271,7 +271,7 @@ public class MainActivity extends AppCompatActivity {
             if (last.length() > 0) {
                 last.append("\n");
             }
-            String reason = stats.getLastFailureReason();
+            String reason = FailureReason.localize(this, stats.getLastFailureReason());
             last.append(getString(R.string.last_failure)).append(" · ")
                     .append(formatStatsTime(lastFailureAt))
                     .append(isEmpty(reason) ? "" : " — " + reason);

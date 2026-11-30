@@ -132,11 +132,14 @@ public class SmsForwardWorker extends Worker {
         if (sender == null || sender.trim().isEmpty()
                 || body == null || body.trim().isEmpty()) {
             Log.w(TAG, "Dropping SMS forward with missing sender or body");
-            String missingReason = getApplicationContext()
-                    .getString(R.string.failure_missing_sender_or_body);
+            // v0.0.8 W6: persist the language-neutral code; only the
+            // (transient) notification is rendered in today's locale.
+            String missingReason = FailureReason.encode(
+                    FailureReason.CODE_MISSING_SENDER_OR_BODY);
             stats.recordFailure(missingReason);
             history.record(sender, body, HistoryStore.OUTCOME_FAILED, missingReason);
-            Notify.notifyFailure(getApplicationContext(), missingReason);
+            Notify.notifyFailure(getApplicationContext(),
+                    FailureReason.localize(getApplicationContext(), missingReason));
             return Result.failure();
         }
 
@@ -155,14 +158,15 @@ public class SmsForwardWorker extends Worker {
             // received after setup is completed are enqueued afresh
             // by the receiver.
             Log.w(TAG, "Not configured; cannot forward SMS from " + sender);
-            String notConfigured = getApplicationContext()
-                    .getString(R.string.failure_app_not_configured);
+            String notConfigured = FailureReason.encode(
+                    FailureReason.CODE_APP_NOT_CONFIGURED);
             if (outbox != null) {
                 outbox.markFailed(outboxId, notConfigured);
             }
             stats.recordFailure(notConfigured);
             history.record(sender, body, HistoryStore.OUTCOME_FAILED, notConfigured);
-            Notify.notifyFailure(getApplicationContext(), notConfigured);
+            Notify.notifyFailure(getApplicationContext(),
+                    FailureReason.localize(getApplicationContext(), notConfigured));
             return Result.failure();
         }
 
@@ -191,14 +195,14 @@ public class SmsForwardWorker extends Worker {
             Log.w(TAG, "Backend rejected SMS from " + sender
                     + " with client error HTTP " + status
                     + ": " + result.errorMessage + "; not retrying");
-            String httpFailure = getApplicationContext()
-                    .getString(R.string.failure_http, status, result.errorMessage);
+            String httpFailure = FailureReason.encodeHttp(status, result.errorMessage);
             if (outbox != null) {
                 outbox.markFailed(outboxId, httpFailure);
             }
             stats.recordFailure(httpFailure);
             history.record(sender, body, HistoryStore.OUTCOME_FAILED, httpFailure);
-            Notify.notifyFailure(getApplicationContext(), httpFailure);
+            Notify.notifyFailure(getApplicationContext(),
+                    FailureReason.localize(getApplicationContext(), httpFailure));
             return Result.failure();
         }
 
@@ -208,10 +212,8 @@ public class SmsForwardWorker extends Worker {
         if (outbox != null) {
             outbox.markAttempt(outboxId,
                     status == ApiClient.NO_STATUS
-                            ? getApplicationContext()
-                                    .getString(R.string.failure_network_error)
-                            : getApplicationContext()
-                                    .getString(R.string.failure_http_status, status));
+                            ? FailureReason.encode(FailureReason.CODE_NETWORK_ERROR)
+                            : FailureReason.encodeHttpStatus(status));
         }
         // Everything else is transient: a 5xx server error, an
         // unexpected status (e.g. a stray 3xx from a proxy in front of
