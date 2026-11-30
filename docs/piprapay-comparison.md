@@ -1,6 +1,6 @@
 # MiraclePay vs PipraPay — End-to-End Comparison (Challenge Programme, v0.0.5)
 
-**Programme shipped in v0.0.5** — released 2026-11-29, tag `v0.0.5` (GitHub Release "MiraclePay v0.0.5 — PipraPay Parity Challenge"). The §9 deferral table below is unchanged from the audit and remains accurate for this release.
+**Programme shipped in v0.0.5** — tag `v0.0.5` pushed 2026-11-29, GitHub Release published 2026-11-30 (GitHub Release "MiraclePay v0.0.5 — PipraPay Parity Challenge"). The §9 deferral table below is unchanged from the audit and remains accurate for this release.
 
 *Audit date: 2026-11-29 · 10 read-only audit agents · PipraPay evidence from PUBLIC sources only
 (piprapay.com, github.com/PipraPay, WordPress.org/WHMCS listings, pub.dev, public tutorial index).
@@ -169,3 +169,62 @@ Status key: **MISSING** (they have it, we don't) · **BEHIND** (we have it, weak
 
 *Programme execution: Phase 2/3 waves W1–W8 (see WAVES.md v0.0.5 section). Every "fixed"
 item above names its wave; every wave carries a design/feature reviewer sign-off in WAVES.md.*
+
+## 11. Post-build empirical scorecard (measured 2026-11-30, v0.0.5 as shipped)
+
+*Every value below was measured against the packaged v0.0.5 release binary or the
+shipped tree on this VM, or points at a named test/endpoint/file. Timings are
+**indicative** (shared VM, local loopback, median of 20 requests). PipraPay has no
+public figures for size/RSS/throughput — those cells say so instead of guessing.*
+
+### 11.1 Performance & footprint (measured)
+
+| Metric | MiraclePay v0.0.5 (measured) | PipraPay |
+|---|---|---|
+| Release download, x86_64 | **10,647,358 B** tar.gz (api 28,114,160 B stripped + worker 647,880 B) — `gh release view v0.0.5` | no public figure |
+| Release download, arm64 | **10,116,524 B** tar.gz (api 25,830,432 B stripped) — release read-back | no public figure |
+| APK sizes | debug **6,199,340 B** · release-unsigned **4,982,472 B** — release read-back | no public figure |
+| RSS, fresh sandbox instance | **14,064 KB** after boot + first requests (`ps`, PID-matched, 2026-11-30) | no public figure |
+| RSS, after full payment proof loop | **34,668 KB** (in-memory store holding seed + proof records) | no public figure |
+| `GET /health` | median **1.02 ms**, 139 B | no public figure |
+| `GET /` (landing) | median **1.01 ms**, 27,440 B | site is a holding page |
+| `GET /dashboard/` | median **0.89 ms**, 23,783 B | no public figure |
+| `GET /api/v1/payment-links/public/demo-store-pay` | median **0.93 ms**, 611 B | no public figure |
+| Load test (repo scripts, v0.0.4 binary, same VM) | **3,619.7 req/s**, p50 1.8 ms, 0 errors / 54,299 requests — `docs/operations/performance.md` | no public figure |
+
+### 11.2 Design parity — counted, not adjectived
+
+| Surface | Counted facts (v0.0.5, measured on the served build) |
+|---|---|
+| Landing | **9 `<section>` elements** in served `/` HTML; **8 FAQ items** (`<details>`); gateway wall backed by the live 22-gateway API list (§11.3); sections: hero, proof strip, gateway wall, how-it-works, features, ecosystem cards, pricing, FAQ, Bangla block + footer |
+| Dashboard | **22 built pages** total in `frontend/dist` (find count of `index.html`); merchant surfaces include Overview, Transactions, Payment Links, Invoices, Customers, Reports, Disputes, Payouts, Webhooks, Plugins, API Keys, Settings (nav in `frontend/src/components/DashboardNav.astro`) |
+| Checkout / pay | Gateway cards rendered **dynamically from the API**: the public-link response enumerates **22 gateway ids** (measured live, §11.3); per-gateway instructions EN+BN (W4, 22 i18n keys); receiving-number copy field live since v0.0.4 (test `public_payment_link_flow_settles_via_sms`) |
+| Admin | Platform Transactions + SMS viewer + disputes decide + update-check banner shipped W3/W8; admin ops are part of the 137-operation count below |
+
+### 11.3 Feature counts — verified pointers
+
+| Claim | Measured value | Pointer |
+|---|---|---|
+| Gateways | **22** | Live list in `GET /api/v1/payment-links/public/demo-store-pay` response (2026-11-30 proof run): bkash, nagad, rocket, upay, surecash, cellfin, tap, okwallet, ibbl, dbblbank, bracbank, agrani, sslcommerz, upi, paytm, phonepe, razorpay, easypaisa, jazzcash, stripe, paypal, manual |
+| REST surface | **119 paths / 137 operations** | Counted from the v0.0.5 binary's own `/openapi.json` |
+| Rust tests | **888 passed / 0 failed** | `cargo test --workspace` (WAVES.md W8) + CI run 46289105313, twice-verified |
+| JS SDK tests | **12** | `sdk/js` test suite, CI Frontend job |
+| PHP SDK checks | **23** | `sdk/php` stub-transport runner, CI `php-sdk` job (run 46285981862) |
+| Webhook event catalogue | **12 event types** with per-event endpoint subscriptions | Domain fan-out tests in `crates/api/tests/wave6_api_parity.rs` |
+| Plugins shipped in-repo | **5** (2 production pilots + 3 examples), **5 plugin kinds** | `plugins/`: manual-bank-transfer, brac-bank-sms, example-gateway, example-notify, example-webhook-transform |
+| Android strings parity | **89 / 89** `<string>` entries EN vs BN (grep count; W7 key-set diff identical) | `android/app/src/main/res/values{,-bn}/strings.xml` |
+| End-to-end SMS settle | **proven on the packaged binary** | v0.0.5 proof: pay → `pending` → submit → `processing` → SMS `{"outcome":"verified"}` → `completed` (WAVES.md release entry) |
+| PipraPay public footprint (audit, 2026-11-29) | GitHub **333★**, FB group **1.3K**, **6 sponsors**; piprapay.com = holding page | Public sources only; social proof remains the one axis where they are ahead and we refuse to fabricate |
+
+### 11.4 Re-score of the remaining gaps (post-build)
+
+Everything §1–§8 marked "fixed" was re-verified against the pointers above and
+holds in the shipped build. What remains BEHIND/MISSING is exactly the §9 table
+plus three partial rows, re-scored honestly:
+
+| Item | Post-build status | Next step |
+|---|---|---|
+| Social proof (testimonials/counts) | **MISSING — by principle** (cannot fabricate) | Ship when real, permissioned quotes exist |
+| Merchant overview date range | **BEHIND (partial)** — admin has date range (W3); merchant overview is fixed 14-day | Feasible fix → v0.0.6 wave |
+| Full landing Bangla | **BEHIND (partial)** — Bangla section + toggle keys exist; not every landing string is externalised | Feasible fix → v0.0.6 wave |
+| §9 deferrals (CMS modules, Dart SDK, npm publish, cPanel, multi-brand/domains/staff RBAC, crypto, aamarPay, Paytm/PhonePe/Nagad webhooks, Android multi-config/Material You, full docs BN) | **Unchanged — deferred with the reasons in §9** | Each needs an owner decision, a third-party account, or a product-model programme; none is a silent drop |
