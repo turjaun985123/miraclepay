@@ -230,6 +230,33 @@ jobs:
       - name: Run the PHP SDK tests
         run: php sdk/php/tests/ClientTest.php
 
+  # v0.0.8 W4: the Dart SDK (sdk/dart) — pure-Dart package mirroring
+  # the PHP/JS SDK contract. Static analysis is a gate (no issues)
+  # and the fake-transport unit suite must pass.
+  dart-sdk:
+    name: Dart SDK (analyze + tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdk/dart
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Dart
+        uses: dart-lang/setup-dart@v1
+        with:
+          sdk: 3.5.4
+
+      - name: Install dependencies
+        run: dart pub get
+
+      - name: Analyze the Dart SDK
+        run: dart analyze
+
+      - name: Run the Dart SDK tests
+        run: dart test
+
   docker:
     name: Docker (api + frontend images)
     runs-on: ubuntu-latest
