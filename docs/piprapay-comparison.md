@@ -225,6 +225,6 @@ plus three partial rows, re-scored honestly:
 | Item | Post-build status | Next step |
 |---|---|---|
 | Social proof (testimonials/counts) | **MISSING — by principle** (cannot fabricate) | Ship when real, permissioned quotes exist |
-| Merchant overview date range | **BEHIND (partial)** — admin has date range (W3); merchant overview is fixed 14-day | Feasible fix → v0.0.6 wave |
-| Full landing Bangla | **BEHIND (partial)** — Bangla section + toggle keys exist; not every landing string is externalised | Feasible fix → v0.0.6 wave |
+| Merchant overview date range | **FIXED in v0.0.6** — overview gains a 7/14/30/90 selector over the analytics `?days=` window; contract pinned by test `merchant_analytics_days_window_contract` | Closed |
+| Full landing Bangla | **FIXED in v0.0.6** — all landing strings externalised (94 `landing_*` keys, 105 tagged strings in the built page, key parity mechanically verified) + nav language toggle | Closed |
 | §9 deferrals (CMS modules, Dart SDK, npm publish, cPanel, multi-brand/domains/staff RBAC, crypto, aamarPay, Paytm/PhonePe/Nagad webhooks, Android multi-config/Material You, full docs BN) | **Unchanged — deferred with the reasons in §9** | Each needs an owner decision, a third-party account, or a product-model programme; none is a silent drop |

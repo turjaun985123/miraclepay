@@ -4,6 +4,27 @@ All notable changes to MiraclePay. Versions follow the wave log
 in `WAVES.md`; the API surface is specified by the OpenAPI
 document the server itself serves (`GET /openapi.json`).
 
+## [0.0.6] — 2026-11-30
+
+The **empirical scorecard follow-up** release. The post-build
+scorecard (`docs/piprapay-comparison.md` §11) re-scored v0.0.5 with
+measured values and found two feasible BEHIND rows; this release
+closes both:
+
+- **Merchant overview date range** — the overview sales chart gains
+  a 7/14/30/90-day range selector (persisted per browser), backed
+  by the analytics endpoint's existing `?days=` window; a new
+  integration test (`merchant_analytics_days_window_contract`)
+  pins the series-length/clamping contract.
+- **Full landing Bangla** — every landing string is externalised
+  (94 `landing_*` keys, 105 tagged strings, verified key parity)
+  with a nav language toggle following the stored `mp-lang`
+  choice, like the payer pages. The stale "119 operations" API
+  feature copy is corrected to the measured 137, and the
+  open-source proof line now cites 880+ Rust tests.
+
+889 Rust tests (was 888). No API changes.
+
 ## [0.0.5] — 2026-11-29
 
 The **PipraPay Parity Challenge** release. A ten-agent end-to-end
