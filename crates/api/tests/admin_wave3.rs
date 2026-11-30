@@ -129,6 +129,7 @@ fn seed_merchant(id: &str, business_name: &str) -> Merchant {
         country: "BD".to_string(),
         status: MerchantStatus::Active,
         webhook_url: None,
+        custom_domain: None,
         created_at: Utc::now(),
     }
 }

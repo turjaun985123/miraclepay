@@ -560,6 +560,7 @@ pub async fn list_payments(
 /// exposed.
 pub async fn checkout_details(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
     let transaction = {
@@ -567,6 +568,11 @@ pub async fn checkout_details(
         transactions.get(&id).cloned()
     }
     .ok_or_else(|| ApiError::NotFound(format!("transaction not found: {id}")))?;
+    // v0.0.8 W5: under a merchant's custom domain, another
+    // merchant's transaction is the same 404 as an unknown one.
+    if !crate::custom_domain::visible_under_host(&state, &headers, &transaction.merchant_id).await {
+        return Err(ApiError::NotFound(format!("transaction not found: {id}")));
+    }
 
     let business_name = {
         let merchants = state.merchants.read().await;
@@ -800,6 +806,7 @@ pub async fn checkout_details(
 ///   money could never be matched or settled.
 pub async fn submit_checkout(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(id): Path<String>,
     ApiJson(req): ApiJson<SubmitReq>,
 ) -> Result<Json<Value>, ApiError> {
@@ -830,6 +837,10 @@ pub async fn submit_checkout(
             transaction.gateway.clone(),
         )
     };
+    // v0.0.8 W5: custom-host scoping, same 404 as an unknown id.
+    if !crate::custom_domain::visible_under_host(&state, &headers, &merchant_id).await {
+        return Err(ApiError::NotFound(format!("transaction not found: {id}")));
+    }
     // v0.0.7 (audit F5): payments created via POST /payments sit in
     // Processing (initiation already happened) — the payer's submit
     // must still be accepted so it can record the sender/TrxID and
@@ -940,6 +951,7 @@ pub async fn submit_checkout(
 /// responses expose proof presence and file names to the merchant.
 pub async fn submit_proof(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(id): Path<String>,
     ApiJson(req): ApiJson<ProofFileReq>,
 ) -> Result<Json<Value>, ApiError> {
@@ -952,6 +964,17 @@ pub async fn submit_proof(
         return Err(ApiError::BadRequest(
             "proof file url must be an https URL of at most 2000 characters".to_string(),
         ));
+    }
+    // v0.0.8 W5: custom-host scoping, checked before any mutation.
+    {
+        let transactions = state.transactions.read().await;
+        let merchant_id = transactions
+            .get(&id)
+            .map(|tx| tx.merchant_id.clone())
+            .ok_or_else(|| ApiError::NotFound(format!("transaction not found: {id}")))?;
+        if !crate::custom_domain::visible_under_host(&state, &headers, &merchant_id).await {
+            return Err(ApiError::NotFound(format!("transaction not found: {id}")));
+        }
     }
     let now = Utc::now();
     let mut transactions = state.transactions.write().await;

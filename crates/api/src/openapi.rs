@@ -167,6 +167,13 @@ const ROUTES: &[(&str, &[&str], &str, &str, bool)] = &[
         true,
     ),
     (
+        "/api/v1/merchants/{id}/custom-domain",
+        &["put"],
+        "Register or clear the merchant's custom domain (v0.0.8 W5)",
+        "Merchants",
+        true,
+    ),
+    (
         "/api/v1/merchants/{id}/analytics",
         &["get"],
         "Merchant daily analytics series",
@@ -1098,10 +1105,11 @@ mod tests {
         // charges (3), webhook endpoints (4), plugin install (1).
         // Challenge Wave 8 added GET /admin/update-check (1).
         // v0.0.8 W1 added three provider receivers (aamarPay IPN,
-        // Paytm and PhonePe callbacks).
+        // Paytm and PhonePe callbacks). v0.0.8 W5 added one:
+        // PUT /merchants/{id}/custom-domain.
         // If you add a route, add it to ROUTES above and update
         // this number.
-        assert_eq!(operation_count(), 141);
+        assert_eq!(operation_count(), 142);
     }
 
     #[test]

@@ -165,6 +165,11 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/merchants/:id/settings",
             get(merchants::get_merchant_settings).put(merchants::update_merchant_settings),
         )
+        // v0.0.8 W5: the merchant's ONE custom domain (tenancy-lite).
+        .route(
+            "/api/v1/merchants/:id/custom-domain",
+            put(merchants::set_custom_domain),
+        )
         .route(
             "/api/v1/merchants/:id/analytics",
             get(merchants::merchant_analytics),

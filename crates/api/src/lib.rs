@@ -10,6 +10,7 @@
 pub mod auth_middleware;
 pub mod auth_tokens;
 pub mod config;
+pub mod custom_domain;
 pub mod db;
 pub mod dto;
 pub mod handlers;
