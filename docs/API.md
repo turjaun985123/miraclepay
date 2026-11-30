@@ -3,9 +3,11 @@
 **Version:** 0.0.7 (API crate version; the in-app update check in
 Challenge Wave 8 compares this version against the latest GitHub
 release)
-**Operations:** 137 OpenAPI operations, counted from
+**Operations:** 141 OpenAPI operations, counted from
 `operation_count()` in `crates/api/src/openapi.rs` after the
-Challenge Wave 8 `GET /api/v1/admin/update-check` endpoint landed.
+v0.0.8 W1 provider receivers (`POST /api/v1/webhooks/aamarpay`,
+`POST /api/v1/webhooks/paytm`, `POST /api/v1/webhooks/phonepe`)
+landed on top of the v0.0.7 count of 138.
 The canonical, always-current catalogue is the OpenAPI document
 itself, served at `GET /openapi.json`; this document describes the
 conventions (auth, money, errors, versioning) around it.
@@ -193,7 +195,7 @@ Auth key: **JWT** = §2.1 · **API key / JWT** = see §2.2 note · **Device key*
 
 ### 4.4 Gateways
 
-Gateway IDs are lowercase strings: `bkash`, `nagad`, `rocket`, `upay`, `surecash`, `cellfin`, `tap`, `okwallet` (BD wallets); `ibbl`, `dbblbank`, `bracbank`, `agrani` (BD banks); `sslcommerz` (BD aggregator); `upi`, `paytm`, `phonepe`, `razorpay` (IN); `easypaisa`, `jazzcash` (PK); `stripe`, `paypal`, `manual` (GLOBAL) — 22 gateways in total. Note: bare `dbbl` is **not** a gateway ID — it is the Rocket SMS sender alias; the DBBL bank-transfer gateway is `dbblbank`.
+Gateway IDs are lowercase strings: `bkash`, `nagad`, `rocket`, `upay`, `surecash`, `cellfin`, `tap`, `okwallet` (BD wallets); `ibbl`, `dbblbank`, `bracbank`, `agrani` (BD banks); `sslcommerz`, `aamarpay` (BD aggregators); `upi`, `paytm`, `phonepe`, `razorpay` (IN); `easypaisa`, `jazzcash` (PK); `stripe`, `paypal`, `manual` (GLOBAL) — 23 gateways in total. Note: bare `dbbl` is **not** a gateway ID — it is the Rocket SMS sender alias; the DBBL bank-transfer gateway is `dbblbank`.
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
@@ -310,7 +312,7 @@ Both endpoints take the `IncomingSms` JSON body shown in §6 and are authenticat
 | POST | `/api/v1/sms/parse` | Device key | Dry run: return the structured parse of one SMS without matching or mutating anything. A message that does not parse is **not** an API error here — the body is `{"error": "<parser message>"}` so a device can debug what the server extracted. |
 | GET | `/api/v1/sms/recent` | JWT | The caller's own SMS log entries (latest 50, newest first) plus `last_balance_by_gateway`: per gateway, the latest parsed `balance_minor` and its `received_at`. Owner-scoped exactly like the dashboard lists. |
 
-Provider receivers (public by necessity; each verifies the provider's own proof before settling — see `docs/gateways-live.md`): `POST /api/v1/webhooks/stripe`, `POST /api/v1/webhooks/paypal`, `POST /api/v1/webhooks/razorpay` (HMAC vs `RAZORPAY_WEBHOOK_SECRET`; unconfigured → 503, bad signature → 400), `POST /api/v1/webhooks/sslcommerz` (IPN re-validated server-to-server; settles only on a `VALID`/`VALIDATED` verdict with matching `tran_id` + amount), `POST /api/v1/callbacks/bkash`.
+Provider receivers (public by necessity; each verifies the provider's own proof before settling — see `docs/gateways-live.md`): `POST /api/v1/webhooks/stripe`, `POST /api/v1/webhooks/paypal`, `POST /api/v1/webhooks/razorpay` (HMAC vs `RAZORPAY_WEBHOOK_SECRET`; unconfigured → 503, bad signature → 400), `POST /api/v1/webhooks/sslcommerz` (IPN re-validated server-to-server; settles only on a `VALID`/`VALIDATED` verdict with matching `tran_id` + amount), `POST /api/v1/webhooks/aamarpay` (v0.0.8 W1; IPN re-validated server-to-server via the transaction-check API; settles only on a `Successful` verdict with matching transaction id + amount; without credentials the IPN is recorded, answered `verified: false`, and nothing settles), `POST /api/v1/webhooks/paytm` (v0.0.8 W1; Paytm checksum — SHA-256 + salt, AES-128-CBC under the merchant key from the gateway config's `api_secret` / `PAYTM_MERCHANT_KEY`; unconfigured → 503, bad checksum → 400, settles on `TXN_SUCCESS` with matching order id + amount, idempotently), `POST /api/v1/webhooks/phonepe` (v0.0.8 W1; `X-VERIFY` = `sha256(payload + salt)` + `###` + salt index, salt from the gateway config's `api_secret` / `PHONEPE_SALT_KEY`; unconfigured → 503, bad checksum → 400, settles on a success code with matching merchant transaction id + amount in paise, idempotently), `POST /api/v1/callbacks/bkash`. Nagad has no provider receiver: it exposes no provider-initiated push channel for this integration class — completion proof is the merchant-side verify API plus SMS (see `docs/piprapay-comparison.md` §9).
 
 ### 4.11 API Keys
 

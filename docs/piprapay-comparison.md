@@ -95,7 +95,7 @@ Status key: **MISSING** (they have it, we don't) · **BEHIND** (we have it, weak
 |---|---|---|
 | BD wallets (5) | PARITY | bKash live API; Nagad verify-only; others SMS/manual |
 | BD wallets Cellfin / Tap / OK Wallet | MISSING | In PipraPay's WP listing → **fixed W5 (SMS/manual gateways + patterns)** |
-| SSLCommerz (aamarPay) | MISSING | → **SSLCommerz fixed W5 (hosted init + IPN validation); aamarPay deferred (§9)** |
+| SSLCommerz (aamarPay) | PARITY | → **SSLCommerz fixed W5 (hosted init + IPN validation); aamarPay fixed v0.0.8 W1 (hosted init + IPN re-validated via the transaction-check API, `crates/gateways/src/aamarpay.rs` + `POST /api/v1/webhooks/aamarpay`)** |
 | BD banks IBBL/DBBL/BRAC/Agrani | BEHIND | → **fixed W5 (first-class bank gateways)** |
 | India (UPI/Paytm/PhonePe/Razorpay) | PARITY | Razorpay webhook receiver **missing → fixed W5** |
 | Pakistan (Easypaisa/JazzCash) | PARITY | SMS/manual |
@@ -104,7 +104,7 @@ Status key: **MISSING** (they have it, we don't) · **BEHIND** (we have it, weak
 | Manual transfer | PARITY/AHEAD | Native + plugin variants |
 | SMS match rules / TrxID / replay | AHEAD | Scored matching, channel binding, failure-notice rejection, persisted TrxID registry — none publicly documented for PipraPay |
 | Balance verification | BEHIND | Balance parsed, never surfaced → **fixed W3/W5 (admin SMS viewer + per-gateway last balance)** |
-| Provider webhook verify | PARITY/AHEAD | Razorpay/Paytm/PhonePe/Nagad receivers → **Razorpay fixed W5; Paytm/PhonePe/Nagad deferred (§9 — SMS remains their completion proof, as in PipraPay's model)** |
+| Provider webhook verify | AHEAD | Razorpay/Paytm/PhonePe/Nagad receivers → **Razorpay fixed W5; Paytm (checksum-verified) + PhonePe (X-VERIFY-verified) receivers fixed v0.0.8 W1; Nagad has no receiver by design — it exposes no provider-initiated push/IPN channel for this integration class, so completion proof stays the merchant-side verify API (`nagad_verify_payment` in `crates/gateways/src/transport.rs`) + SMS, both already implemented (§9)** |
 | Adapter-level refunds | BEHIND | All adapters returned Unsupported → **Stripe/PayPal/Razorpay fixed W5** |
 
 ## 7. API / SDK / webhooks / plugins
@@ -150,8 +150,9 @@ Status key: **MISSING** (they have it, we don't) · **BEHIND** (we have it, weak
 | Shared-cPanel install | Architecturally impossible for a compiled Rust binary + Postgres; PipraPay's PHP model fits shared hosting, ours trades that for the single-binary/VPS model (documented honestly in install docs) |
 | Multi-brand / custom domains / staff roles | Platform product-model changes (tenancy, domain routing, RBAC tables) — larger than a parity wave; admin + merchant IA hooks documented here as the next programme candidate |
 | Crypto gateways (Binance/NOWPayments) | Require provider accounts + custody policy decisions; generic manual gateway covers manual address collection today |
-| aamarPay | Second BD aggregator; SSLCommerz closes the aggregator gap for v0.0.5 |
-| Paytm/PhonePe/Nagad inbound webhooks | These rails' completion proof in both systems is SMS/manual verify; Razorpay (which had live order creation with no completion path) was the real hole and is fixed |
+| aamarPay | **Closed v0.0.8 W1** — was: second BD aggregator; SSLCommerz closes the aggregator gap for v0.0.5. Now implemented: hosted adapter (`crates/gateways/src/aamarpay.rs`, transport in `crates/gateways/src/transport.rs`) + IPN receiver (`POST /api/v1/webhooks/aamarpay`) that re-validates via aamarPay's transaction-check API before settling |
+| Paytm/PhonePe inbound webhooks | **Closed v0.0.8 W1** — Paytm callback receiver (documented checksum: SHA-256 + salt, AES-128-CBC under the merchant key) and PhonePe callback receiver (X-VERIFY SHA-256 checksum) in `crates/api/src/handlers/provider_webhooks.rs`; both 503-unconfigured / 400-bad-checksum / settle-on-match / idempotent. SMS/manual verify remains available for both rails |
+| Nagad inbound webhook | **Not applicable — no receiver by design.** Nagad exposes no provider-initiated push/IPN channel for this integration class (there is no Nagad callback the provider sends to the merchant to verify); completion proof is the merchant-side verify API — `NagadApiConfig` / `nagad_verify_payment` in `crates/gateways/src/transport.rs` (`GET {base}/api/dfs/verify/payment/{payment_ref_id}`, merchant-issued base via `NAGAD_API_BASE` + `NAGAD_MERCHANT_ID`) — plus the SMS verification engine, both already implemented. A Nagad "webhook receiver" would have nothing genuine to receive |
 | Android multi-config + Material You/font | Single-merchant device is the companion app's design centre; cosmetic items deferred |
 | Full landing/dashboard Bangla | Payer flows + Android are fully BN; dashboard chrome BN exists; landing BN section added — full landing string externalisation is a follow-up |
 

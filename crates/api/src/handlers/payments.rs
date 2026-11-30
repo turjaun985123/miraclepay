@@ -173,8 +173,8 @@ fn receiving_number_exposed(gateway: GatewayId) -> bool {
     // DBBL, BRAC, Agrani), whose numbers were previously hidden on
     // the public surfaces, leaving those payments unpayable. Only
     // the credential gateways (Stripe / PayPal / Razorpay) and the
-    // hosted aggregator (SSLCommerz) stay excluded: their
-    // `merchant_number` is not a pay-to address.
+    // hosted aggregators (SSLCommerz / aamarPay) stay excluded:
+    // their `merchant_number` is not a pay-to address.
     matches!(
         gateway,
         GatewayId::Bkash

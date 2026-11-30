@@ -53,6 +53,8 @@ pub enum GatewayId {
     Agrani,
     /// SSLCommerz hosted card/wallet aggregator (Bangladesh).
     Sslcommerz,
+    /// aamarPay hosted card/wallet aggregator (Bangladesh).
+    Aamarpay,
     /// Unified Payments Interface bank transfer (India).
     Upi,
     /// Paytm wallet / payments (India).
@@ -96,6 +98,7 @@ impl GatewayId {
             GatewayId::BracBank => "bracbank",
             GatewayId::Agrani => "agrani",
             GatewayId::Sslcommerz => "sslcommerz",
+            GatewayId::Aamarpay => "aamarpay",
             GatewayId::Upi => "upi",
             GatewayId::Paytm => "paytm",
             GatewayId::Phonepe => "phonepe",
@@ -125,6 +128,7 @@ impl GatewayId {
             GatewayId::BracBank => "BRAC Bank",
             GatewayId::Agrani => "Agrani Bank",
             GatewayId::Sslcommerz => "SSLCommerz",
+            GatewayId::Aamarpay => "aamarPay",
             GatewayId::Upi => "UPI",
             GatewayId::Paytm => "Paytm",
             GatewayId::Phonepe => "PhonePe",
@@ -155,7 +159,8 @@ impl GatewayId {
             | GatewayId::DbblBank
             | GatewayId::BracBank
             | GatewayId::Agrani
-            | GatewayId::Sslcommerz => "BD",
+            | GatewayId::Sslcommerz
+            | GatewayId::Aamarpay => "BD",
             GatewayId::Upi | GatewayId::Paytm | GatewayId::Phonepe | GatewayId::Razorpay => "IN",
             GatewayId::Easypaisa | GatewayId::Jazzcash => "PK",
             GatewayId::Stripe | GatewayId::Paypal | GatewayId::Manual => "GLOBAL",
@@ -190,6 +195,7 @@ impl GatewayId {
             "bracbank" | "brac_bank" | "brac-bank" => Some(GatewayId::BracBank),
             "agrani" => Some(GatewayId::Agrani),
             "sslcommerz" => Some(GatewayId::Sslcommerz),
+            "aamarpay" | "aamar_pay" | "aamar-pay" => Some(GatewayId::Aamarpay),
             "upi" => Some(GatewayId::Upi),
             "paytm" => Some(GatewayId::Paytm),
             "phonepe" => Some(GatewayId::Phonepe),
@@ -219,6 +225,7 @@ impl GatewayId {
             GatewayId::BracBank,
             GatewayId::Agrani,
             GatewayId::Sslcommerz,
+            GatewayId::Aamarpay,
             GatewayId::Upi,
             GatewayId::Paytm,
             GatewayId::Phonepe,
@@ -414,7 +421,7 @@ mod tests {
     #[test]
     fn gateway_id_all_covers_every_variant_once() {
         let all = GatewayId::all();
-        assert_eq!(all.len(), 22);
+        assert_eq!(all.len(), 23);
         assert_eq!(all.first(), Some(&GatewayId::Bkash));
         assert_eq!(all.last(), Some(&GatewayId::Manual));
         // No duplicates: every entry roundtrips to a distinct as_str.
@@ -441,6 +448,9 @@ mod tests {
         assert_eq!(GatewayId::Agrani.as_str(), "agrani");
         assert_eq!(GatewayId::Sslcommerz.as_str(), "sslcommerz");
         assert_eq!(GatewayId::Sslcommerz.display_name(), "SSLCommerz");
+        assert_eq!(GatewayId::Aamarpay.as_str(), "aamarpay");
+        assert_eq!(GatewayId::Aamarpay.display_name(), "aamarPay");
+        assert_eq!(GatewayId::from_str("aamar_pay"), Some(GatewayId::Aamarpay));
         // Bare "dbbl" must NOT resolve to the bank gateway: it is
         // the Rocket SMS sender alias (see sms_verify).
         assert_eq!(GatewayId::from_str("dbbl"), None);
@@ -477,6 +487,7 @@ mod tests {
             GatewayId::BracBank,
             GatewayId::Agrani,
             GatewayId::Sslcommerz,
+            GatewayId::Aamarpay,
         ] {
             assert_eq!(gateway.country(), "BD", "{gateway:?}");
         }

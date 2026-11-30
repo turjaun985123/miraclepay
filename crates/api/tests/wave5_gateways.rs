@@ -1,5 +1,5 @@
 //! Challenge Wave 5 integration tests:
-//! * the gateway catalogue lists all 22 gateways (incl. the new
+//! * the gateway catalogue lists all 23 gateways (incl. the new
 //!   BD wallets, banks and SSLCommerz);
 //! * the Razorpay webhook receiver: unconfigured → 503, bad
 //!   signature → 400 with no settlement, valid signature settles
@@ -154,7 +154,7 @@ fn seed_tx(
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
-async fn gateway_catalogue_lists_all_22_gateways() {
+async fn gateway_catalogue_lists_all_23_gateways() {
     let (app, _state) = app_with_state();
     let (status, body) = send(&app, request(Method::GET, "/api/v1/gateways", None, None)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -164,7 +164,7 @@ async fn gateway_catalogue_lists_all_22_gateways() {
         .iter()
         .map(|g| g["id"].as_str().expect("gateway id"))
         .collect();
-    assert_eq!(ids.len(), 22, "{ids:?}");
+    assert_eq!(ids.len(), 23, "{ids:?}");
     for expected in [
         "cellfin",
         "tap",
@@ -174,6 +174,7 @@ async fn gateway_catalogue_lists_all_22_gateways() {
         "bracbank",
         "agrani",
         "sslcommerz",
+        "aamarpay",
     ] {
         assert!(ids.contains(&expected), "missing {expected}: {ids:?}");
     }

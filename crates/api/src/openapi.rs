@@ -693,6 +693,27 @@ const ROUTES: &[(&str, &[&str], &str, &str, bool)] = &[
         false,
     ),
     (
+        "/api/v1/webhooks/aamarpay",
+        &["post"],
+        "aamarPay IPN receiver (re-validated via transaction-check API)",
+        "Provider webhooks",
+        false,
+    ),
+    (
+        "/api/v1/webhooks/paytm",
+        &["post"],
+        "Paytm callback receiver (checksum-verified)",
+        "Provider webhooks",
+        false,
+    ),
+    (
+        "/api/v1/webhooks/phonepe",
+        &["post"],
+        "PhonePe callback receiver (X-VERIFY checksum-verified)",
+        "Provider webhooks",
+        false,
+    ),
+    (
         "/api/v1/sms/parse",
         &["post"],
         "Preview SMS parsing (device key: x-device-key header, payments_write scope)",
@@ -1076,9 +1097,11 @@ mod tests {
         // POST /checkout/{id}/proof. Challenge Wave 6 added eight:
         // charges (3), webhook endpoints (4), plugin install (1).
         // Challenge Wave 8 added GET /admin/update-check (1).
+        // v0.0.8 W1 added three provider receivers (aamarPay IPN,
+        // Paytm and PhonePe callbacks).
         // If you add a route, add it to ROUTES above and update
         // this number.
-        assert_eq!(operation_count(), 138);
+        assert_eq!(operation_count(), 141);
     }
 
     #[test]

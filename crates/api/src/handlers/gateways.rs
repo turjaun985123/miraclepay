@@ -6,7 +6,7 @@
 //! Endpoints:
 //!
 //! * `list_gateways` — public catalogue of every gateway the
-//!   platform supports (all twenty-two), with no credentials or
+//!   platform supports (all twenty-three), with no credentials or
 //!   per-merchant state attached.
 //! * `list_merchant_gateways` — the calling merchant owner's stored
 //!   configurations, with API secrets masked.
