@@ -164,6 +164,9 @@ impl GatewayRegistry {
                 GatewayId::Paypal => {
                     Arc::new(crate::paypal::PaypalGateway::with_config(config.clone()))
                 }
+                GatewayId::Crypto => {
+                    Arc::new(crate::crypto::CryptoGateway::with_config(config.clone()))
+                }
                 GatewayId::Manual => {
                     Arc::new(crate::manual::ManualGateway::with_config(config.clone()))
                 }
@@ -177,7 +180,7 @@ impl GatewayRegistry {
     /// unconfigured.
     ///
     /// This is the starting point for a merchant who has not set
-    /// up any gateway yet: all twenty-three gateways are listed (so
+    /// up any gateway yet: all twenty-four gateways are listed (so
     /// they can be offered for setup) but none of them reports
     /// itself as configured or can take a payment.
     pub fn all_unconfigured() -> GatewayRegistry {
@@ -224,6 +227,7 @@ impl GatewayRegistry {
         ));
         registry.register(Arc::new(crate::stripe::StripeGateway::new_unconfigured()));
         registry.register(Arc::new(crate::paypal::PaypalGateway::new_unconfigured()));
+        registry.register(Arc::new(crate::crypto::CryptoGateway::new_unconfigured()));
         registry.register(Arc::new(crate::manual::ManualGateway::new_unconfigured()));
         registry
     }
@@ -275,10 +279,10 @@ mod tests {
     }
 
     #[test]
-    fn all_unconfigured_registers_all_twentythree_gateways_none_configured() {
+    fn all_unconfigured_registers_all_twentyfour_gateways_none_configured() {
         let registry = GatewayRegistry::all_unconfigured();
 
-        assert_eq!(registry.list().len(), 23);
+        assert_eq!(registry.list().len(), 24);
         assert_eq!(
             registry.list(),
             GatewayId::all().to_vec(),
