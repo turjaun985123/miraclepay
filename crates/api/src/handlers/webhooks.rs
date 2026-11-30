@@ -22,7 +22,7 @@
 use std::collections::HashSet;
 
 use axum::{
-    extract::{Path, Query, State},
+    extract::{Path, State},
     http::StatusCode,
     Json,
 };
@@ -38,7 +38,9 @@ use miraclepay_domain::api_key::ApiScope;
 use miraclepay_domain::webhook::{WebhookEndpoint, EVENT_TYPES};
 
 use crate::key_auth::resolve_caller;
-use crate::{auth_middleware::AuthUser, dto::ApiError, dto::ApiJson, dto::ApiQuery, state::AppState};
+use crate::{
+    auth_middleware::AuthUser, dto::ApiError, dto::ApiJson, dto::ApiQuery, state::AppState,
+};
 
 // ---------------------------------------------------------------------------
 // Query / body / response types

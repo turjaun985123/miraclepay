@@ -12,7 +12,7 @@
 //! - Wave 112: `GET /transactions/:id/receipt.pdf`.
 //! - Wave 113: admin user management — list / suspend / activate.
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, State};
 use axum::http::{header, StatusCode};
 use axum::response::IntoResponse;
 use axum::Json;

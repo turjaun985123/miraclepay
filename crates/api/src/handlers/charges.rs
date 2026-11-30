@@ -132,7 +132,7 @@ pub async fn create_charge(
         Some(auth),
         HeaderMap::new(),
         State(state),
-        Json(CreatePaymentReq {
+        ApiJson(CreatePaymentReq {
             merchant_id: req.merchant_id,
             gateway: req.gateway,
             amount_minor: req.amount_minor,
@@ -187,7 +187,7 @@ pub async fn refund_charge(
         HeaderMap::new(),
         State(state),
         Path(id),
-        Json(RefundReq {
+        ApiJson(RefundReq {
             amount_minor: req.amount_minor,
             reason: req.reason,
         }),

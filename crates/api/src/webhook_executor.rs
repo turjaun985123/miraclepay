@@ -69,9 +69,15 @@ impl HttpTransport for ReqwestTransport {
 /// The signing secret for one delivery: the producing endpoint's
 /// secret when one matches (same merchant + URL, non-empty),
 /// otherwise the deterministic platform-derived fallback.
-fn secret_for(state: &AppState, merchant_id: &str, url: &str, endpoints: &[miraclepay_domain::webhook::WebhookEndpoint]) -> String {
+fn secret_for(
+    state: &AppState,
+    merchant_id: &str,
+    url: &str,
+    endpoints: &[miraclepay_domain::webhook::WebhookEndpoint],
+) -> String {
     for endpoint in endpoints {
-        if endpoint.merchant_id == merchant_id && endpoint.url == url && !endpoint.secret.is_empty() {
+        if endpoint.merchant_id == merchant_id && endpoint.url == url && !endpoint.secret.is_empty()
+        {
             return endpoint.secret.clone();
         }
     }

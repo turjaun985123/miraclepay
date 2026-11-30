@@ -16,7 +16,7 @@
 //! cannot leak it), and the only writes are a merchant's lifecycle
 //! status and the platform settings — both recorded in the audit log.
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, State};
 use axum::Json;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};

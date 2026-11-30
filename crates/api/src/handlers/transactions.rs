@@ -18,7 +18,7 @@
 //! All state is held in [`crate::state::AppState`]; every handler is
 //! a thin, individually callable unit over the shared domain types.
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
 use chrono::Utc;
@@ -400,7 +400,11 @@ pub async fn create_refund(
         let tx = transactions
             .get(&tx_id)
             .ok_or_else(|| ApiError::NotFound(format!("transaction {tx_id} not found")))?;
-        if !may_access_scoped(&auth, &owned_merchant_ids(&state, &auth).await, &tx.merchant_id) {
+        if !may_access_scoped(
+            &auth,
+            &owned_merchant_ids(&state, &auth).await,
+            &tx.merchant_id,
+        ) {
             return Err(ApiError::Forbidden("forbidden".to_string()));
         }
         tx.clone()
@@ -443,9 +447,7 @@ pub async fn create_refund(
         |error: DomainError| match error {
             // v0.0.7: an over-refund is a semantic rejection of a
             // well-formed request — 422 in the envelope.
-            DomainError::RefundExceedsTransaction => {
-                ApiError::Unprocessable(error.to_string())
-            }
+            DomainError::RefundExceedsTransaction => ApiError::Unprocessable(error.to_string()),
             other => ApiError::BadRequest(other.to_string()),
         },
     )?;
@@ -648,7 +650,11 @@ pub async fn settle_refund(
         let refund = refunds
             .get_mut(&id)
             .ok_or_else(|| ApiError::NotFound(format!("refund {id} not found")))?;
-        if !may_access_scoped(&auth, &owned_merchant_ids(&state, &auth).await, &refund.merchant_id) {
+        if !may_access_scoped(
+            &auth,
+            &owned_merchant_ids(&state, &auth).await,
+            &refund.merchant_id,
+        ) {
             return Err(ApiError::Forbidden("forbidden".to_string()));
         }
         if !refund.status.is_in_flight() {

@@ -24,7 +24,7 @@
 //! the merchant's gateway registry, and stores results in
 //! [`AppState`].
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
 use chrono::Utc;
@@ -833,7 +833,19 @@ pub async fn submit_checkout(
     // v0.0.7 (audit F5): payments created via POST /payments sit in
     // Processing (initiation already happened) — the payer's submit
     // must still be accepted so it can record the sender/TrxID and
-    // be settled by the confirmation SMS.
+    // be settled by the confirmation SMS. The gateway, however,
+    // still cannot CHANGE once a transaction is Processing (the
+    // checkout-picker invariant): a submit naming a different
+    // gateway is a 409, exactly as before.
+    if status == TxStatus::Processing {
+        if let Some(raw) = req.gateway.as_deref().filter(|r| !r.trim().is_empty()) {
+            if !raw.trim().eq_ignore_ascii_case(current_gateway.trim()) {
+                return Err(ApiError::Conflict(format!(
+                    "transaction {id} is already submitted and its gateway cannot be changed"
+                )));
+            }
+        }
+    }
     if !matches!(status, TxStatus::Pending | TxStatus::Processing) {
         return Err(ApiError::Conflict(format!(
             "transaction {id} is not pending and cannot be submitted"

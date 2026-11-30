@@ -14,7 +14,7 @@
 //! webhooks and audit entries. No money moves here (see the
 //! domain module's honesty note).
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::Json;
 use chrono::Utc;

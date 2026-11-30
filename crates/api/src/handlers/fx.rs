@@ -11,7 +11,7 @@
 //! prices a payment — checkout amounts are always taken in the
 //! payment's own currency.
 
-use axum::extract::{Query, State};
+use axum::extract::State;
 use axum::response::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};

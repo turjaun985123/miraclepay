@@ -31,7 +31,7 @@
 //! and resuming clears it with [`Subscription::resume`]. Immediate
 //! cancellation uses [`Subscription::cancel_now`].
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
 use chrono::Utc;

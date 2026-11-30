@@ -714,12 +714,13 @@ async fn submit_on_processing_transaction_is_accepted_since_v007() {
     assert_eq!(status, StatusCode::OK, "second submit: {body}");
     assert_eq!(body["transaction"]["status"], json!("processing"));
 
-    // Gateway validation now runs for Processing transactions too:
-    // a bogus gateway is a 400, not a 409.
+    // But the gateway still cannot CHANGE on a Processing
+    // transaction (checkout-picker invariant): naming a different
+    // gateway is a 409.
     let (status, body) = submit(&app, &tx, SHARED_TRX, Some("bogus-gateway")).await;
     assert_eq!(
         status,
-        StatusCode::BAD_REQUEST,
-        "submit with invalid gateway on processing tx must be 400: {body}"
+        StatusCode::CONFLICT,
+        "gateway change on processing tx must be 409: {body}"
     );
 }

@@ -21,7 +21,7 @@
 //! items, discount and tax rate through [`Invoice::total`], so a
 //! response can never disagree with the invoice it describes.
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;

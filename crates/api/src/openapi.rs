@@ -887,7 +887,7 @@ pub fn spec() -> Value {
             }
             // v0.0.7: the SMS surfaces authenticate with the device
             // key, not a bearer JWT (audit F6).
-            if path == "/api/v1/sms" || path == "/api/v1/sms/parse" {
+            if *path == "/api/v1/sms" || *path == "/api/v1/sms/parse" {
                 op.insert("security".to_string(), json!([{ "deviceKey": [] }]));
             }
             op.insert(

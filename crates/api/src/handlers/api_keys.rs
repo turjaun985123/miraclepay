@@ -22,7 +22,7 @@
 //! the key first and then applies the same rule to its merchant.
 
 use axum::{
-    extract::{Path, Query, State},
+    extract::{Path, State},
     http::StatusCode,
     Json,
 };
@@ -35,7 +35,9 @@ use miraclepay_domain::{
     merchant::Merchant,
 };
 
-use crate::{auth_middleware::AuthUser, dto::ApiError, dto::ApiJson, dto::ApiQuery, state::AppState};
+use crate::{
+    auth_middleware::AuthUser, dto::ApiError, dto::ApiJson, dto::ApiQuery, state::AppState,
+};
 
 // ---------------------------------------------------------------------------
 // Request / response types

@@ -22,7 +22,7 @@
 //! the frontend has always called; `/pay/{slug}` is now purely
 //! the browser page, served by the embedded frontend.)
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;

@@ -467,9 +467,7 @@ async fn plugin_settle_attempt(
             _ => None,
         }
     };
-    let Some(completed) = completed else {
-        return None;
-    };
+    let completed = completed?;
     if let Some(trx_id) = parsed.trx_id {
         state.used_trx.write().await.insert(trx_id);
     }
@@ -563,10 +561,8 @@ pub async fn parse_preview(
             // SMS-parser plugins and report their resolved parse,
             // labelled with `"via": "plugin_parser"`.
             if parsed.trx_id.is_none() {
-                if let Some(plugin_parsed) = crate::plugins::plugin_parse_sms(&state, &sms).await
-                {
-                    let mut value =
-                        serde_json::to_value(&plugin_parsed).unwrap_or(Value::Null);
+                if let Some(plugin_parsed) = crate::plugins::plugin_parse_sms(&state, &sms).await {
+                    let mut value = serde_json::to_value(&plugin_parsed).unwrap_or(Value::Null);
                     if let Some(object) = value.as_object_mut() {
                         object.insert("via".to_string(), json!("plugin_parser"));
                     }

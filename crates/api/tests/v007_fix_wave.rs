@@ -51,11 +51,7 @@ fn request(
 }
 
 async fn send(app: &Router, req: Request<Body>) -> (StatusCode, Value) {
-    let response = app
-        .clone()
-        .oneshot(req)
-        .await
-        .expect("router must answer");
+    let response = app.clone().oneshot(req).await.expect("router must answer");
     let status = response.status();
     let bytes = to_bytes(response.into_body(), usize::MAX)
         .await
@@ -338,7 +334,13 @@ async fn owner_jwt_sees_own_transactions_and_refunds() {
     // List with the owner JWT: non-empty (was [] before the fix).
     let (status, body) = send(
         &app,
-        request(Method::GET, "/api/v1/transactions", Some(&token), None, None),
+        request(
+            Method::GET,
+            "/api/v1/transactions",
+            Some(&token),
+            None,
+            None,
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "list tx: {body}");
@@ -409,21 +411,33 @@ async fn spoofed_envelope_does_not_settle_but_legit_bkash_does() {
     let body = "You have received Tk 556.01 from 01999999999. TrxID: ZSPOF26Q4W. Balance: Tk 900.00. Thank you for using bKash.";
     let (status, resp) = forward_sms(&app, &key, "RandomFraud", body).await;
     assert_eq!(status, StatusCode::OK, "spoof ingest: {resp}");
-    assert_ne!(resp["outcome"], json!("verified"), "spoof must not verify: {resp}");
+    assert_ne!(
+        resp["outcome"],
+        json!("verified"),
+        "spoof must not verify: {resp}"
+    );
     assert_ne!(tx_status(&app, &token, &tx_id).await, "completed");
 
     // B4b: legit envelope, but the payer number in the body differs
     // from the payer recorded at checkout submit.
     let (status, resp) = forward_sms(&app, &key, "bKash", body).await;
     assert_eq!(status, StatusCode::OK, "b4b ingest: {resp}");
-    assert_ne!(resp["outcome"], json!("verified"), "payer mismatch must not verify: {resp}");
+    assert_ne!(
+        resp["outcome"],
+        json!("verified"),
+        "payer mismatch must not verify: {resp}"
+    );
     assert_ne!(tx_status(&app, &token, &tx_id).await, "completed");
 
     // Legit: real envelope + the recorded payer number.
     let body = "You have received Tk 556.01 from 01712345678. TrxID: ZSPOF26Q4W. Balance: Tk 900.00. Thank you for using bKash.";
     let (status, resp) = forward_sms(&app, &key, "bKash", body).await;
     assert_eq!(status, StatusCode::OK, "legit ingest: {resp}");
-    assert_eq!(resp["outcome"], json!("verified"), "legit must verify: {resp}");
+    assert_eq!(
+        resp["outcome"],
+        json!("verified"),
+        "legit must verify: {resp}"
+    );
     assert_eq!(tx_status(&app, &token, &tx_id).await, "completed");
 }
 
@@ -441,13 +455,25 @@ async fn brac_credit_sms_settles_bracbank_payment() {
     let merchant_id = create_merchant(&app, &token).await;
     configure_gateway(&app, &token, &merchant_id, "bracbank", "1501101234567").await;
     let key = device_key(&app, &token, &merchant_id).await;
-    let tx_id = pay_link_tx(&app, &token, &merchant_id, "Brac Widget", 500000, "bracbank").await;
+    let tx_id = pay_link_tx(
+        &app,
+        &token,
+        &merchant_id,
+        "Brac Widget",
+        500000,
+        "bracbank",
+    )
+    .await;
     submit(&app, &tx_id, CUSTOMER_PHONE, "FT26330123456").await;
 
     let body = "Your A/C **1234 has been credited with BDT 5,000.00 on 30-Nov-2026 13:05. Ref No: FT26330123456. Avl Bal: BDT 25,300.50. - BRAC BANK";
     let (status, resp) = forward_sms(&app, &key, "BRAC BANK", body).await;
     assert_eq!(status, StatusCode::OK, "brac ingest: {resp}");
-    assert_eq!(resp["outcome"], json!("verified"), "brac must verify: {resp}");
+    assert_eq!(
+        resp["outcome"],
+        json!("verified"),
+        "brac must verify: {resp}"
+    );
     assert_eq!(tx_status(&app, &token, &tx_id).await, "completed");
 }
 
@@ -475,7 +501,11 @@ async fn hyphenated_sender_number_parses() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "parse: {body}");
-    assert_eq!(body["sender_number"], json!("01712345678"), "hyphenated sender: {body}");
+    assert_eq!(
+        body["sender_number"],
+        json!("01712345678"),
+        "hyphenated sender: {body}"
+    );
     assert_eq!(body["trx_id"], json!("NAG7X2K9P1"));
 }
 
@@ -522,7 +552,11 @@ async fn second_full_refund_is_422_on_both_entry_points() {
         ),
     )
     .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "second refund: {resp}");
+    assert_eq!(
+        status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "second refund: {resp}"
+    );
     assert_eq!(resp["code"], json!("unprocessable_entity"));
     assert_eq!(resp["status"], json!(422));
 
@@ -538,7 +572,11 @@ async fn second_full_refund_is_422_on_both_entry_points() {
         ),
     )
     .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "charges second refund: {resp}");
+    assert_eq!(
+        status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "charges second refund: {resp}"
+    );
 
     // Owner JWT can list the refund (fix 3 on the refunds family).
     let (status, resp) = send(
@@ -592,11 +630,15 @@ async fn cellfin_and_bracbank_numbers_appear_on_public_link() {
     assert_eq!(status, StatusCode::OK, "public link: {body}");
     let numbers = body["receiving_numbers"].as_array().expect("numbers array");
     assert!(
-        numbers.iter().any(|n| n["gateway"] == json!("cellfin") && n["number"] == json!("01712345678")),
+        numbers
+            .iter()
+            .any(|n| n["gateway"] == json!("cellfin") && n["number"] == json!("01712345678")),
         "cellfin number exposed: {body}"
     );
     assert!(
-        numbers.iter().any(|n| n["gateway"] == json!("bracbank") && n["number"] == json!("1501101234567")),
+        numbers
+            .iter()
+            .any(|n| n["gateway"] == json!("bracbank") && n["number"] == json!("1501101234567")),
         "bracbank number exposed: {body}"
     );
 }
@@ -613,7 +655,9 @@ async fn webhook_executor_delivers_with_verifiable_signature() {
     configure_gateway(&app, &token, &merchant_id, "bkash", "01700000000").await;
 
     // Local sink on an ephemeral port.
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind sink");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind sink");
     let port = listener.local_addr().expect("addr").port();
     let sink = tokio::spawn(async move {
         let (mut socket, _) = listener.accept().await.expect("accept");
@@ -668,20 +712,31 @@ async fn webhook_executor_delivers_with_verifiable_signature() {
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "endpoint: {body}");
-    let secret = body["secret"].as_str().expect("endpoint secret").to_string();
+    let secret = body["secret"]
+        .as_str()
+        .expect("endpoint secret")
+        .to_string();
     assert!(secret.starts_with("whsec_"), "secret shape: {secret}");
 
     // A payment-link pay must emit payment.created (audit F8).
     let _tx = pay_link_tx(&app, &token, &merchant_id, "Hook Widget", 10000, "bkash").await;
     let (status, body) = send(
         &app,
-        request(Method::GET, "/api/v1/webhooks/events", Some(&token), None, None),
+        request(
+            Method::GET,
+            "/api/v1/webhooks/events",
+            Some(&token),
+            None,
+            None,
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "events: {body}");
     assert!(
         body.as_array()
-            .map(|events| events.iter().any(|e| e["event_type"] == json!("payment.created")))
+            .map(|events| events
+                .iter()
+                .any(|e| e["event_type"] == json!("payment.created")))
             .unwrap_or(false),
         "link pay emits payment.created: {body}"
     );
@@ -708,13 +763,21 @@ async fn webhook_executor_delivers_with_verifiable_signature() {
     );
     let (status, body) = send(
         &app,
-        request(Method::GET, "/api/v1/webhooks/deliveries", Some(&token), None, None),
+        request(
+            Method::GET,
+            "/api/v1/webhooks/deliveries",
+            Some(&token),
+            None,
+            None,
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "deliveries: {body}");
     assert!(
         body.as_array()
-            .map(|ds| ds.iter().any(|d| d["status"] == json!("delivered") && d["attempts"].as_u64() >= Some(1)))
+            .map(|ds| ds
+                .iter()
+                .any(|d| d["status"] == json!("delivered") && d["attempts"].as_u64() >= Some(1)))
             .unwrap_or(false),
         "delivery recorded delivered/attempts>=1: {body}"
     );
@@ -796,7 +859,10 @@ async fn envelope_and_structured_gateway_error_and_processing_submit() {
     assert_eq!(status, StatusCode::BAD_REQUEST, "unconfigured: {body}");
     assert_eq!(body["error"], json!("gateway_not_configured"));
     assert_eq!(body["gateway"], json!("bkash"));
-    assert!(body["message"].as_str().map(|m| m.contains("not configured")).unwrap_or(false));
+    assert!(body["message"]
+        .as_str()
+        .map(|m| m.contains("not configured"))
+        .unwrap_or(false));
 
     // settlements/run with a malformed body: 422 envelope, not text.
     let (status, body) = send(
@@ -810,7 +876,11 @@ async fn envelope_and_structured_gateway_error_and_processing_submit() {
         ),
     )
     .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "run envelope: {body}");
+    assert_eq!(
+        status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "run envelope: {body}"
+    );
     assert_eq!(body["code"], json!("unprocessable_entity"));
     assert_eq!(body["status"], json!(422));
 
