@@ -75,7 +75,7 @@ public class HistoryAdapter extends RecyclerView.Adapter<HistoryAdapter.Holder> 
 
         boolean hasReason = entry.reason != null && !entry.reason.trim().isEmpty();
         holder.reasonText.setVisibility(hasReason ? View.VISIBLE : View.GONE);
-        holder.reasonText.setText(hasReason ? entry.reason : "");
+        holder.reasonText.setText(hasReason ? FailureReason.localize(context, entry.reason) : "");
     }
 
     @Override

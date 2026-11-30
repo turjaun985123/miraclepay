@@ -67,7 +67,13 @@ public final class StatsStore {
                 .apply();
     }
 
-    /** Record one permanently failed forward, with its reason. */
+    /**
+     * Record one permanently failed forward, with its reason.
+     * v0.0.8 W6: {@code reason} is a language-neutral
+     * {@link FailureReason} code, localised at display time; values
+     * stored by older versions (raw localised strings) are mapped
+     * back to codes by {@link FailureReason#decode(String)} on read.
+     */
     public synchronized void recordFailure(String reason) {
         prefs.edit()
                 .putLong(KEY_TOTAL_FAILED, getTotalFailed() + 1L)
