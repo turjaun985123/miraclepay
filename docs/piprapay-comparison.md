@@ -228,3 +228,157 @@ plus three partial rows, re-scored honestly:
 | Merchant overview date range | **FIXED in v0.0.6** — overview gains a 7/14/30/90 selector over the analytics `?days=` window; contract pinned by test `merchant_analytics_days_window_contract` | Closed |
 | Full landing Bangla | **FIXED in v0.0.6** — all landing strings externalised (94 `landing_*` keys, 105 tagged strings in the built page, key parity mechanically verified) + nav language toggle | Closed |
 | §9 deferrals (CMS modules, Dart SDK, npm publish, cPanel, multi-brand/domains/staff RBAC, crypto, aamarPay, Paytm/PhonePe/Nagad webhooks, Android multi-config/Material You, full docs BN) | **Unchanged — deferred with the reasons in §9** | Each needs an owner decision, a third-party account, or a product-model programme; none is a silent drop |
+
+## 12. Deep empirical audit (v0.0.6, measured 2026-11-30) + v0.0.7 fix wave
+
+Method: 7 auditors (6 spawned agents + coordinator) exercised the **released
+v0.0.6 artifacts** — downloaded fresh from the GitHub release — against live
+sandbox instances. Nothing below rests on docs or test-suite claims alone;
+anything not run is listed under UNVERIFIED. Raw evidence:
+`~/workspace/miraclepay-audit/results/` (binaries.md, ui-pages.md, ui-flows.md,
+api-ops.md, gateways-sms.md, plugins-webhooks.md, apk-census.md,
+persistence.md). Corrections to §11 found by measuring the shipped artifact:
+landing `/` is **31,356 B** (not 27,440 — that figure came from a pre-release
+local build); Android versionCode for v0.0.6 is **9** (not 8).
+
+### 12.1 Binaries — all four, measured
+
+| Artifact | Evidence | Verdict |
+|---|---|---|
+| api + worker x86-64 | ELF 64-bit pie, stripped; run live: /health 0.0.6, seed 27 txns, full flows below | RUN VERIFIED |
+| api + worker arm64 | ELF aarch64, stripped; **run under qemu-aarch64 8.2.2** (apt sysroot): /health 0.0.6, seed, landing 200, public-link API 200, worker starts. Native performance NOT measured (emulation) | RUN VERIFIED (emulated) |
+| debug APK | 6,199,354 B; manifest parsed (pure-Python AXML): com.miraclepay.app, 0.0.6 / code 9, minSdk 23, targetSdk 34, 11 permissions; debug-signed | STATIC VERIFIED |
+| release-unsigned APK | 4,982,472 B; same manifest facts; **unsigned confirmed two ways** (no CERT.* in META-INF, no APK Sig Block) — env-gated signing, as documented | STATIC VERIFIED |
+
+APK Bangla: parsed resources.arsc — parsed `bn` config present in both APKs,
+all 89 app keys in both locales, 202 Bangla-script strings in the global pool;
+the 89/89 parity claim is SUPPORTED statically. Runtime behaviour UNVERIFIED
+(no emulator/device).
+
+### 12.2 UI — pages and flows
+
+Pages: **22/22 routes served 200** on two independent instances,
+byte-identical; shells are public by SPA design (data APIs enforce auth —
+verified). Landing i18n: 105 `data-i18n` tags, exactly 94 `landing_*` keys in
+the client bundle; switching is client-side only (no BN server rendering
+exists). `/pay/{nonexistent}` returns the 200 shell (LOW, SPA pattern).
+
+Flow (register → login → merchant → gateway config → payment link → public
+pay → checkout submit → device-key SMS → completed → refund → dispute):
+15 steps — 9 clean pass, 4 pass only after retry on **undocumented required
+fields** (gateway `sandbox`, link `collect_phone`, dispute `reason` enum +
+`amount_minor`), 1 FAIL on the documented path (JWT refund, see 12.4 F-3).
+
+### 12.3 Backend — 137/137 operations exercised
+
+Every operation in the binary's own /openapi.json (counted from the binary:
+119 paths / 137 ops) was called live with proper auth and valid bodies:
+**91 OK, 5 OK\* (correct rejection; happy path not constructible — e.g.
+password-reset confirm, whose token only exists inside the email queue),
+41 finding rows** (28 = the admin block, F-2). **Zero 500s anywhere.**
+Negative checks: unauthenticated → 401 on all sampled ops; **wrong-scope API
+key → 403 in 8/8 cases** (scope enforcement VERIFIED); malformed JSON → clean
+400, wrong content-type → 415; **public-endpoint leak audit PASS** (full key
+dumps for public link, checkout ×2, /fx/rates, /gateways — no merchant_id,
+owner, secret, key or hash-like field; only documented payer-safe
+receiving numbers).
+
+### 12.4 Findings (severity, evidence, disposition)
+
+| # | Sev | Finding (all reproduced live on v0.0.6) | v0.0.7 |
+|---|---|---|---|
+| F-1 | CRITICAL | **Webhooks never delivered** — no delivery executor exists; deliveries stuck `pending, attempts: 0`; worker is a heartbeat stub. (HMAC algorithm itself verified MATCH vs the test-signature endpoint.) | FIXED — executor in the API process; proof (b) |
+| F-2 | CRITICAL | **No admin can exist in sandbox mode** — `seed_admin` aborts if any user exists and the demo seed runs first; admin login → 401; all 28 admin ops' happy paths unreachable; plugin admin + zip-install unverifiable | FIXED — proof (a) |
+| F-3 | HIGH | **JWT owner-scoping broken** for transactions/refunds (handlers scope by a `merchant_id` JWT claim that is never issued): owner sees `[]`/403 on own data; API keys work | FIXED — proof (c) |
+| F-4 | HIGH | **Spoofed-envelope SMS settles**: envelope sender never validated; amount+TrxID alone settled when no payer check applied | FIXED — proof (d) |
+| F-5 | HIGH | **BRAC Bank SMS can never settle**: native template misses Ref No/balance; plugin fallback unreachable on native "probable" | FIXED — proof (d) |
+| F-6 | MEDIUM | **Over-refund**: two full-amount refunds accepted on one payment (two entry points) | FIXED — proof (e) |
+| F-7 | MEDIUM | Receiving number hidden from payers for 7 configured gateways (cellfin, tap, okwallet, ibbl, dbblbank, bracbank, agrani) | FIXED — proof (f) |
+| F-8 | MEDIUM | Plugin-gateway (manual-bank-transfer) confirm is admin-invoke only → can never settle via merchant flow | FIXED — proof (g) |
+| F-9 | MEDIUM | Error envelope gaps (bare Axum 415/422 on settlements/run, disputes, search, export.csv, admin settings, malformed bodies); `PUT /admin/settings` validated body before the admin check (422 instead of 403) | FIXED — envelope extractors at all 75 sites; auth-before-body |
+| F-10 | MEDIUM | Undocumented required fields + device-key scope (payments_write) — flows in 12.2 | FIXED — API.md/OpenAPI documented |
+| F-11 | LOW | Worker banner prints "v0.0.1"; checkout submit 409 on `POST /payments`-created (processing) payments; unconfigured-gateway error body `{"error":"bkash"}` opaque; hyphenated payer numbers not extracted (parsers 10/16 full-field vs 15/16 amount+trx); `/sms/parse` OpenAPI declared bearerAuth (live: device key); settlements/{id}/pay admin-only undocumented; register returns no token vs docs; onboarding `first_payment` counted a processing payment; auth rate limit aggressive + undocumented | FIXED (banner, submit, structured `gateway_not_configured`, hyphen parsing) + documented (rest) |
+| F-12 | INFO | APK: library (AppCompat/Material) strings have no bn values (55 keys fall back to English; zero app keys affected); debug APK debuggable (normal); §11 figure corrections in the §12 preamble | Noted; no app defect |
+
+### 12.5 Gateways + SMS — measured
+
+Gateways: catalogue from the live API = **22**. Unconfigured on a fresh
+merchant: **22/22 → clean 400, zero fake successes, zero checkout URLs, zero
+transactions created**. Parsers (22 corpus messages via /sms/parse):
+amount+TrxID accuracy **15/16 (93.8%)** — every wallet 100% except native BRAC
+0/1 (F-5); full-field (incl. sender) 10/16 due to hyphenated numbers (F-11);
+negatives **7/7 correctly non-payment** (OTP, promo, FAILED notice,
+insufficient-balance, BRAC debit). Live attacks: FAILED-SMS → not settled;
+replay → `duplicate`, idempotent; amount mismatch → not settled; **spoofed
+sender → SETTLED (F-4)**; BRAC credit → `probable`, never settled (F-5).
+
+### 12.6 Persistence — PASS on real Postgres
+
+PostgreSQL 16.2 (pip `pgserver`, since apt had no package) on :54399, released
+binary with DATABASE_URL: health `db:"postgres"`, 15 collections / 49 records
+persisted; settled payment (device-key SMS) survived a full binary restart
+**field-for-field identical** (status completed, trx, timestamps); login
+survived (hash persisted); no demo-seed duplication (row deltas fully
+explained by post-restart logins). Design caveat, measured not hidden:
+persistence is snapshot-based (interval + SIGTERM snapshot) — a SIGKILL can
+lose up to one interval; not tested.
+
+### 12.7 v0.0.7 — fixes shipped and re-proved
+
+All F-1…F-11 fixes landed in one wave (904 Rust tests, +15; OpenAPI 137 →
+138 ops). CI runs 46432494163 (fix), 46433420022 (bump), 46434640551 (tag) —
+each verified twice at job/step level, 0 failed steps. Release:
+https://github.com/turjaun985123/miraclepay/releases/tag/v0.0.7 — x86_64
+tar.gz 10,729,548 B, arm64 tar.gz 10,162,342 B, APKs 6,199,324 / 4,982,472 B,
+read-back verified, Android versionCode 10. Re-proof against the tag build,
+raw evidence in WAVES.md: (a) admin login 200, plugin list 200, traversal zip
+→ 400, nothing written; (b) sink received payment.created + payment.completed,
+**HMAC recomputed MATCH ×2**, deliveries `delivered, attempts 1`, redeliver
+202 + extra POST; (c) owner JWT lists 30 transactions, refund create/list OK,
+search + export.csv work without merchant_id; (d) "RandomFraud" envelope →
+`probable`, NOT settled; legit bKash → settled; BRAC credit → settled;
+hyphenated sender parsed; (e) second full refund → 422; (f) cellfin + bracbank
+receiving numbers present publicly; (g) manual-bank-transfer settles via
+MERCHANT confirm; (h) `mp_test_` key on a NON-sandbox instance → 401
+(previously UNVERIFIED — now verified); (i) standard loop + pages green,
+worker banner prints v0.0.7. Additionally, the coordinator ran the **literal
+downloaded v0.0.7 x86_64 asset**: /health 0.0.7, landing 200 (31,356 B),
+admin login returns a JWT.
+
+### 12.8 Fresh tally vs PipraPay (public figures only)
+
+| Area | Verdict | Basis |
+|---|---|---|
+| Landing / marketing | PARITY | 9 sections, 8 FAQ measured; social proof excluded (row 10) |
+| Dashboard | PARITY | 22/22 pages live; all flows exercised; F-3 fixed |
+| Checkout / pay | AHEAD | live polling, contrast gate, per-gateway receiving numbers field-audited, picker settles on chosen gateway |
+| Admin | PARITY | post-fix live-verified: transactions, SMS log, plugin mgmt, settings |
+| Android | AHEAD | Bangla 89/89 measured inside both shipped APKs; PipraPay: no public figure for app i18n |
+| Gateways + verification | AHEAD | 22 counted live; attack suite measured (FAILED/replay/mismatch rejected; spoof hole found here and fixed in v0.0.7) |
+| API / SDK / webhooks / plugins | AHEAD | 137 ops exercised live (138 in v0.0.7); 3 SDKs (Rust-adjacent JS + PHP measured); confined plugins; webhooks delivered + HMAC-verified live post-fix |
+| Docs & onboarding | PARITY | EN complete + BN quickstart; full-docs BN still deferred (§9) |
+| Performance & footprint | AHEAD | §11 measurements (RSS 14 MB, ~1 ms medians, single binary, x86_64+arm64) vs a PHP/MySQL stack; PipraPay: no public figure |
+| Social proof / ecosystem | BEHIND | PipraPay public: 333★, FB 1.3K, 6 sponsors. Ours: none — and none will be fabricated |
+
+**Tally: AHEAD 5 · PARITY 4 · BEHIND 1 · MISSING 0** (plus the §9 deferred
+table, unchanged, each with its reason).
+
+### 12.9 UNVERIFIED list (could not be run here, and why)
+
+- Android **runtime** behaviour — no emulator or device exists in this
+  environment; static census only (12.1).
+- Live provider sandbox calls (bKash/Stripe/PayPal/Razorpay/Nagad) — no
+  provider credentials exist here; mock-transport tests + NotConfigured
+  behaviour verified instead (12.5).
+- Password-reset / email-verification **happy paths** — tokens exist only
+  inside the email notification queue; no mailbox access. Bogus-token paths
+  verified (correct 401).
+- arm64 **native performance** and the v0.0.7 arm64 asset at runtime — v0.0.6
+  arm64 ran under qemu (12.1); v0.0.7 arm64 verified as a CI-built ELF +
+  read-back asset, not re-run.
+- Valid-zip plugin install happy path on v0.0.7 — traversal rejection proven
+  (400, nothing written) and the endpoint is reachable post-F-2-fix; a full
+  valid install + hot-load cycle was not re-run.
+- SIGKILL persistence window — snapshot design (12.6); kill -9 loss not
+  measured.
+- GHCR image — published by CI (tag runs), never pulled/run in this audit.
