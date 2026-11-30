@@ -195,7 +195,7 @@ Auth key: **JWT** = §2.1 · **API key / JWT** = see §2.2 note · **Device key*
 
 ### 4.4 Gateways
 
-Gateway IDs are lowercase strings: `bkash`, `nagad`, `rocket`, `upay`, `surecash`, `cellfin`, `tap`, `okwallet` (BD wallets); `ibbl`, `dbblbank`, `bracbank`, `agrani` (BD banks); `sslcommerz`, `aamarpay` (BD aggregators); `upi`, `paytm`, `phonepe`, `razorpay` (IN); `easypaisa`, `jazzcash` (PK); `stripe`, `paypal`, `manual` (GLOBAL) — 23 gateways in total. Note: bare `dbbl` is **not** a gateway ID — it is the Rocket SMS sender alias; the DBBL bank-transfer gateway is `dbblbank`.
+Gateway IDs are lowercase strings: `bkash`, `nagad`, `rocket`, `upay`, `surecash`, `cellfin`, `tap`, `okwallet` (BD wallets); `ibbl`, `dbblbank`, `bracbank`, `agrani` (BD banks); `sslcommerz`, `aamarpay` (BD aggregators); `upi`, `paytm`, `phonepe`, `razorpay` (IN); `easypaisa`, `jazzcash` (PK); `stripe`, `paypal`, `crypto`, `manual` (GLOBAL) — 24 gateways in total. Note: bare `dbbl` is **not** a gateway ID — it is the Rocket SMS sender alias; the DBBL bank-transfer gateway is `dbblbank`.
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
@@ -249,6 +249,18 @@ So a payer knows where to send the money, the two public read endpoints above ex
 
 > **Security note:** only the receiving number is public. Gateway credentials — `api_key`, `api_secret`, and the rest of the gateway config (`extra`) — are **never** part of any public response, including the two endpoints above. The masked gateway views returned to authenticated merchant endpoints are unchanged.
 
+#### 4.6.2 Crypto addresses on public responses (v0.0.8)
+
+The `crypto` gateway (manual BTC/USDT, merchant-confirmed — no on-chain verification) follows the same payer-safety rule, per asset. Its receiving addresses live in the gateway config's `extra.addresses` (`{btc, usdt}`) and are **not** `merchant_number`s, so they never appear in `receiving_number(s)`. Instead:
+
+| Field | Endpoint | Type | Semantics |
+|---|---|---|---|
+| `crypto_assets` | `GET /api/v1/payment-links/public/{slug}` **and** `GET /api/v1/checkout/{id}` | array of tickers | The assets the merchant accepts (`["btc", "usdt"]`) — NAMES ONLY, so the payer can pick. Empty when crypto is not offered/configured. |
+| `crypto_asset` | `GET /api/v1/checkout/{id}` | `string \| null` | The asset selected for this view: the `?asset=` query parameter, else the asset recorded at checkout submit, else the merchant's only asset when exactly one is configured. |
+| `crypto_address` | `GET /api/v1/checkout/{id}` | `string \| null` | The receiving address of the **selected asset only**. `null` when no asset is selected. The unselected assets' addresses never appear in the response. |
+
+At checkout submit (`POST /api/v1/checkout/{id}/submit`) a crypto payer sends `sender_number` = their sending wallet address, `provider_trx_id` = the on-chain transaction hash, and optionally `asset` (validated against the merchant's configured assets and recorded on the transaction). The payment moves to `processing` and settles **only** when the merchant confirms via `POST /api/v1/transactions/{id}/confirm` (see §4.8); `POST /api/v1/transactions/{id}/verify` reports crypto payments `unverified` and settles nothing.
+
 ### 4.7 Invoices
 
 Invoice statuses: `draft`, `sent`, `paid`, `overdue`, `cancelled`, `void`.
@@ -270,7 +282,7 @@ Invoice statuses: `draft`, `sent`, `paid`, `overdue`, `cancelled`, `void`.
 | GET | `/api/v1/transactions/{id}` | JWT or API key (`payments_read`) | Get one transaction. |
 | POST | `/api/v1/transactions/{id}/refunds` | JWT or API key (`refunds_write`) | Create a refund against a transaction. Body: optional `amount_minor` (omit for the full remaining refundable amount) and optional `reason`. Queues a `payment.refunded` webhook event. |
 | GET | `/api/v1/refunds` | JWT | List refunds; optional `merchant_id` filter, owner-scoped for non-admins. |
-| POST | `/api/v1/transactions/{id}/confirm` | JWT | **v0.0.7:** merchant-facing confirm for plugin-lane gateways (e.g. `manual_bank_transfer`): invokes the plugin gateway's `confirm_payment` for the caller's own transaction, then settles through the verify path. (Admins can still confirm via `POST /api/v1/admin/plugins/{id}/invoke`.) |
+| POST | `/api/v1/transactions/{id}/confirm` | JWT | **v0.0.7:** merchant-facing confirm for plugin-lane gateways (e.g. `manual_bank_transfer`): invokes the plugin gateway's `confirm_payment` for the caller's own transaction, then settles through the verify path. (Admins can still confirm via `POST /api/v1/admin/plugins/{id}/invoke`.) **v0.0.8:** the same endpoint is the settlement path for the native `crypto` gateway — the merchant attests they received the submitted transaction hash (recorded on the transaction as `metadata.settlement = "merchant_confirmed"`); only a submitted (`processing`) crypto payment can be confirmed. |
 | POST | `/api/v1/transactions/{id}/verify` | JWT | Ask the transaction's gateway (native or plugin lane) to verify its provider reference; settles on a confirmed, amount-matching result. |
 
 > **Over-refund rule (v0.0.7):** the sum of a payment's refunds in `pending`, `processing` or `succeeded` states plus a new refund may not exceed the payment amount; an excess refund is rejected with `422` in the error envelope, on both refund entry points (this table and the charges façade).

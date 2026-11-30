@@ -20,6 +20,7 @@ use serde_json::{json, Value};
 
 use miraclepay_domain::transaction::TxStatus;
 use miraclepay_domain::webhook::WebhookEvent;
+use miraclepay_gateways::types::GatewayId;
 
 use crate::auth_middleware::AuthUser;
 use crate::dto::{ApiError, ApiJson};
@@ -516,6 +517,15 @@ pub async fn confirm_transaction(
         return Err(ApiError::Forbidden("forbidden".to_string()));
     }
     if !plugins::plugin_provides_gateway(&state, &tx.gateway).await {
+        // Native merchant-confirmed gateways (v0.0.8 W2): the
+        // crypto gateway is native, not a plugin, and has no
+        // provider to ask — the merchant's confirm IS the
+        // settlement signal, exactly as the merchant's
+        // `confirm_payment` invoke is for the manual-bank-transfer
+        // plugin. See `confirm_crypto_transaction`.
+        if GatewayId::from_str(&tx.gateway) == Some(GatewayId::Crypto) {
+            return confirm_crypto_transaction(&state, &auth, &tx).await;
+        }
         return Err(ApiError::BadRequest(format!(
             "gateway {} is not a plugin gateway; use the verify path",
             tx.gateway
@@ -531,6 +541,75 @@ pub async fn confirm_transaction(
     // Confirm recorded by the plugin: settle through the same
     // verify path the native gateways use.
     verify_transaction(auth, State(state), Path(tx_id)).await
+}
+
+/// Merchant confirm for a native crypto transaction (v0.0.8 W2).
+///
+/// The crypto gateway performs NO on-chain verification (see
+/// `crates/gateways/src/crypto.rs`): the payer submitted a
+/// transaction hash at checkout, the merchant checked their own
+/// wallet, and this confirm is their attestation that the payment
+/// arrived. It is the native counterpart of the
+/// manual-bank-transfer plugin's `confirm_payment` + verify flow:
+/// the confirmation is recorded on the transaction
+/// (`metadata.settlement = "merchant_confirmed"`, with the
+/// confirming user and time) and the transaction settles through
+/// the same completion path as a provider-verified payment, with
+/// the webhook event's `via` honestly recorded as
+/// `"merchant_confirm"`.
+///
+/// Only a `Processing` transaction — one the payer has actually
+/// submitted a transaction hash for — can be confirmed; confirming
+/// a still-`Pending` transaction is a 400, so a crypto payment can
+/// never settle without a submitted hash on record.
+async fn confirm_crypto_transaction(
+    state: &AppState,
+    auth: &AuthUser,
+    tx: &miraclepay_domain::transaction::Transaction,
+) -> Result<Json<Value>, ApiError> {
+    if tx.status == TxStatus::Completed {
+        return Ok(Json(
+            json!({"ok": true, "status": "completed", "already": true}),
+        ));
+    }
+    if tx.status != TxStatus::Processing {
+        return Err(ApiError::BadRequest(
+            "transaction has not been submitted yet; there is no payment to confirm".to_string(),
+        ));
+    }
+    let provider_ref = tx
+        .provider_trx_id
+        .clone()
+        .filter(|hash| !hash.trim().is_empty())
+        .ok_or_else(|| {
+            ApiError::BadRequest(
+                "transaction has no submitted transaction hash to confirm".to_string(),
+            )
+        })?;
+
+    // Record the merchant's attestation on the transaction itself
+    // before settling, so the settled record shows HOW it settled.
+    {
+        let mut transactions = state.transactions.write().await;
+        if let Some(stored) = transactions.get_mut(&tx.id) {
+            if !stored.metadata.is_object() {
+                stored.metadata = json!({});
+            }
+            stored.metadata["settlement"] = json!("merchant_confirmed");
+            stored.metadata["confirmed_by"] = json!(auth.user_id);
+            stored.metadata["confirmed_at"] = json!(chrono::Utc::now().to_rfc3339());
+        }
+    }
+
+    settle_completed(
+        state,
+        auth,
+        &tx.id,
+        &provider_ref,
+        tx.sender_number.as_deref(),
+        "merchant_confirm",
+    )
+    .await
 }
 
 /// `POST /transactions/:id/verify` — merchant-triggered
@@ -615,14 +694,39 @@ pub async fn verify_transaction(
             result.amount_minor, tx.amount.amount_minor
         )));
     }
+    settle_completed(
+        &state,
+        &auth,
+        &tx_id,
+        &result.provider_trx_id,
+        result.sender.as_deref(),
+        "verify_endpoint",
+    )
+    .await
+}
+
+/// Settle a transaction to `Completed` and run the standard
+/// completion side effects (webhook event, notification plugins,
+/// audit). Shared by the verify path (provider-confirmed) and the
+/// crypto merchant-confirm path (merchant-confirmed): the
+/// settlement bookkeeping is identical, only the confirmation
+/// source — recorded in the event payload's `via` — differs.
+async fn settle_completed(
+    state: &AppState,
+    auth: &AuthUser,
+    tx_id: &str,
+    provider_trx_id: &str,
+    sender: Option<&str>,
+    via: &str,
+) -> Result<Json<Value>, ApiError> {
     let completed = {
         let mut transactions = state.transactions.write().await;
-        match transactions.get_mut(&tx_id) {
+        match transactions.get_mut(tx_id) {
             Some(stored) => {
                 stored.status = TxStatus::Completed;
-                stored.provider_trx_id = Some(result.provider_trx_id.clone());
-                if let Some(sender) = &result.sender {
-                    stored.sender_number = Some(sender.clone());
+                stored.provider_trx_id = Some(provider_trx_id.to_string());
+                if let Some(sender) = sender {
+                    stored.sender_number = Some(sender.to_string());
                 }
                 stored.updated_at = chrono::Utc::now();
                 Some(stored.clone())
@@ -638,7 +742,7 @@ pub async fn verify_transaction(
         // from the transformed payload.
         let event_id = miraclepay_domain::ids::webhook_event_id();
         let payload = plugins::apply_webhook_transformer(
-            &state,
+            state,
             &completed.merchant_id,
             "payment.completed",
             json!({
@@ -650,7 +754,7 @@ pub async fn verify_transaction(
                 "status": completed.status,
                 "provider_trx_id": completed.provider_trx_id,
                 "reference": completed.reference,
-                "via": "verify_endpoint",
+                "via": via,
             }),
         )
         .await;
@@ -664,7 +768,7 @@ pub async fn verify_transaction(
             })
             .await;
         plugins::dispatch_notification(
-            &state,
+            state,
             plugins::notification_arg("payment.completed", &event_id, &completed, None),
         )
         .await;

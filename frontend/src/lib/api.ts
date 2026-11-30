@@ -313,6 +313,12 @@ export interface CheckoutDetails {
   has_proof?: boolean;
   proof_file_names?: string[];
   proof_submitted_at?: string | null;
+  /** Crypto assets the merchant accepts (v0.0.8 W2): tickers only. */
+  crypto_assets?: string[];
+  /** The crypto asset selected for this checkout view, when any. */
+  crypto_asset?: string | null;
+  /** Receiving address of the selected crypto asset ONLY. */
+  crypto_address?: string | null;
   [key: string]: unknown;
 }
 
@@ -734,9 +740,13 @@ export function createPayment(data: CreatePaymentData): Promise<Transaction> {
   });
 }
 
-export function checkoutDetails(id: string): Promise<CheckoutDetails> {
+export function checkoutDetails(
+  id: string,
+  asset?: string,
+): Promise<CheckoutDetails> {
+  const query = asset ? `?asset=${encodeURIComponent(asset)}` : '';
   return apiFetch<CheckoutDetails>(
-    `/api/v1/checkout/${encodeURIComponent(id)}`,
+    `/api/v1/checkout/${encodeURIComponent(id)}${query}`,
     { auth: false },
   );
 }

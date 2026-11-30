@@ -71,6 +71,10 @@ pub enum GatewayId {
     Stripe,
     /// PayPal payments (global).
     Paypal,
+    /// Manual crypto payment (global): the customer sends BTC /
+    /// USDT to the merchant's per-asset receiving address and a
+    /// human confirms receipt — no on-chain verification.
+    Crypto,
     /// Manual payment: the customer pays out of band and a human
     /// verifies the transfer before the order is settled.
     Manual,
@@ -107,6 +111,7 @@ impl GatewayId {
             GatewayId::Jazzcash => "jazzcash",
             GatewayId::Stripe => "stripe",
             GatewayId::Paypal => "paypal",
+            GatewayId::Crypto => "crypto",
             GatewayId::Manual => "manual",
         }
     }
@@ -137,6 +142,7 @@ impl GatewayId {
             GatewayId::Jazzcash => "JazzCash",
             GatewayId::Stripe => "Stripe",
             GatewayId::Paypal => "PayPal",
+            GatewayId::Crypto => "Crypto",
             GatewayId::Manual => "Manual",
         }
     }
@@ -163,7 +169,9 @@ impl GatewayId {
             | GatewayId::Aamarpay => "BD",
             GatewayId::Upi | GatewayId::Paytm | GatewayId::Phonepe | GatewayId::Razorpay => "IN",
             GatewayId::Easypaisa | GatewayId::Jazzcash => "PK",
-            GatewayId::Stripe | GatewayId::Paypal | GatewayId::Manual => "GLOBAL",
+            GatewayId::Stripe | GatewayId::Paypal | GatewayId::Crypto | GatewayId::Manual => {
+                "GLOBAL"
+            }
         }
     }
 
@@ -204,6 +212,7 @@ impl GatewayId {
             "jazzcash" => Some(GatewayId::Jazzcash),
             "stripe" => Some(GatewayId::Stripe),
             "paypal" => Some(GatewayId::Paypal),
+            "crypto" | "cryptocurrency" => Some(GatewayId::Crypto),
             "manual" => Some(GatewayId::Manual),
             _ => None,
         }
@@ -234,6 +243,7 @@ impl GatewayId {
             GatewayId::Jazzcash,
             GatewayId::Stripe,
             GatewayId::Paypal,
+            GatewayId::Crypto,
             GatewayId::Manual,
         ]
     }
@@ -421,7 +431,7 @@ mod tests {
     #[test]
     fn gateway_id_all_covers_every_variant_once() {
         let all = GatewayId::all();
-        assert_eq!(all.len(), 23);
+        assert_eq!(all.len(), 24);
         assert_eq!(all.first(), Some(&GatewayId::Bkash));
         assert_eq!(all.last(), Some(&GatewayId::Manual));
         // No duplicates: every entry roundtrips to a distinct as_str.
@@ -468,6 +478,12 @@ mod tests {
         assert_eq!(GatewayId::Phonepe.display_name(), "PhonePe");
         assert_eq!(GatewayId::Paypal.as_str(), "paypal");
         assert_eq!(GatewayId::Paypal.display_name(), "PayPal");
+        assert_eq!(GatewayId::Crypto.as_str(), "crypto");
+        assert_eq!(GatewayId::Crypto.display_name(), "Crypto");
+        assert_eq!(
+            GatewayId::from_str("cryptocurrency"),
+            Some(GatewayId::Crypto)
+        );
         assert_eq!(GatewayId::Manual.as_str(), "manual");
     }
 
@@ -502,7 +518,12 @@ mod tests {
         for gateway in [GatewayId::Easypaisa, GatewayId::Jazzcash] {
             assert_eq!(gateway.country(), "PK", "{gateway:?}");
         }
-        for gateway in [GatewayId::Stripe, GatewayId::Paypal, GatewayId::Manual] {
+        for gateway in [
+            GatewayId::Stripe,
+            GatewayId::Paypal,
+            GatewayId::Crypto,
+            GatewayId::Manual,
+        ] {
             assert_eq!(gateway.country(), "GLOBAL", "{gateway:?}");
         }
     }

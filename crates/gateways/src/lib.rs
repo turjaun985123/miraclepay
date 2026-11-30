@@ -12,6 +12,7 @@ pub mod bd_banks;
 pub mod bd_wallets;
 pub mod bkash;
 pub mod bkash_tokenized;
+pub mod crypto;
 pub mod easypaisa;
 pub mod in_manual;
 pub mod jazzcash;

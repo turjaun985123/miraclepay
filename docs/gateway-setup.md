@@ -1,4 +1,4 @@
-# Gateway setup — all 23 gateways
+# Gateway setup — all 24 gateways
 
 Every gateway is configured in the same place —
 **Dashboard → Gateways**, click the gateway's card — and every
@@ -13,7 +13,7 @@ fields a gateway actually uses are read; the rest are ignored.
 | Merchant number | `merchant_number` | The receiving identity at the provider: wallet/account number, UPI VPA, or bank account number, depending on the gateway. For number-based gateways this is the number shown to payers at checkout. |
 | API key | `api_key` | The provider's public credential. Its exact meaning is per-gateway (app key, store id, client id, key id — see each entry). |
 | API secret | `api_secret` | The provider's private credential. Write-only in the dashboard: stored secrets are never shown back, only replaced. |
-| Extra | `extra` (JSON) | Gateway-specific extras. Two uses today: payer `instructions` text for the Manual gateway, and `extra.username` / `extra.password` for the bKash tokenized connection test. |
+| Extra | `extra` (JSON) | Gateway-specific extras. Uses today: payer `instructions` text for the Manual gateway, `extra.username` / `extra.password` for the bKash tokenized connection test, and `extra.addresses` (per-asset receiving addresses) for the Crypto gateway. |
 | Sandbox | `sandbox` | Route provider API calls to the provider's test environment / use test credentials. Meaningless for pure SMS/manual gateways. |
 | Enabled | `enabled` | A disabled gateway is not offered at checkout and cannot take new payments. A gateway only counts as *configured* when it is enabled **and** carries the fields its adapter requires. |
 
@@ -221,6 +221,26 @@ rejected by the adapter.
   `api-m.sandbox.paypal.com`) with sandbox-app credentials;
   untick for live.
 
+### Crypto (`crypto`) — manual BTC / USDT
+- **Fields:** per-asset receiving addresses, stored as
+  `extra.addresses` — the dashboard's **Bitcoin (BTC) receiving
+  address** and **Tether (USDT) receiving address** fields. At
+  least one non-blank address is required for the gateway to count
+  as configured. No API credentials are used.
+- **Verification:** Manual — honestly labelled
+  *merchant-confirmed*. There is **no on-chain verification**:
+  the payer picks an asset at checkout, is shown ONLY that asset's
+  address, sends to it, and submits the transaction hash; the
+  payment then sits in `Processing` until the merchant checks
+  their own wallet and confirms via
+  `POST /api/v1/transactions/:id/confirm` (the same merchant
+  confirm path as the manual-bank-transfer plugin). The verify
+  endpoint reports crypto payments *unverified* and never settles
+  them. Refunds are handled by the merchant, off-platform.
+- **Sandbox:** meaningless — there is no provider. Test with a
+  small real transfer between your own wallets, or with testnet
+  addresses.
+
 ## Manual
 
 ### Manual transfer (`manual`)
@@ -231,9 +251,10 @@ rejected by the adapter.
   custom instructions a generic send-money text is used.
 - **Verification:** Manual — the payer submits their reference at
   checkout and a human confirms. This is also the generic answer
-  for rails without a native adapter (for example a crypto
-  address): the address goes in the number/instructions and
-  confirmation stays manual.
+  for rails without a native adapter: the address/number goes in
+  the number/instructions and confirmation stays manual. (Crypto
+  has its own native adapter since v0.0.8 — see **Crypto
+  (`crypto`)** under Global above.)
 
 ---
 

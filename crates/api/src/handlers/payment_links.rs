@@ -34,6 +34,7 @@ use miraclepay_domain::ids::{payment_link_id, transaction_id};
 use miraclepay_domain::money::{Currency, Money};
 use miraclepay_domain::payment_link::{slugify, PaymentLink};
 use miraclepay_domain::transaction::{Transaction, TxStatus};
+use miraclepay_gateways::types::GatewayId;
 
 use crate::auth_middleware::AuthUser;
 use crate::dto::{ApiError, ApiJson, ApiQuery};
@@ -144,6 +145,14 @@ pub struct PublicLinkView {
     /// ONLY the gateway id and that number — never `api_key`,
     /// `api_secret`, or any other config value.
     pub receiving_numbers: Vec<ReceivingNumber>,
+    /// Crypto assets the merchant accepts through the `crypto`
+    /// gateway (v0.0.8 W2), as tickers (`["btc", "usdt"]`) — NAMES
+    /// ONLY, so the pay page can offer the asset choice. Receiving
+    /// addresses are deliberately NOT listed here: a payer sees
+    /// exactly one address — the selected asset's — on the hosted
+    /// checkout view, never the full set. Empty when crypto is not
+    /// offered / configured.
+    pub crypto_assets: Vec<String>,
     /// Per-merchant checkout branding (Wave 37).
     pub branding: PublicBranding,
     /// Platform support email (Challenge Wave 4) from platform
@@ -597,6 +606,18 @@ pub async fn public_link(
             None => Vec::new(),
         }
     };
+    // Crypto assets (names only — see the field's documentation):
+    // populated only when `crypto` is among the offered gateways.
+    let crypto_assets: Vec<String> = if offered.contains(&GatewayId::Crypto) {
+        let all_configs = state.gateway_configs.read().await;
+        match all_configs.get(&link.merchant_id) {
+            Some(configs) => super::payments::exposed_crypto_assets(configs),
+            None => Vec::new(),
+        }
+    } else {
+        Vec::new()
+    };
+
     let support_email = state.settings.read().await.support_email.clone();
 
     Ok(Json(PublicLinkView {
@@ -608,6 +629,7 @@ pub async fn public_link(
         collect_email: link.collect_email,
         gateways,
         receiving_numbers,
+        crypto_assets,
         branding,
         support_email,
         gateway_instructions,
