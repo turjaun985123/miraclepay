@@ -855,3 +855,45 @@ async fn public_payment_link_flow_settles_via_sms() {
     assert_eq!(status, StatusCode::OK, "get payment: {body}");
     assert_eq!(body["transaction"]["status"], json!("completed"));
 }
+
+// ---------------------------------------------------------------------------
+// v0.0.6 — merchant analytics window: the overview range selector
+// (7/14/30/90) is backed by `GET /merchants/:id/analytics?days=`;
+// pin the contract the UI now depends on: the daily series length
+// follows `days`, the response echoes the effective window, and
+// out-of-range values clamp to 1..=90 (default 14 with no param).
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn merchant_analytics_days_window_contract() {
+    let app = app();
+    let (token, merchant_id) = setup_merchant_with_bkash(&app, "analytics-owner@example.com").await;
+
+    for (query, expected) in [
+        ("", 14_u64),
+        ("?days=7", 7),
+        ("?days=30", 30),
+        ("?days=90", 90),
+        ("?days=999", 90),
+        ("?days=0", 1),
+    ] {
+        let (status, body) = send(
+            &app,
+            request(
+                Method::GET,
+                &format!("/api/v1/merchants/{merchant_id}/analytics{query}"),
+                Some(&token),
+                None,
+                None,
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "analytics {query}: {body}");
+        assert_eq!(body["days"], json!(expected), "echoed days for {query}");
+        assert_eq!(
+            body["daily"].as_array().expect("daily series").len() as u64,
+            expected,
+            "series length for {query}"
+        );
+    }
+}

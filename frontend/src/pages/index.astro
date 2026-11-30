@@ -7,49 +7,49 @@ import BaseLayout from "../layouts/BaseLayout.astro";
 import Icon from "../components/Icon.astro";
 
 const gatewayGroups = [
-  { region: "Bangladesh", items: ["bKash", "Nagad", "Rocket", "Upay", "SureCash", "Cellfin", "TAP", "OK Wallet"] },
-  { region: "India", items: ["UPI", "Paytm", "PhonePe", "Razorpay"] },
-  { region: "Pakistan", items: ["Easypaisa", "JazzCash"] },
-  { region: "Global cards", items: ["Stripe", "PayPal"] },
-  { region: "Banks & aggregators", items: ["IBBL", "DBBL Bank", "BRAC Bank", "Agrani Bank", "SSLCommerz"] },
-  { region: "Bank & manual", items: ["Manual / bank transfer"] },
+  { k: "bangladesh", region: "Bangladesh", items: ["bKash", "Nagad", "Rocket", "Upay", "SureCash", "Cellfin", "TAP", "OK Wallet"] },
+  { k: "india", region: "India", items: ["UPI", "Paytm", "PhonePe", "Razorpay"] },
+  { k: "pakistan", region: "Pakistan", items: ["Easypaisa", "JazzCash"] },
+  { k: "global", region: "Global cards", items: ["Stripe", "PayPal"] },
+  { k: "banks", region: "Banks & aggregators", items: ["IBBL", "DBBL Bank", "BRAC Bank", "Agrani Bank", "SSLCommerz"] },
+  { k: "manual", region: "Bank & manual", items: ["Manual / bank transfer"] },
 ];
 
 const features = [
-  { icon: "wallet", title: "Hosted checkout", description: "A ready-made, mobile-first checkout page for every payment. Share it, redirect to it, or embed it — no PCI scope and no custom payment page to build or maintain." },
-  { icon: "link", title: "Payment links", description: "Create a link for any amount and share it anywhere — Messenger, WhatsApp, SMS, or social media. Customers open the link, pay, and you get notified." },
-  { icon: "receipt", title: "Invoices", description: "Issue clean, trackable invoices with a built-in pay button. See at a glance what is unpaid, paid, or overdue, and let customers settle in one tap." },
-  { icon: "phone", title: "SMS verification engine", description: "Incoming payment SMS messages are parsed and matched against pending payments automatically, so a send-money payment is confirmed without manual screenshots or phone calls." },
-  { icon: "send", title: "Webhooks with HMAC signatures", description: "Get a signed server-to-server callback the moment a payment is verified. Every webhook carries an HMAC signature so you can prove it really came from MiraclePay." },
-  { icon: "key", title: "REST API, JS SDK + API keys", description: "Create and check payments from any stack over a simple REST API (119 OpenAPI-documented operations) or with the zero-dependency JavaScript SDK (@miraclepay/sdk), authenticated with scoped API keys you can issue, rotate, and revoke from the dashboard." },
-  { icon: "plug", title: "Plugins", description: "Extend MiraclePay with plugins: confined psychoscript plugins run in-process for gateways, SMS parsers, and transformers, and an HTTP lane lets external services plug in too — without giving plugin code free rein over your server." },
-  { icon: "phone", title: "Android companion app", description: "The free Android app sits on the phone that receives your wallet SMS, forwards each confirmation securely to your own server, and keeps working offline with a retry queue — in English and Bangla." },
-  { icon: "chart", title: "Settlements", description: "Track verified payments, balances, and payouts per gateway and per currency, with a clear record of what has been settled and what is still pending." },
-  { icon: "shield", title: "Self-hosted AGPL", description: "Run MiraclePay on your own server, under your own control. Your payment data, SMS data, and keys stay on infrastructure you own — no middleman holding your money flow." },
+  { k: "hosted", icon: "wallet", title: "Hosted checkout", description: "A ready-made, mobile-first checkout page for every payment. Share it, redirect to it, or embed it — no PCI scope and no custom payment page to build or maintain." },
+  { k: "links", icon: "link", title: "Payment links", description: "Create a link for any amount and share it anywhere — Messenger, WhatsApp, SMS, or social media. Customers open the link, pay, and you get notified." },
+  { k: "invoices", icon: "receipt", title: "Invoices", description: "Issue clean, trackable invoices with a built-in pay button. See at a glance what is unpaid, paid, or overdue, and let customers settle in one tap." },
+  { k: "sms", icon: "phone", title: "SMS verification engine", description: "Incoming payment SMS messages are parsed and matched against pending payments automatically, so a send-money payment is confirmed without manual screenshots or phone calls." },
+  { k: "webhooks", icon: "send", title: "Webhooks with HMAC signatures", description: "Get a signed server-to-server callback the moment a payment is verified. Every webhook carries an HMAC signature so you can prove it really came from MiraclePay." },
+  { k: "api", icon: "key", title: "REST API, JS SDK + API keys", description: "Create and check payments from any stack over a simple REST API (137 OpenAPI-documented operations) or with the zero-dependency JavaScript SDK (@miraclepay/sdk), authenticated with scoped API keys you can issue, rotate, and revoke from the dashboard." },
+  { k: "plugins", icon: "plug", title: "Plugins", description: "Extend MiraclePay with plugins: confined psychoscript plugins run in-process for gateways, SMS parsers, and transformers, and an HTTP lane lets external services plug in too — without giving plugin code free rein over your server." },
+  { k: "android", icon: "phone", title: "Android companion app", description: "The free Android app sits on the phone that receives your wallet SMS, forwards each confirmation securely to your own server, and keeps working offline with a retry queue — in English and Bangla." },
+  { k: "settlements", icon: "chart", title: "Settlements", description: "Track verified payments, balances, and payouts per gateway and per currency, with a clear record of what has been settled and what is still pending." },
+  { k: "shield", icon: "shield", title: "Self-hosted AGPL", description: "Run MiraclePay on your own server, under your own control. Your payment data, SMS data, and keys stay on infrastructure you own — no middleman holding your money flow." },
 ];
 
 const steps = [
-  { title: "Create a payment", description: "Create a payment from the dashboard, a payment link, an invoice, or the REST API. MiraclePay shows the customer exactly where and how much to pay." },
-  { title: "Customer pays with send-money", description: "The customer pays with send-money from their own mobile banking app — bKash, Nagad, Rocket, and more — using the number and amount on the checkout page." },
-  { title: "SMS verifies it automatically", description: "The confirmation SMS is matched to the pending payment, the payment is marked paid, and a signed webhook fires to your system." },
+  { k: "create", title: "Create a payment", description: "Create a payment from the dashboard, a payment link, an invoice, or the REST API. MiraclePay shows the customer exactly where and how much to pay." },
+  { k: "pays", title: "Customer pays with send-money", description: "The customer pays with send-money from their own mobile banking app — bKash, Nagad, Rocket, and more — using the number and amount on the checkout page." },
+  { k: "sms", title: "SMS verifies it automatically", description: "The confirmation SMS is matched to the pending payment, the payment is marked paid, and a signed webhook fires to your system." },
 ];
 
 const faqs = [
-  { q: "Do you hold my money?", a: "No. MiraclePay is self-hosted software, not a wallet or an aggregator. With send-money, your customer pays directly into your own wallet account, and MiraclePay only reads the confirmation SMS to verify the payment. MiraclePay never custodies, routes, or touches your funds." },
-  { q: "Is it really free?", a: "Yes. MiraclePay is AGPL-3.0 open-source software: ৳0 to download and run, and 0% per transaction — we take no cut. You pay for your own hosting, and your payment gateways may charge you their own fees directly; those are between you and the gateway." },
-  { q: "How does SMS verification work — do I need the Android app?", a: "For send-money gateways (bKash, Nagad, Rocket and similar), yes: install the free MiraclePay Android app on the phone that receives the wallet's confirmation SMS. The app forwards each SMS to your server, where the verification engine matches amount, sender, and transaction ID against the pending payment. Gateways with their own online APIs (for example Stripe or PayPal) verify without the app." },
-  { q: "What does AGPL-3.0 require of me?", a: "In plain English: you may use, modify, and run MiraclePay freely, including commercially. If you distribute it, or run a modified version as a network service that others use, you must offer those users the corresponding source code under the same AGPL-3.0 licence. This is a summary, not legal advice — read the LICENSE file for the full terms." },
-  { q: "Where does my data live?", a: "On your server. MiraclePay runs on infrastructure you control, and your payment and customer data stays in your own database. SMS content is sent only from your Android phone to your own MiraclePay instance — it is never sent to us or to any third party by the software." },
-  { q: "What if verification fails?", a: "Nothing is silently lost. Payments that cannot be matched automatically are flagged for manual review in the dashboard, where you can check the SMS evidence and approve or reject them. If a customer paid the wrong amount or to the wrong number, the dispute flow gives you a recorded path to resolve it with the customer." },
-  { q: "Is this a licensed payment service?", a: "No — and it does not claim to be. MiraclePay is self-hosted software, not a licensed payment service or aggregator. You accept payments through your own wallet and gateway accounts, under those providers' terms; MiraclePay is the automation layer on top." },
-  { q: "Where do I get help?", a: "Open an issue on the GitHub repository — that is the support channel — and check the documentation in the repo (install, operations, API and webhook guides) first; most setup questions are answered there." },
+  { k: "custody", q: "Do you hold my money?", a: "No. MiraclePay is self-hosted software, not a wallet or an aggregator. With send-money, your customer pays directly into your own wallet account, and MiraclePay only reads the confirmation SMS to verify the payment. MiraclePay never custodies, routes, or touches your funds." },
+  { k: "free", q: "Is it really free?", a: "Yes. MiraclePay is AGPL-3.0 open-source software: ৳0 to download and run, and 0% per transaction — we take no cut. You pay for your own hosting, and your payment gateways may charge you their own fees directly; those are between you and the gateway." },
+  { k: "sms", q: "How does SMS verification work — do I need the Android app?", a: "For send-money gateways (bKash, Nagad, Rocket and similar), yes: install the free MiraclePay Android app on the phone that receives the wallet's confirmation SMS. The app forwards each SMS to your server, where the verification engine matches amount, sender, and transaction ID against the pending payment. Gateways with their own online APIs (for example Stripe or PayPal) verify without the app." },
+  { k: "agpl", q: "What does AGPL-3.0 require of me?", a: "In plain English: you may use, modify, and run MiraclePay freely, including commercially. If you distribute it, or run a modified version as a network service that others use, you must offer those users the corresponding source code under the same AGPL-3.0 licence. This is a summary, not legal advice — read the LICENSE file for the full terms." },
+  { k: "data", q: "Where does my data live?", a: "On your server. MiraclePay runs on infrastructure you control, and your payment and customer data stays in your own database. SMS content is sent only from your Android phone to your own MiraclePay instance — it is never sent to us or to any third party by the software." },
+  { k: "fails", q: "What if verification fails?", a: "Nothing is silently lost. Payments that cannot be matched automatically are flagged for manual review in the dashboard, where you can check the SMS evidence and approve or reject them. If a customer paid the wrong amount or to the wrong number, the dispute flow gives you a recorded path to resolve it with the customer." },
+  { k: "licensed", q: "Is this a licensed payment service?", a: "No — and it does not claim to be. MiraclePay is self-hosted software, not a licensed payment service or aggregator. You accept payments through your own wallet and gateway accounts, under those providers' terms; MiraclePay is the automation layer on top." },
+  { k: "help", q: "Where do I get help?", a: "Open an issue on the GitHub repository — that is the support channel — and check the documentation in the repo (install, operations, API and webhook guides) first; most setup questions are answered there." },
 ];
 
 const stats = [
-  { value: "22", label: "Gateways built in" },
-  { value: "3", label: "Regions, one checkout" },
-  { value: "0%", label: "Per-transaction cut" },
-  { value: "100%", label: "Self-hosted, your data" },
+  { k: "gateways", value: "22", label: "Gateways built in" },
+  { k: "regions", value: "3", label: "Regions, one checkout" },
+  { k: "cut", value: "0%", label: "Per-transaction cut" },
+  { k: "hosted", value: "100%", label: "Self-hosted, your data" },
 ];
 ---
 
@@ -61,91 +61,92 @@ const stats = [
     <nav class="nav container" aria-label="Main">
       <a class="wordmark" href="/" aria-label="MiraclePay home"><img src="/favicon.svg" alt="" width="28" height="28" /> MiraclePay</a>
       <ul class="nav-links">
-        <li><a href="#features">Features</a></li>
-        <li><a href="#gateways">Gateways</a></li>
-        <li><a href="#pricing">Pricing</a></li>
-        <li><a href="#faq">FAQ</a></li>
-        <li><a href="/login">Login</a></li>
+        <li><a href="#features" data-i18n="landing_nav_features">Features</a></li>
+        <li><a href="#gateways" data-i18n="landing_nav_gateways">Gateways</a></li>
+        <li><a href="#pricing" data-i18n="landing_nav_pricing">Pricing</a></li>
+        <li><a href="#faq" data-i18n="landing_nav_faq">FAQ</a></li>
+        <li><a href="/login" data-i18n="landing_nav_login">Login</a></li>
       </ul>
-      <a class="btn nav-cta" href="/register">Get started</a>
+      <button id="lang-toggle" class="btn btn-ghost" type="button">বাংলা</button>
+      <a class="btn nav-cta" href="/register" data-i18n="landing_get_started">Get started</a>
     </nav>
   </header>
 
   <main id="main">
     <section class="hero container">
-      <p class="eyebrow">Self-hosted · Open source · v0.0.5</p>
-      <h1>Payments that verify themselves</h1>
-      <p class="hero-sub">
+      <p class="eyebrow"><span data-i18n="landing_eyebrow">Self-hosted · Open source</span> · v0.0.5</p>
+      <h1 data-i18n="landing_h1">Payments that verify themselves</h1>
+      <p class="hero-sub" data-i18n="landing_hero_sub">
         Accept bKash, Nagad, Rocket, UPI, cards and more. Your customer pays
         with send-money — the confirmation SMS verifies the payment
         automatically. No screenshots, no phone calls, no manual matching.
       </p>
       <div class="hero-ctas">
-        <a class="btn" href="/register">Get started free</a>
-        <a class="btn btn-ghost" href="#how">See how it works</a>
+        <a class="btn" href="/register" data-i18n="landing_get_started_free">Get started free</a>
+        <a class="btn btn-ghost" href="#how" data-i18n="landing_see_how">See how it works</a>
       </div>
-      <p class="hero-note">Free forever — ৳0 monthly, 0% per transaction. You run it on your own server.</p>
+      <p class="hero-note" data-i18n="landing_hero_note">Free forever — ৳0 monthly, 0% per transaction. You run it on your own server.</p>
       <div class="verify-card" aria-hidden="true">
         <div class="dash-head">
-          <span class="dash-title">Merchant dashboard</span>
-          <span class="badge badge-success">Live</span>
+          <span class="dash-title" data-i18n="landing_vc_title">Merchant dashboard</span>
+          <span class="badge badge-success" data-i18n="landing_vc_live">Live</span>
         </div>
         <div class="dash-stats">
-          <span class="dash-chip"><span class="dash-chip-label">Today</span><strong>৳48,250</strong></span>
-          <span class="dash-chip"><span class="dash-chip-label">Verified</span><strong>132</strong></span>
-          <span class="dash-chip"><span class="dash-chip-label">Pending</span><strong>3</strong></span>
+          <span class="dash-chip"><span class="dash-chip-label" data-i18n="landing_vc_today">Today</span><strong>৳48,250</strong></span>
+          <span class="dash-chip"><span class="dash-chip-label" data-i18n="landing_vc_verified">Verified</span><strong>132</strong></span>
+          <span class="dash-chip"><span class="dash-chip-label" data-i18n="landing_vc_pending">Pending</span><strong>3</strong></span>
         </div>
         <ul class="dash-rows">
-          <li class="dash-row"><span class="dash-row-main">Payment #1042 · bKash</span><span class="dash-row-amt">৳1,250</span><span class="badge badge-success">Verified</span></li>
-          <li class="dash-row"><span class="dash-row-main">Payment #1041 · Nagad</span><span class="dash-row-amt">৳860</span><span class="badge badge-success">Verified</span></li>
-          <li class="dash-row"><span class="dash-row-main">Payment #1040 · Rocket</span><span class="dash-row-amt">৳2,400</span><span class="badge badge-pending">Review</span></li>
+          <li class="dash-row"><span class="dash-row-main"><span data-i18n="landing_vc_payment">Payment</span> #1042 · bKash</span><span class="dash-row-amt">৳1,250</span><span class="badge badge-success" data-i18n="landing_vc_verified">Verified</span></li>
+          <li class="dash-row"><span class="dash-row-main"><span data-i18n="landing_vc_payment">Payment</span> #1041 · Nagad</span><span class="dash-row-amt">৳860</span><span class="badge badge-success" data-i18n="landing_vc_verified">Verified</span></li>
+          <li class="dash-row"><span class="dash-row-main"><span data-i18n="landing_vc_payment">Payment</span> #1040 · Rocket</span><span class="dash-row-amt">৳2,400</span><span class="badge badge-pending" data-i18n="landing_vc_review">Review</span></li>
         </ul>
-        <div class="verify-row"><Icon name="phone" size={18} /><span>bKash send-money received · ৳1,250 · TrxID 9HX…</span></div>
-        <div class="verify-row verify-ok"><Icon name="check" size={18} /><span>Matched to payment #1042 — <strong>Verified by SMS</strong></span></div>
+        <div class="verify-row"><Icon name="phone" size={18} /><span data-i18n="landing_vc_sms_row">bKash send-money received · ৳1,250 · TrxID 9HX…</span></div>
+        <div class="verify-row verify-ok"><Icon name="check" size={18} /><span><span data-i18n="landing_vc_matched">Matched to payment #1042 —</span> <strong data-i18n="landing_vc_verified_sms">Verified by SMS</strong></span></div>
       </div>
     </section>
 
     <section class="stats container" aria-label="MiraclePay in numbers">
       <div class="grid">
         {stats.map((s) => (
-          <div class="stat"><span class="stat-value">{s.value}</span><span class="stat-hint">{s.label}</span></div>
+          <div class="stat"><span class="stat-value">{s.value}</span><span class="stat-hint" data-i18n={`landing_stat_${s.k}`}>{s.label}</span></div>
         ))}
       </div>
     </section>
 
     <section id="gateways" class="container section" aria-labelledby="gateways-heading">
-      <h2 id="gateways-heading">One checkout, every wallet</h2>
-      <p class="section-sub">Mobile banking, wallets, UPI, and cards — grouped by region, enabled per merchant.</p>
+      <h2 id="gateways-heading" data-i18n="landing_gw_heading">One checkout, every wallet</h2>
+      <p class="section-sub" data-i18n="landing_gw_sub">Mobile banking, wallets, UPI, and cards — grouped by region, enabled per merchant.</p>
       {gatewayGroups.map((g) => (
         <div class="gateway-group">
-          <h3 class="gateway-region">{g.region}</h3>
+          <h3 class="gateway-region" data-i18n={`landing_region_${g.k}`}>{g.region}</h3>
           <ul class="chip-row">{g.items.map((gateway) => <li class="chip">{gateway}</li>)}</ul>
         </div>
       ))}
     </section>
 
     <section id="features" class="container section" aria-labelledby="features-heading">
-      <h2 id="features-heading">Everything between “pay” and “paid”</h2>
-      <p class="section-sub">Accept, verify, and reconcile payments — without handing your payment flow to a third party.</p>
+      <h2 id="features-heading" data-i18n="landing_feat_heading">Everything between “pay” and “paid”</h2>
+      <p class="section-sub" data-i18n="landing_feat_sub">Accept, verify, and reconcile payments — without handing your payment flow to a third party.</p>
       <div class="features-grid">
         {features.map((f) => (
           <article class="card feature-card">
             <span class="feature-icon"><Icon name={f.icon} size={22} /></span>
-            <h3>{f.title}</h3>
-            <p>{f.description}</p>
+            <h3 data-i18n={`landing_feat_${f.k}_title`}>{f.title}</h3>
+            <p data-i18n={`landing_feat_${f.k}_desc`}>{f.description}</p>
           </article>
         ))}
       </div>
     </section>
 
     <section id="how" class="container section" aria-labelledby="how-heading">
-      <h2 id="how-heading">How it works</h2>
+      <h2 id="how-heading" data-i18n="landing_how_heading">How it works</h2>
       <div class="how-grid">
         {steps.map((step, i) => (
           <article class="card step-card">
             <span class="step-number" aria-hidden="true">{i + 1}</span>
-            <h3>{step.title}</h3>
-            <p>{step.description}</p>
+            <h3 data-i18n={`landing_step_${step.k}_title`}>{step.title}</h3>
+            <p data-i18n={`landing_step_${step.k}_desc`}>{step.description}</p>
           </article>
         ))}
       </div>
@@ -153,26 +154,26 @@ const stats = [
 
     <section id="pricing" class="container section" aria-labelledby="pricing-heading">
       <div class="card pricing-card">
-        <h2 id="pricing-heading">Pricing</h2>
-        <p class="price-line"><span class="price-value">৳0</span> <span class="price-per">/ forever · 0% per transaction</span></p>
-        <p>
+        <h2 id="pricing-heading" data-i18n="landing_price_heading">Pricing</h2>
+        <p class="price-line"><span class="price-value">৳0</span> <span class="price-per" data-i18n="landing_price_per">/ forever · 0% per transaction</span></p>
+        <p data-i18n="landing_price_body">
           MiraclePay is self-hosted, free, AGPL-3.0 software. Download it, run it
           on your own server, and keep it forever — no monthly fee, no
           per-transaction cut, and no licence cost. You only pay your own
           hosting and whatever your payment gateways charge you directly.
         </p>
-        <a class="btn" href="/register">Get started</a>
+        <a class="btn" href="/register" data-i18n="landing_get_started">Get started</a>
       </div>
     </section>
 
     <section id="faq" class="container section" aria-labelledby="faq-heading">
-      <h2 id="faq-heading">Frequently asked questions</h2>
-      <p class="section-sub">Straight answers about custody, cost, licensing, and where your data lives.</p>
+      <h2 id="faq-heading" data-i18n="landing_faq_heading">Frequently asked questions</h2>
+      <p class="section-sub" data-i18n="landing_faq_sub">Straight answers about custody, cost, licensing, and where your data lives.</p>
       <div class="faq-list">
         {faqs.map((f) => (
           <details class="card faq-item">
-            <summary>{f.q}</summary>
-            <p>{f.a}</p>
+            <summary data-i18n={`landing_faq_${f.k}_q`}>{f.q}</summary>
+            <p data-i18n={`landing_faq_${f.k}_a`}>{f.a}</p>
           </details>
         ))}
       </div>
@@ -191,15 +192,15 @@ const stats = [
     </section>
 
     <section class="container section open-strip" aria-labelledby="open-heading">
-      <h2 id="open-heading">Built in the open</h2>
-      <p class="section-sub">No testimonials and no invented numbers — the proof is the public repository: every release, CI run, and test is there to check.</p>
+      <h2 id="open-heading" data-i18n="landing_open_heading">Built in the open</h2>
+      <p class="section-sub" data-i18n="landing_open_sub">No testimonials and no invented numbers — the proof is the public repository: every release, CI run, and test is there to check.</p>
       <div class="badge-row">
         <a href="https://github.com/turjaun985123/miraclepay"><img src="https://img.shields.io/github/stars/turjaun985123/miraclepay" alt="GitHub stars for turjaun985123/miraclepay" loading="lazy" /></a>
         <a href="https://github.com/turjaun985123/miraclepay/releases"><img src="https://img.shields.io/github/v/release/turjaun985123/miraclepay" alt="Latest GitHub release" loading="lazy" /></a>
         <a href="https://github.com/turjaun985123/miraclepay/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/turjaun985123/miraclepay/ci.yml?branch=main" alt="CI status" loading="lazy" /></a>
         <a href="https://github.com/turjaun985123/miraclepay/blob/main/LICENSE"><img src="https://img.shields.io/github/license/turjaun985123/miraclepay" alt="Licence: AGPL-3.0" loading="lazy" /></a>
       </div>
-      <p class="muted">867 Rust tests + 8 SDK tests, run in CI on every push · AGPL-3.0 · Developed in public on GitHub.</p>
+      <p class="muted" data-i18n="landing_open_line">880+ Rust tests plus JS and PHP SDK tests, run in CI on every push · AGPL-3.0 · Developed in public on GitHub.</p>
     </section>
   </main>
 
@@ -207,23 +208,42 @@ const stats = [
     <div class="container footer-inner">
       <a class="wordmark" href="/"><img src="/favicon.svg" alt="" width="28" height="28" /> MiraclePay</a>
       <nav aria-label="Footer" class="footer-links">
-        <a href="#features">Features</a>
-        <a href="#gateways">Gateways</a>
-        <a href="#pricing">Pricing</a>
-        <a href="#faq">FAQ</a>
+        <a href="#features" data-i18n="landing_nav_features">Features</a>
+        <a href="#gateways" data-i18n="landing_nav_gateways">Gateways</a>
+        <a href="#pricing" data-i18n="landing_nav_pricing">Pricing</a>
+        <a href="#faq" data-i18n="landing_nav_faq">FAQ</a>
         <a href="https://github.com/turjaun985123/miraclepay">GitHub</a>
-        <a href="https://github.com/turjaun985123/miraclepay/blob/main/docs/API.md">API docs</a>
-        <a href="https://github.com/turjaun985123/miraclepay/tree/main/docs">Docs</a>
-        <a href="https://github.com/turjaun985123/miraclepay/releases">Changelog</a>
-        <a href="https://github.com/turjaun985123/miraclepay/blob/main/LICENSE">License</a>
-        <a href="https://github.com/turjaun985123/miraclepay/issues">Support</a>
-        <a href="/login">Login</a>
-        <a href="/register">Get started</a>
+        <a href="https://github.com/turjaun985123/miraclepay/blob/main/docs/API.md" data-i18n="landing_foot_api_docs">API docs</a>
+        <a href="https://github.com/turjaun985123/miraclepay/tree/main/docs" data-i18n="landing_foot_docs">Docs</a>
+        <a href="https://github.com/turjaun985123/miraclepay/releases" data-i18n="landing_foot_changelog">Changelog</a>
+        <a href="https://github.com/turjaun985123/miraclepay/blob/main/LICENSE" data-i18n="landing_foot_license">License</a>
+        <a href="https://github.com/turjaun985123/miraclepay/issues" data-i18n="landing_foot_support">Support</a>
+        <a href="/login" data-i18n="landing_nav_login">Login</a>
+        <a href="/register" data-i18n="landing_get_started">Get started</a>
       </nav>
-      <p class="muted small">MiraclePay v0.0.5 · Self-hosted, free, AGPL-3.0 · <span lang="bn">বাংলাদেশের জন্য তৈরি</span></p>
-      <p class="muted small">MiraclePay is an independent open-source project — not affiliated with miraclepay.com or any other company using a similar name.</p>
+      <p class="muted small">MiraclePay v0.0.5 · <span data-i18n="landing_foot_selfhosted">Self-hosted, free, AGPL-3.0</span> · <span lang="bn">বাংলাদেশের জন্য তৈরি</span></p>
+      <p class="muted small" data-i18n="landing_foot_disclaimer">MiraclePay is an independent open-source project — not affiliated with miraclepay.com or any other company using a similar name.</p>
     </div>
   </footer>
+
+  <script>
+    import { applyI18n, getLang, otherLang, setLang, toggleLabel } from "../lib/i18n";
+
+    // Landing language toggle (v0.0.6): every landing string is
+    // externalised under landing_* keys; static strings swap via
+    // data-i18n, following the stored mp-lang choice like the
+    // payer pages.
+    const langToggle = document.getElementById('lang-toggle');
+    function syncToggle(): void {
+      if (langToggle) langToggle.textContent = toggleLabel(getLang());
+    }
+    langToggle?.addEventListener('click', () => {
+      setLang(otherLang(getLang()));
+      syncToggle();
+    });
+    applyI18n();
+    syncToggle();
+  </script>
 </BaseLayout>
 
 <style>

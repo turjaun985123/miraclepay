@@ -130,7 +130,16 @@ import DashboardNav from '../../components/DashboardNav.astro';
       </section>
 
       <section class="card" aria-labelledby="chart-heading">
-        <h2 id="chart-heading">Sales — last 14 days</h2>
+        <h2 id="chart-heading">Sales — last <span id="chart-range-label">14</span> days</h2>
+        <p class="muted small">
+          <label class="label" for="chart-range">Range</label>
+          <select id="chart-range" class="input">
+            <option value="7">Last 7 days</option>
+            <option value="14">Last 14 days</option>
+            <option value="30">Last 30 days</option>
+            <option value="90">Last 90 days</option>
+          </select>
+        </p>
         <p class="muted small">
           Completed volume (BDT) per day.
           <span id="chart-total"></span>
@@ -667,10 +676,34 @@ import DashboardNav from '../../components/DashboardNav.astro';
       if (updated) updated.textContent = `Updated ${new Date().toLocaleTimeString()}.`;
     }
 
+    // Chart range (v0.0.6): the analytics endpoint already honours
+    // ?days= (1..=90); the overview now exposes the choice and
+    // persists it per browser.
+    let chartDays = 14;
+    try {
+      const saved = Number(window.localStorage.getItem('mp-chart-days'));
+      if ([7, 14, 30, 90].includes(saved)) chartDays = saved;
+    } catch { /* storage unavailable: default 14 */ }
+    const rangeSelect = $('chart-range');
+    if (rangeSelect) {
+      rangeSelect.value = String(chartDays);
+      rangeSelect.addEventListener('change', () => {
+        chartDays = Number(rangeSelect.value) || 14;
+        try { window.localStorage.setItem('mp-chart-days', String(chartDays)); } catch { /* ignore */ }
+        const label = $('chart-range-label');
+        if (label) label.textContent = String(chartDays);
+        if (currentMerchantId) void loadAnalytics(currentMerchantId);
+      });
+    }
+    {
+      const label = $('chart-range-label');
+      if (label) label.textContent = String(chartDays);
+    }
+
     async function loadAnalytics(merchantId) {
       const errorEl = $('chart-error');
       try {
-        const analytics = await getMerchantAnalytics(merchantId, 14);
+        const analytics = await getMerchantAnalytics(merchantId, chartDays);
         if (errorEl) errorEl.hidden = true;
         renderChart(analytics);
       } catch (err) {
