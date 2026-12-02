@@ -1485,7 +1485,7 @@ dependencies = [
 
 [[package]]
 name = "miraclepay-api"
-version = "0.0.7"
+version = "0.0.8"
 dependencies = [
  "aes",
  "axum",
@@ -1514,7 +1514,7 @@ dependencies = [
 
 [[package]]
 name = "miraclepay-domain"
-version = "0.0.7"
+version = "0.0.8"
 dependencies = [
  "argon2",
  "chrono",
@@ -1529,7 +1529,7 @@ dependencies = [
 
 [[package]]
 name = "miraclepay-gateways"
-version = "0.0.7"
+version = "0.0.8"
 dependencies = [
  "async-trait",
  "chrono",
@@ -1543,7 +1543,7 @@ dependencies = [
 
 [[package]]
 name = "miraclepay-plugin-spi"
-version = "0.0.7"
+version = "0.0.8"
 dependencies = [
  "hmac",
  "psychoscript",
@@ -1558,7 +1558,7 @@ dependencies = [
 
 [[package]]
 name = "miraclepay-sms-verify"
-version = "0.0.7"
+version = "0.0.8"
 dependencies = [
  "chrono",
  "miraclepay-domain",
@@ -1571,7 +1571,7 @@ dependencies = [
 
 [[package]]
 name = "miraclepay-worker"
-version = "0.0.7"
+version = "0.0.8"
 dependencies = [
  "chrono",
  "hmac",

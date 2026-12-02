@@ -1,0 +1,127 @@
+# GHCR proof — W7: prove the published container image actually runs.
+#
+# Manual (workflow_dispatch) only. Pulls the newest published
+# versioned image of the API (published by ci.yml's publish-image
+# job on version tags as ghcr.io/turjaun985123/miraclepay-api),
+# runs it in SANDBOX_MODE, and asserts over HTTP:
+#   GET /health -> 200, reports the image's version + sandbox:true
+#   GET /       -> 200, HTML landing page
+# The job FAILS if any assertion fails. Responses are printed to
+# the job log as evidence.
+
+name: GHCR proof
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  ghcr-proof:
+    name: Pull + run published GHCR image
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: ghcr.io/turjaun985123/miraclepay-api
+      PREFERRED_TAG: v0.0.8
+      HOST_PORT: "18080"
+    steps:
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull the newest published versioned image
+        id: pull
+        run: |
+          set -euo pipefail
+          TAG=""
+          if docker pull "$IMAGE:$PREFERRED_TAG"; then
+            TAG="$PREFERRED_TAG"
+          elif docker pull "$IMAGE:latest"; then
+            TAG="latest"
+          else
+            echo "::error::Could not pull $IMAGE:$PREFERRED_TAG or $IMAGE:latest"
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Pulled image: $IMAGE:$TAG"
+          docker image inspect "$IMAGE:$TAG" --format 'Id: {{.Id}} Created: {{.Created}}'
+
+      - name: Run the image (SANDBOX_MODE=1)
+        run: |
+          set -euo pipefail
+          docker run -d --name mp-proof \
+            -e SANDBOX_MODE=1 \
+            -e PORT=8080 \
+            -p "${HOST_PORT}:8080" \
+            "$IMAGE:${{ steps.pull.outputs.tag }}"
+          docker ps --filter name=mp-proof
+
+      - name: Wait for readiness
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 30); do
+            if curl -fsS "http://127.0.0.1:${HOST_PORT}/health" >/dev/null 2>&1; then
+              echo "Ready after ~$((i * 2))s"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Container did not become ready in 60s"
+          docker logs mp-proof || true
+          exit 1
+
+      - name: Assert GET /health (200 + expected version + sandbox)
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.pull.outputs.tag }}"
+          CODE=$(curl -s -o /tmp/health.json -w '%{http_code}' "http://127.0.0.1:${HOST_PORT}/health")
+          echo "GET /health -> HTTP $CODE"
+          echo "Body: $(cat /tmp/health.json)"
+          if [ "$CODE" != "200" ]; then
+            echo "::error::/health returned $CODE, expected 200"
+            exit 1
+          fi
+          if [ "$TAG" != "latest" ]; then
+            EXPECTED="${TAG#v}"
+            if ! grep -q "\"version\": *\"$EXPECTED\"" /tmp/health.json; then
+              echo "::error::/health does not report expected version $EXPECTED"
+              exit 1
+            fi
+            echo "Version assertion passed: $EXPECTED"
+          fi
+          if ! grep -q '"sandbox": *true' /tmp/health.json; then
+            echo "::error::/health does not report sandbox:true (SANDBOX_MODE=1 was set)"
+            exit 1
+          fi
+          echo "Sandbox assertion passed"
+
+      - name: Assert GET / (200 + HTML landing)
+        run: |
+          set -euo pipefail
+          CODE=$(curl -s -o /tmp/landing.html -w '%{http_code}' "http://127.0.0.1:${HOST_PORT}/")
+          echo "GET / -> HTTP $CODE"
+          echo "--- landing body (first 500 bytes) ---"
+          head -c 500 /tmp/landing.html; echo
+          echo "--------------------------------------"
+          if [ "$CODE" != "200" ]; then
+            echo "::error::/ returned $CODE, expected 200"
+            exit 1
+          fi
+          if ! grep -qi '<html\|<!DOCTYPE html' /tmp/landing.html; then
+            echo "::error::/ did not return HTML"
+            exit 1
+          fi
+          echo "Landing assertion passed"
+
+      - name: Container logs (evidence)
+        if: always()
+        run: docker logs mp-proof || true
+
+      - name: Clean up
+        if: always()
+        run: docker rm -f mp-proof || true

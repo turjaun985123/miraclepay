@@ -4,6 +4,32 @@ All notable changes to MiraclePay. Versions follow the wave log
 in `WAVES.md`; the API surface is specified by the OpenAPI
 document the server itself serves (`GET /openapi.json`).
 
+## [0.0.8] — 2026-12-02
+
+The **EVERYTHING** release — every remaining feasible deferred item
+from the PipraPay comparison (§9) closed, and the v0.0.7 audit's
+UNVERIFIED list exercised live (W7):
+
+- **Gateways 23 → 24:** aamarPay (server-validated IPN) and a native
+  manual **crypto** gateway (BTC/USDT addresses, tx-hash submission,
+  merchant-confirm settlement; no on-chain verification, labelled).
+- **Inbound webhooks:** Paytm (full checksum) and PhonePe (X-VERIFY)
+  receivers with the standard 503/400/settle/idempotent semantics.
+- **Custom domains (tenancy-lite):** a merchant's hosted pay and
+  checkout resolve under their own domain; cross-merchant slugs 404.
+- **Integrations:** WooCommerce plugin + WHMCS module (PHP, live
+  proof both directions against the sandbox binary) and a **Dart
+  SDK** (charges, public links, dual-scheme webhook validation).
+- **Android:** prod/sandbox product flavours, Material You dynamic
+  colour (API 31+, token-palette fallback), language-neutral failure
+  history (`mpf1:` codes, localised at display), EN/BN strings 90/90.
+- **W7 live verification:** valid-zip plugin install → enable →
+  gateway settles a real payment; 5× SIGKILL mid-write trials
+  against Postgres (0 duplicates, 0 corruption, 0 flushed writes
+  lost); published GHCR image pulled + run in CI (health + landing);
+  password-reset and email-verification completed end-to-end with
+  real tokens captured from an SMTP sink.
+
 ## [0.0.7] — 2026-11-30
 
 The **deep-audit fix** release. An eleven-agent empirical audit of
