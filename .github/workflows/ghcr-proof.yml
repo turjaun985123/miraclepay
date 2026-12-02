@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       IMAGE: ghcr.io/turjaun985123/miraclepay-api
-      PREFERRED_TAG: v0.0.7
+      PREFERRED_TAG: v0.0.8
       HOST_PORT: "18080"
     steps:
       - name: Log in to GHCR

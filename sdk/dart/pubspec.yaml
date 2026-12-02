@@ -1,6 +1,6 @@
 name: miraclepay
 description: Dart SDK for the MiraclePay payment platform API. Charges façade, public payment links, and webhook signature validation (v1 + v2 HMAC schemes).
-version: 0.0.7
+version: 0.0.8
 license: AGPL-3.0
 repository: https://github.com/turjaun985123/miraclepay
 
