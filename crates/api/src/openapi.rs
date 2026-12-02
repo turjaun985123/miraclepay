@@ -167,6 +167,13 @@ const ROUTES: &[(&str, &[&str], &str, &str, bool)] = &[
         true,
     ),
     (
+        "/api/v1/merchants/{id}/custom-domain",
+        &["put"],
+        "Register or clear the merchant's custom domain (v0.0.8 W5)",
+        "Merchants",
+        true,
+    ),
+    (
         "/api/v1/merchants/{id}/analytics",
         &["get"],
         "Merchant daily analytics series",
@@ -693,6 +700,27 @@ const ROUTES: &[(&str, &[&str], &str, &str, bool)] = &[
         false,
     ),
     (
+        "/api/v1/webhooks/aamarpay",
+        &["post"],
+        "aamarPay IPN receiver (re-validated via transaction-check API)",
+        "Provider webhooks",
+        false,
+    ),
+    (
+        "/api/v1/webhooks/paytm",
+        &["post"],
+        "Paytm callback receiver (checksum-verified)",
+        "Provider webhooks",
+        false,
+    ),
+    (
+        "/api/v1/webhooks/phonepe",
+        &["post"],
+        "PhonePe callback receiver (X-VERIFY checksum-verified)",
+        "Provider webhooks",
+        false,
+    ),
+    (
         "/api/v1/sms/parse",
         &["post"],
         "Preview SMS parsing (device key: x-device-key header, payments_write scope)",
@@ -987,7 +1015,13 @@ fn operation_detail(path: &str, method: &str) -> Option<(&'static str, Value)> {
              the adapter's identifier validation; credential gateways (stripe, \
              paypal, razorpay) never expose one. Gateway credentials (api_key, \
              api_secret, extra config) are never part of this or any other \
-             public response.",
+             public response. Crypto (v0.0.8): the response also includes \
+             `crypto_assets` (asset tickers the merchant accepts — names only), \
+             `crypto_asset` (the selected asset: the `?asset=` query parameter, \
+             else the asset recorded at submit, else the merchant's only asset) \
+             and `crypto_address` (the receiving address of the selected asset \
+             ONLY; `null` when no asset is selected — unselected assets' \
+             addresses are never exposed).",
             json!({
                 "type": "object",
                 "additionalProperties": true,
@@ -997,7 +1031,10 @@ fn operation_detail(path: &str, method: &str) -> Option<(&'static str, Value)> {
                         "type": "array",
                         "items": { "$ref": "#/components/schemas/GatewayReceivingNumber" }
                     },
-                    "gateways": { "type": "array", "items": { "type": "string" } }
+                    "gateways": { "type": "array", "items": { "type": "string" } },
+                    "crypto_assets": { "type": "array", "items": { "type": "string" } },
+                    "crypto_asset": { "type": ["string", "null"] },
+                    "crypto_address": { "type": ["string", "null"] }
                 }
             }),
         )),
@@ -1012,7 +1049,10 @@ fn operation_detail(path: &str, method: &str) -> Option<(&'static str, Value)> {
              receiving number are omitted from the array (never listed with a \
              null number); the array is empty when no offered gateway has one. \
              Gateway credentials (api_key, api_secret, extra config) are never \
-             part of this or any other public response.",
+             part of this or any other public response. The response also \
+             includes `crypto_assets`: the crypto asset tickers the merchant \
+             accepts (names only — crypto receiving addresses are exposed only \
+             on the checkout view, for the one asset the payer selected).",
             json!({
                 "type": "object",
                 "additionalProperties": true,
@@ -1021,7 +1061,8 @@ fn operation_detail(path: &str, method: &str) -> Option<(&'static str, Value)> {
                         "type": "array",
                         "description": "Payer-safe public data: receiving wallet numbers for the gateways offered by this link that have one configured. Gateways without a configured receiving number are omitted.",
                         "items": { "$ref": "#/components/schemas/GatewayReceivingNumber" }
-                    }
+                    },
+                    "crypto_assets": { "type": "array", "items": { "type": "string" } }
                 }
             }),
         )),
@@ -1076,9 +1117,12 @@ mod tests {
         // POST /checkout/{id}/proof. Challenge Wave 6 added eight:
         // charges (3), webhook endpoints (4), plugin install (1).
         // Challenge Wave 8 added GET /admin/update-check (1).
+        // v0.0.8 W1 added three provider receivers (aamarPay IPN,
+        // Paytm and PhonePe callbacks). v0.0.8 W5 added one:
+        // PUT /merchants/{id}/custom-domain.
         // If you add a route, add it to ROUTES above and update
         // this number.
-        assert_eq!(operation_count(), 138);
+        assert_eq!(operation_count(), 142);
     }
 
     #[test]

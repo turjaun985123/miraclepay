@@ -676,6 +676,9 @@ async fn public_payment_link_flow_settles_via_sms() {
         "collect_email",
         "gateways",
         "receiving_numbers",
+        // v0.0.8 W2: crypto asset tickers the merchant accepts —
+        // names only, never addresses (see payment_links.rs).
+        "crypto_assets",
         "branding",
         // Challenge Wave 4: payer-safe by design — the platform's
         // PUBLIC support contact (trust/recourse block) and the

@@ -99,6 +99,7 @@ pub async fn create_merchant(
         country: input.country,
         status: MerchantStatus::Active,
         webhook_url: input.webhook_url,
+        custom_domain: None,
         created_at: Utc::now(),
     };
 
@@ -241,6 +242,73 @@ pub async fn merchant_balance(
     let balance = compute_balance(&id, &transactions, &refunds, &settlements, Currency::BDT);
 
     Ok(Json(balance))
+}
+
+// ---------------------------------------------------------------------------
+// Custom domain registration (v0.0.8 W5, tenancy-lite)
+// ---------------------------------------------------------------------------
+
+/// Body of `PUT /merchants/:id/custom-domain`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct CustomDomainReq {
+    /// The hostname to register (e.g. `pay.shop.example`), or
+    /// `null` / empty to clear the merchant's custom domain.
+    pub custom_domain: Option<String>,
+}
+
+/// `PUT /merchants/:id/custom-domain` — register (or clear) the
+/// merchant's ONE custom domain. Owner-only (non-owners get 404,
+/// matching [`get_merchant`]).
+///
+/// The value is validated and normalised by
+/// [`miraclepay_domain::merchant::normalize_custom_domain`]:
+/// invalid hostnames are `400 Bad Request`; a domain already
+/// registered to a DIFFERENT merchant is `409 Conflict`. Setting
+/// the domain the merchant already holds is a no-op success, so
+/// retries are safe. The domain is stored on the merchant record
+/// itself, so it persists with the `merchants` collection.
+pub async fn set_custom_domain(
+    auth: AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    ApiJson(req): ApiJson<CustomDomainReq>,
+) -> Result<Json<Merchant>, ApiError> {
+    let normalised = match req.custom_domain.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(raw) => Some(
+            miraclepay_domain::merchant::normalize_custom_domain(raw)
+                .map_err(ApiError::BadRequest)?,
+        ),
+    };
+
+    let mut merchants = state.merchants.write().await;
+
+    if let Some(domain) = normalised.as_deref() {
+        if merchants
+            .values()
+            .any(|other| other.id != id && other.custom_domain.as_deref() == Some(domain))
+        {
+            return Err(ApiError::Conflict(format!(
+                "custom domain {domain} is already registered to another merchant"
+            )));
+        }
+    }
+
+    let merchant = merchants
+        .get_mut(&id)
+        .filter(|merchant| merchant.owner_user_id == auth.user_id)
+        .ok_or_else(|| ApiError::NotFound(format!("merchant {id} not found")))?;
+    merchant.custom_domain = normalised;
+    let updated = merchant.clone();
+    drop(merchants);
+    state.audit(
+        Some(auth.user_id.clone()),
+        Some(id.clone()),
+        "merchant.custom_domain_updated",
+        "merchant",
+        Some(id),
+    );
+    Ok(Json(updated))
 }
 
 // ---------------------------------------------------------------------------

@@ -1,7 +1,7 @@
 ---
 // MiraclePay v0.0.1 — Dashboard: Gateways (clean-room, original).
 //
-// Lists every gateway the platform supports (all twenty-two) as a grid
+// Lists every gateway the platform supports (all twenty-four) as a grid
 // of cards showing the display name, a country badge and whether the
 // current merchant has configured that gateway. Clicking a card opens
 // the configuration form below the grid: merchant number (or UPI VPA),
@@ -114,6 +114,38 @@ import DashboardNav from "../../components/DashboardNav.astro";
           <p class="field-hint">
             Shown to customers who choose manual payment at checkout.
           </p>
+        </div>
+
+        <div id="crypto-fields" hidden>
+          <div class="field">
+            <label class="label" for="gw-btc-address">Bitcoin (BTC) receiving address</label>
+            <input
+              class="input"
+              id="gw-btc-address"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="bc1q…"
+            />
+          </div>
+          <div class="field">
+            <label class="label" for="gw-usdt-address">Tether (USDT) receiving address</label>
+            <input
+              class="input"
+              id="gw-usdt-address"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="T…"
+            />
+            <p class="field-hint">
+              At least one address is required. Payers see only the
+              address of the asset they choose at checkout, and a
+              payment completes only when you confirm receipt in
+              your wallet — there is no automatic on-chain
+              verification.
+            </p>
+          </div>
         </div>
 
         <div class="field check-row">
@@ -300,6 +332,13 @@ import DashboardNav from "../../components/DashboardNav.astro";
   const extraInput = document.getElementById(
     "gw-extra",
   ) as HTMLTextAreaElement | null;
+  const cryptoFieldsEl = document.getElementById("crypto-fields");
+  const btcAddressInput = document.getElementById(
+    "gw-btc-address",
+  ) as HTMLInputElement | null;
+  const usdtAddressInput = document.getElementById(
+    "gw-usdt-address",
+  ) as HTMLInputElement | null;
   const sandboxInput = document.getElementById(
     "gw-sandbox",
   ) as HTMLInputElement | null;
@@ -412,6 +451,25 @@ import DashboardNav from "../../components/DashboardNav.astro";
     } catch {
       // Storage unavailable; the page still works for this session.
     }
+  }
+
+  /** Extract the per-asset crypto addresses from a stored `extra`. */
+  function extraCryptoAddresses(extra: unknown): Record<string, string> {
+    if (extra && typeof extra === "object") {
+      const addresses = (extra as Record<string, unknown>).addresses;
+      if (addresses && typeof addresses === "object") {
+        const out: Record<string, string> = {};
+        for (const [key, value] of Object.entries(
+          addresses as Record<string, unknown>,
+        )) {
+          if (typeof value === "string" && value.trim()) {
+            out[key.trim().toLowerCase()] = value.trim();
+          }
+        }
+        return out;
+      }
+    }
+    return {};
   }
 
   /** Extract payer instructions from a stored `extra` JSON value. */
@@ -555,6 +613,16 @@ import DashboardNav from "../../components/DashboardNav.astro";
       extraInput.value = isManual ? extraInstructions(view?.extra) : "";
     }
 
+    // Per-asset receiving addresses only apply to the crypto
+    // gateway (stored as extra.addresses = {btc, usdt}).
+    const isCrypto = gatewayId === "crypto";
+    if (cryptoFieldsEl) cryptoFieldsEl.hidden = !isCrypto;
+    if (isCrypto) {
+      const addresses = extraCryptoAddresses(view?.extra);
+      if (btcAddressInput) btcAddressInput.value = addresses.btc ?? "";
+      if (usdtAddressInput) usdtAddressInput.value = addresses.usdt ?? "";
+    }
+
     if (sandboxInput) sandboxInput.checked = view?.sandbox ?? false;
     if (enabledInput) enabledInput.checked = view?.enabled ?? true;
 
@@ -683,7 +751,23 @@ import DashboardNav from "../../components/DashboardNav.astro";
       extra:
         selectedGateway === "manual"
           ? extraInput?.value.trim() || null
-          : (existing?.extra ?? null),
+          : selectedGateway === "crypto"
+            ? {
+                ...(existing?.extra &&
+                typeof existing.extra === "object" &&
+                !Array.isArray(existing.extra)
+                  ? (existing.extra as Record<string, unknown>)
+                  : {}),
+                addresses: {
+                  ...(btcAddressInput?.value.trim()
+                    ? { btc: btcAddressInput.value.trim() }
+                    : {}),
+                  ...(usdtAddressInput?.value.trim()
+                    ? { usdt: usdtAddressInput.value.trim() }
+                    : {}),
+                },
+              }
+            : (existing?.extra ?? null),
     };
 
     if (saveButton) saveButton.disabled = true;

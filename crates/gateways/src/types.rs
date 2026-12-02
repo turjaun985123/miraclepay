@@ -53,6 +53,8 @@ pub enum GatewayId {
     Agrani,
     /// SSLCommerz hosted card/wallet aggregator (Bangladesh).
     Sslcommerz,
+    /// aamarPay hosted card/wallet aggregator (Bangladesh).
+    Aamarpay,
     /// Unified Payments Interface bank transfer (India).
     Upi,
     /// Paytm wallet / payments (India).
@@ -69,6 +71,10 @@ pub enum GatewayId {
     Stripe,
     /// PayPal payments (global).
     Paypal,
+    /// Manual crypto payment (global): the customer sends BTC /
+    /// USDT to the merchant's per-asset receiving address and a
+    /// human confirms receipt — no on-chain verification.
+    Crypto,
     /// Manual payment: the customer pays out of band and a human
     /// verifies the transfer before the order is settled.
     Manual,
@@ -96,6 +102,7 @@ impl GatewayId {
             GatewayId::BracBank => "bracbank",
             GatewayId::Agrani => "agrani",
             GatewayId::Sslcommerz => "sslcommerz",
+            GatewayId::Aamarpay => "aamarpay",
             GatewayId::Upi => "upi",
             GatewayId::Paytm => "paytm",
             GatewayId::Phonepe => "phonepe",
@@ -104,6 +111,7 @@ impl GatewayId {
             GatewayId::Jazzcash => "jazzcash",
             GatewayId::Stripe => "stripe",
             GatewayId::Paypal => "paypal",
+            GatewayId::Crypto => "crypto",
             GatewayId::Manual => "manual",
         }
     }
@@ -125,6 +133,7 @@ impl GatewayId {
             GatewayId::BracBank => "BRAC Bank",
             GatewayId::Agrani => "Agrani Bank",
             GatewayId::Sslcommerz => "SSLCommerz",
+            GatewayId::Aamarpay => "aamarPay",
             GatewayId::Upi => "UPI",
             GatewayId::Paytm => "Paytm",
             GatewayId::Phonepe => "PhonePe",
@@ -133,6 +142,7 @@ impl GatewayId {
             GatewayId::Jazzcash => "JazzCash",
             GatewayId::Stripe => "Stripe",
             GatewayId::Paypal => "PayPal",
+            GatewayId::Crypto => "Crypto",
             GatewayId::Manual => "Manual",
         }
     }
@@ -155,10 +165,13 @@ impl GatewayId {
             | GatewayId::DbblBank
             | GatewayId::BracBank
             | GatewayId::Agrani
-            | GatewayId::Sslcommerz => "BD",
+            | GatewayId::Sslcommerz
+            | GatewayId::Aamarpay => "BD",
             GatewayId::Upi | GatewayId::Paytm | GatewayId::Phonepe | GatewayId::Razorpay => "IN",
             GatewayId::Easypaisa | GatewayId::Jazzcash => "PK",
-            GatewayId::Stripe | GatewayId::Paypal | GatewayId::Manual => "GLOBAL",
+            GatewayId::Stripe | GatewayId::Paypal | GatewayId::Crypto | GatewayId::Manual => {
+                "GLOBAL"
+            }
         }
     }
 
@@ -190,6 +203,7 @@ impl GatewayId {
             "bracbank" | "brac_bank" | "brac-bank" => Some(GatewayId::BracBank),
             "agrani" => Some(GatewayId::Agrani),
             "sslcommerz" => Some(GatewayId::Sslcommerz),
+            "aamarpay" | "aamar_pay" | "aamar-pay" => Some(GatewayId::Aamarpay),
             "upi" => Some(GatewayId::Upi),
             "paytm" => Some(GatewayId::Paytm),
             "phonepe" => Some(GatewayId::Phonepe),
@@ -198,6 +212,7 @@ impl GatewayId {
             "jazzcash" => Some(GatewayId::Jazzcash),
             "stripe" => Some(GatewayId::Stripe),
             "paypal" => Some(GatewayId::Paypal),
+            "crypto" | "cryptocurrency" => Some(GatewayId::Crypto),
             "manual" => Some(GatewayId::Manual),
             _ => None,
         }
@@ -219,6 +234,7 @@ impl GatewayId {
             GatewayId::BracBank,
             GatewayId::Agrani,
             GatewayId::Sslcommerz,
+            GatewayId::Aamarpay,
             GatewayId::Upi,
             GatewayId::Paytm,
             GatewayId::Phonepe,
@@ -227,6 +243,7 @@ impl GatewayId {
             GatewayId::Jazzcash,
             GatewayId::Stripe,
             GatewayId::Paypal,
+            GatewayId::Crypto,
             GatewayId::Manual,
         ]
     }
@@ -414,7 +431,7 @@ mod tests {
     #[test]
     fn gateway_id_all_covers_every_variant_once() {
         let all = GatewayId::all();
-        assert_eq!(all.len(), 22);
+        assert_eq!(all.len(), 24);
         assert_eq!(all.first(), Some(&GatewayId::Bkash));
         assert_eq!(all.last(), Some(&GatewayId::Manual));
         // No duplicates: every entry roundtrips to a distinct as_str.
@@ -441,6 +458,9 @@ mod tests {
         assert_eq!(GatewayId::Agrani.as_str(), "agrani");
         assert_eq!(GatewayId::Sslcommerz.as_str(), "sslcommerz");
         assert_eq!(GatewayId::Sslcommerz.display_name(), "SSLCommerz");
+        assert_eq!(GatewayId::Aamarpay.as_str(), "aamarpay");
+        assert_eq!(GatewayId::Aamarpay.display_name(), "aamarPay");
+        assert_eq!(GatewayId::from_str("aamar_pay"), Some(GatewayId::Aamarpay));
         // Bare "dbbl" must NOT resolve to the bank gateway: it is
         // the Rocket SMS sender alias (see sms_verify).
         assert_eq!(GatewayId::from_str("dbbl"), None);
@@ -458,6 +478,12 @@ mod tests {
         assert_eq!(GatewayId::Phonepe.display_name(), "PhonePe");
         assert_eq!(GatewayId::Paypal.as_str(), "paypal");
         assert_eq!(GatewayId::Paypal.display_name(), "PayPal");
+        assert_eq!(GatewayId::Crypto.as_str(), "crypto");
+        assert_eq!(GatewayId::Crypto.display_name(), "Crypto");
+        assert_eq!(
+            GatewayId::from_str("cryptocurrency"),
+            Some(GatewayId::Crypto)
+        );
         assert_eq!(GatewayId::Manual.as_str(), "manual");
     }
 
@@ -477,6 +503,7 @@ mod tests {
             GatewayId::BracBank,
             GatewayId::Agrani,
             GatewayId::Sslcommerz,
+            GatewayId::Aamarpay,
         ] {
             assert_eq!(gateway.country(), "BD", "{gateway:?}");
         }
@@ -491,7 +518,12 @@ mod tests {
         for gateway in [GatewayId::Easypaisa, GatewayId::Jazzcash] {
             assert_eq!(gateway.country(), "PK", "{gateway:?}");
         }
-        for gateway in [GatewayId::Stripe, GatewayId::Paypal, GatewayId::Manual] {
+        for gateway in [
+            GatewayId::Stripe,
+            GatewayId::Paypal,
+            GatewayId::Crypto,
+            GatewayId::Manual,
+        ] {
             assert_eq!(gateway.country(), "GLOBAL", "{gateway:?}");
         }
     }

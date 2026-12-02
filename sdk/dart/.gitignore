@@ -1,0 +1,5 @@
+# Dart tooling output — never committed.
+.dart_tool/
+pubspec.lock
+build/
+doc/api/

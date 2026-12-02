@@ -137,7 +137,12 @@ public final class OutboxStore {
         save(entries);
     }
 
-    /** Record a permanent failure with its reason. */
+    /**
+     * Record a permanent failure with its reason. v0.0.8 W6: the
+     * reason is a language-neutral {@link FailureReason} code (older
+     * entries may still hold raw localised strings; display goes
+     * through {@link FailureReason#localize} either way).
+     */
     public synchronized void markFailed(String id, String error) {
         mutate(id, entry -> {
             entry.status = STATUS_FAILED;

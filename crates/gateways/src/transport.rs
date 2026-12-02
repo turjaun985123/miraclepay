@@ -576,6 +576,238 @@ pub fn sslcommerz_validate<T: HttpTransport>(
 }
 
 // ---------------------------------------------------------------------
+// aamarPay (v0.0.8 W1)
+// ---------------------------------------------------------------------
+
+/// aamarPay hosted-checkout configuration. Credentials are the
+/// store id / signature key pair aamarPay issues per store.
+/// From the environment: `AAMARPAY_STORE_ID` /
+/// `AAMARPAY_SIGNATURE_KEY`, with `AAMARPAY_SANDBOX=0` selecting
+/// the live host (sandbox is the default) and the optional
+/// `AAMARPAY_API_BASE` overriding the base URL entirely (the
+/// configurable API base — e.g. a merchant-issued endpoint).
+/// From a stored gateway config: `api_key` = store id,
+/// `api_secret` = signature key, the config's own `sandbox` flag
+/// picks the host, and `extra.api_base` overrides the base URL.
+#[derive(Debug, Clone)]
+pub struct AamarpayConfig {
+    pub store_id: String,
+    pub signature_key: String,
+    pub sandbox: bool,
+    pub api_base: Option<String>,
+}
+
+impl AamarpayConfig {
+    pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, GatewayError> {
+        let mut missing: Vec<&str> = Vec::new();
+        let mut take = |name: &'static str| match get(name) {
+            Some(v) if !v.trim().is_empty() => v,
+            _ => {
+                missing.push(name);
+                String::new()
+            }
+        };
+        let store_id = take("AAMARPAY_STORE_ID");
+        let signature_key = take("AAMARPAY_SIGNATURE_KEY");
+        if !missing.is_empty() {
+            return Err(GatewayError::NotConfigured(format!(
+                "aamarpay: missing env {}",
+                missing.join(", ")
+            )));
+        }
+        let sandbox = get("AAMARPAY_SANDBOX")
+            .map(|v| v != "0" && v.to_lowercase() != "false")
+            .unwrap_or(true);
+        let api_base = get("AAMARPAY_API_BASE").filter(|v| !v.trim().is_empty());
+        Ok(Self {
+            store_id,
+            signature_key,
+            sandbox,
+            api_base,
+        })
+    }
+
+    pub fn from_env() -> Result<Self, GatewayError> {
+        Self::from_lookup(|name| std::env::var(name).ok())
+    }
+
+    /// Build from a merchant's stored gateway configuration.
+    pub fn from_gateway_config(config: &crate::types::GatewayConfig) -> Result<Self, GatewayError> {
+        let need = |value: &Option<String>, name: &str| -> Result<String, GatewayError> {
+            value
+                .clone()
+                .filter(|v| !v.trim().is_empty())
+                .ok_or_else(|| {
+                    GatewayError::NotConfigured(format!(
+                        "aamarpay: missing {name} in gateway config"
+                    ))
+                })
+        };
+        let api_base = config
+            .extra
+            .get("api_base")
+            .and_then(|v| v.as_str())
+            .filter(|v| !v.trim().is_empty())
+            .map(str::to_string);
+        Ok(Self {
+            store_id: need(&config.api_key, "api_key (store id)")?,
+            signature_key: need(&config.api_secret, "api_secret (signature key)")?,
+            sandbox: config.sandbox,
+            api_base,
+        })
+    }
+
+    /// API base URL: the explicit override when set, otherwise the
+    /// sandbox host by default or the live host.
+    pub fn base_url(&self) -> String {
+        if let Some(base) = &self.api_base {
+            return base.trim_end_matches('/').to_string();
+        }
+        if self.sandbox {
+            "https://sandbox.aamarpay.com".to_string()
+        } else {
+            "https://secure.aamarpay.com".to_string()
+        }
+    }
+
+    /// Shape the session-init request
+    /// (`POST {base}/jsonpost.php`, JSON body). `tran_id` is the
+    /// caller's payment reference: aamarPay echoes it in the IPN /
+    /// callback, which is how the callback is matched back to the
+    /// transaction.
+    #[allow(clippy::too_many_arguments)] // mirrors the provider's field list
+    pub fn session_init_request(
+        &self,
+        amount_major: &str,
+        currency: &str,
+        tran_id: &str,
+        success_url: &str,
+        fail_url: &str,
+        cancel_url: &str,
+        product_name: &str,
+    ) -> HttpRequestSpec {
+        let payload = serde_json::json!({
+            "store_id": self.store_id,
+            "signature_key": self.signature_key,
+            "tran_id": tran_id,
+            "amount": amount_major,
+            "currency": currency,
+            "desc": product_name,
+            "cus_name": "MiraclePay customer",
+            "cus_email": "customer@miraclepay.local",
+            "cus_add1": "Dhaka",
+            "cus_add2": "Dhaka",
+            "cus_city": "Dhaka",
+            "cus_state": "Dhaka",
+            "cus_postcode": "1000",
+            "cus_country": "Bangladesh",
+            "cus_phone": "01700000000",
+            "success_url": success_url,
+            "fail_url": fail_url,
+            "cancel_url": cancel_url,
+            "type": "json",
+        });
+        HttpRequestSpec {
+            method: "POST",
+            url: format!("{}/jsonpost.php", self.base_url()),
+            headers: vec![("Content-Type".to_string(), "application/json".to_string())],
+            body: payload.to_string(),
+        }
+    }
+
+    /// Shape the server-to-server transaction-check request
+    /// (`GET {base}/api/v1/trxcheck/request.php`). aamarPay's
+    /// documented verification API takes the store credentials as
+    /// query parameters; the request goes only to aamarPay's own
+    /// host (or the merchant-configured base).
+    pub fn validation_request(&self, tran_id: &str) -> HttpRequestSpec {
+        HttpRequestSpec {
+            method: "GET",
+            url: format!(
+                "{}/api/v1/trxcheck/request.php?request_id={}&store_id={}&signature_key={}&type=json",
+                self.base_url(),
+                form_encode(tran_id),
+                form_encode(&self.store_id),
+                form_encode(&self.signature_key),
+            ),
+            headers: vec![("Accept".to_string(), "application/json".to_string())],
+            body: String::new(),
+        }
+    }
+}
+
+/// A created aamarPay session: the hosted page the payer must be
+/// redirected to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AamarpaySession {
+    pub payment_url: String,
+}
+
+/// Create an aamarPay hosted session (live HTTP). Only a provider
+/// response with `result: "true"` and a non-empty `payment_url`
+/// counts — anything else is a provider error, never a fabricated
+/// redirect.
+#[allow(clippy::too_many_arguments)] // mirrors the provider's field list
+pub fn aamarpay_create_session<T: HttpTransport>(
+    transport: &T,
+    config: &AamarpayConfig,
+    amount_major: &str,
+    currency: &str,
+    tran_id: &str,
+    success_url: &str,
+    fail_url: &str,
+    cancel_url: &str,
+    product_name: &str,
+) -> Result<AamarpaySession, GatewayError> {
+    let body = execute(
+        transport,
+        &config.session_init_request(
+            amount_major,
+            currency,
+            tran_id,
+            success_url,
+            fail_url,
+            cancel_url,
+            product_name,
+        ),
+        "aamarpay",
+    )?;
+    let verdict: serde_json::Value = serde_json::from_str(&body)
+        .map_err(|e| GatewayError::Provider(format!("aamarpay session parse: {e}")))?;
+    let result_ok =
+        verdict["result"].as_str() == Some("true") || verdict["result"].as_bool() == Some(true);
+    if !result_ok {
+        return Err(GatewayError::Provider(format!(
+            "aamarpay session result: {} ({})",
+            verdict["result"], verdict["message"]
+        )));
+    }
+    let url = verdict["payment_url"]
+        .as_str()
+        .filter(|u| !u.trim().is_empty())
+        .ok_or_else(|| {
+            GatewayError::Provider("aamarpay session: missing payment_url".to_string())
+        })?;
+    Ok(AamarpaySession {
+        payment_url: url.to_string(),
+    })
+}
+
+/// Verify an aamarPay payment server-to-server by its transaction
+/// id (live HTTP). Returns the provider's raw verdict JSON — the
+/// caller settles only on an explicit successful `pay_status`
+/// with matching transaction id and amount.
+pub fn aamarpay_validate<T: HttpTransport>(
+    transport: &T,
+    config: &AamarpayConfig,
+    tran_id: &str,
+) -> Result<serde_json::Value, GatewayError> {
+    let body = execute(transport, &config.validation_request(tran_id), "aamarpay")?;
+    serde_json::from_str(&body)
+        .map_err(|e| GatewayError::Provider(format!("aamarpay validation parse: {e}")))
+}
+
+// ---------------------------------------------------------------------
 // Adapter refunds (Challenge Wave 5)
 // ---------------------------------------------------------------------
 
@@ -1023,6 +1255,97 @@ mod tests {
         assert_eq!(verdict["tran_id"], "MP-1");
         let requests = transport.requests.lock().unwrap();
         assert!(requests[0].url.contains("val_id=VAL1"));
+    }
+
+    // --- v0.0.8 W1: aamarPay ------------------------------------
+
+    fn aamarpay_config() -> AamarpayConfig {
+        AamarpayConfig::from_lookup(|name| match name {
+            "AAMARPAY_STORE_ID" => Some("aamarpaytest".to_string()),
+            "AAMARPAY_SIGNATURE_KEY" => Some("sigkey123".to_string()),
+            _ => None,
+        })
+        .expect("config")
+    }
+
+    #[test]
+    fn aamarpay_requires_credentials() {
+        let err = AamarpayConfig::from_lookup(|_| None).unwrap_err();
+        assert!(matches!(err, GatewayError::NotConfigured(_)), "{err}");
+        // Sandbox is the default host.
+        assert!(aamarpay_config()
+            .session_init_request(
+                "500.00",
+                "BDT",
+                "MP-1",
+                "https://shop.example/ok",
+                "https://shop.example/fail",
+                "https://shop.example/cancel",
+                "Order",
+            )
+            .url
+            .contains("sandbox.aamarpay.com"));
+    }
+
+    #[test]
+    fn aamarpay_session_create_returns_payment_url() {
+        let transport = MockTransport::new(vec![(
+            200,
+            r#"{"result":"true","message":"Success","payment_url":"https://sandbox.aamarpay.com/paynow.php?track=AAM123"}"#
+                .to_string(),
+        )]);
+        let session = aamarpay_create_session(
+            &transport,
+            &aamarpay_config(),
+            "500.00",
+            "BDT",
+            "MP-1",
+            "https://shop.example/ok",
+            "https://shop.example/fail",
+            "https://shop.example/cancel",
+            "Order MP-1",
+        )
+        .expect("session");
+        assert!(session.payment_url.contains("aamarpay.com"));
+        let requests = transport.requests.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert!(requests[0].body.contains("\"store_id\":\"aamarpaytest\""));
+        assert!(requests[0].body.contains("\"tran_id\":\"MP-1\""));
+        assert!(requests[0].body.contains("\"amount\":\"500.00\""));
+    }
+
+    #[test]
+    fn aamarpay_session_failure_is_never_a_success() {
+        let transport = MockTransport::new(vec![(
+            200,
+            r#"{"result":"false","message":"Invalid store"}"#.to_string(),
+        )]);
+        let err = aamarpay_create_session(
+            &transport,
+            &aamarpay_config(),
+            "500.00",
+            "BDT",
+            "MP-1",
+            "https://shop.example/ok",
+            "https://shop.example/fail",
+            "https://shop.example/cancel",
+            "Order MP-1",
+        )
+        .unwrap_err();
+        assert!(matches!(err, GatewayError::Provider(_)), "{err}");
+    }
+
+    #[test]
+    fn aamarpay_validate_returns_raw_verdict() {
+        let transport = MockTransport::new(vec![(
+            200,
+            r#"{"pay_status":"Successful","mer_txnid":"MP-1","amount":"500.00","currency":"BDT"}"#
+                .to_string(),
+        )]);
+        let verdict = aamarpay_validate(&transport, &aamarpay_config(), "MP-1").expect("validate");
+        assert_eq!(verdict["pay_status"], "Successful");
+        let requests = transport.requests.lock().unwrap();
+        assert!(requests[0].url.contains("request_id=MP-1"));
     }
 
     fn refund_req() -> crate::types::RefundRequest {

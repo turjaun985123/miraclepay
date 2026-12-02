@@ -3,9 +3,12 @@
 **Version:** 0.0.7 (API crate version; the in-app update check in
 Challenge Wave 8 compares this version against the latest GitHub
 release)
-**Operations:** 137 OpenAPI operations, counted from
+**Operations:** 142 OpenAPI operations, counted from
 `operation_count()` in `crates/api/src/openapi.rs` after the
-Challenge Wave 8 `GET /api/v1/admin/update-check` endpoint landed.
+v0.0.8 W1 provider receivers (`POST /api/v1/webhooks/aamarpay`,
+`POST /api/v1/webhooks/paytm`, `POST /api/v1/webhooks/phonepe`)
+landed on top of the v0.0.7 count of 138, plus the v0.0.8 W5
+custom-domain registration (`PUT /api/v1/merchants/{id}/custom-domain`).
 The canonical, always-current catalogue is the OpenAPI document
 itself, served at `GET /openapi.json`; this document describes the
 conventions (auth, money, errors, versioning) around it.
@@ -190,10 +193,45 @@ Auth key: **JWT** = §2.1 · **API key / JWT** = see §2.2 note · **Device key*
 | GET | `/api/v1/merchants/{id}` | JWT | Get one merchant (owner or admin). |
 | PATCH | `/api/v1/merchants/{id}` | JWT | Update a merchant; all fields optional: `{business_name, phone, webhook_url}`. |
 | GET | `/api/v1/merchants/{id}/balance` | JWT | Get the merchant's balance. |
+| PUT | `/api/v1/merchants/{id}/custom-domain` | JWT | Register or clear the merchant's ONE custom domain (v0.0.8 W5, §4.3.1). Body: `{custom_domain: "pay.shop.example"}`; `null` or `""` clears it. Owner-only. Invalid hostname → `400`; a domain held by another merchant → `409`. |
+
+#### 4.3.1 Custom domains — hosted pay/checkout on your own hostname (v0.0.8 W5)
+
+A merchant can serve the hosted pay and checkout pages under ONE
+hostname of their own (for example `pay.shop.example`) instead of
+the platform's default host:
+
+1. **Register the domain** (owner only):
+   `PUT /api/v1/merchants/{id}/custom-domain` with
+   `{"custom_domain": "pay.shop.example"}`. The value must be a
+   plain DNS hostname — no scheme, port, path or wildcard — and is
+   stored lower-case on the merchant record (the merchant JSON
+   carries it as `custom_domain`). One domain per merchant; a
+   domain already registered to another merchant is refused with
+   `409 Conflict`.
+2. **Point DNS at MiraclePay:** create a `CNAME` record for that
+   hostname pointing at the platform's public host (the hostname
+   of your MiraclePay deployment), and make sure your reverse
+   proxy / TLS terminator forwards the original `Host` header to
+   the API — host resolution reads `Host` (a `:port` suffix is
+   ignored). TLS for the custom hostname is terminated at your
+   proxy, exactly as for the default host.
+3. **What resolves there:** under the custom host, `/pay/{slug}`,
+   `GET|POST /api/v1/payment-links/public/{slug}[/pay]`,
+   `/checkout/{id}` and `GET|POST /api/v1/checkout/{id}[/submit|/proof]`
+   resolve ONLY for that merchant — a slug or transaction of a
+   different merchant answers `404`, exactly like an unknown one.
+   On the default host nothing changes: every merchant's slugs and
+   checkouts resolve as before.
+
+**Scope boundary:** a custom host is *payer-facing only*. The
+dashboard, admin and authenticated merchant APIs are NOT served
+differently under a custom host — do not point merchants or staff
+at it for management tasks; use the default host for those.
 
 ### 4.4 Gateways
 
-Gateway IDs are lowercase strings: `bkash`, `nagad`, `rocket`, `upay`, `surecash`, `cellfin`, `tap`, `okwallet` (BD wallets); `ibbl`, `dbblbank`, `bracbank`, `agrani` (BD banks); `sslcommerz` (BD aggregator); `upi`, `paytm`, `phonepe`, `razorpay` (IN); `easypaisa`, `jazzcash` (PK); `stripe`, `paypal`, `manual` (GLOBAL) — 22 gateways in total. Note: bare `dbbl` is **not** a gateway ID — it is the Rocket SMS sender alias; the DBBL bank-transfer gateway is `dbblbank`.
+Gateway IDs are lowercase strings: `bkash`, `nagad`, `rocket`, `upay`, `surecash`, `cellfin`, `tap`, `okwallet` (BD wallets); `ibbl`, `dbblbank`, `bracbank`, `agrani` (BD banks); `sslcommerz`, `aamarpay` (BD aggregators); `upi`, `paytm`, `phonepe`, `razorpay` (IN); `easypaisa`, `jazzcash` (PK); `stripe`, `paypal`, `crypto`, `manual` (GLOBAL) — 24 gateways in total. Note: bare `dbbl` is **not** a gateway ID — it is the Rocket SMS sender alias; the DBBL bank-transfer gateway is `dbblbank`.
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
@@ -247,6 +285,18 @@ So a payer knows where to send the money, the two public read endpoints above ex
 
 > **Security note:** only the receiving number is public. Gateway credentials — `api_key`, `api_secret`, and the rest of the gateway config (`extra`) — are **never** part of any public response, including the two endpoints above. The masked gateway views returned to authenticated merchant endpoints are unchanged.
 
+#### 4.6.2 Crypto addresses on public responses (v0.0.8)
+
+The `crypto` gateway (manual BTC/USDT, merchant-confirmed — no on-chain verification) follows the same payer-safety rule, per asset. Its receiving addresses live in the gateway config's `extra.addresses` (`{btc, usdt}`) and are **not** `merchant_number`s, so they never appear in `receiving_number(s)`. Instead:
+
+| Field | Endpoint | Type | Semantics |
+|---|---|---|---|
+| `crypto_assets` | `GET /api/v1/payment-links/public/{slug}` **and** `GET /api/v1/checkout/{id}` | array of tickers | The assets the merchant accepts (`["btc", "usdt"]`) — NAMES ONLY, so the payer can pick. Empty when crypto is not offered/configured. |
+| `crypto_asset` | `GET /api/v1/checkout/{id}` | `string \| null` | The asset selected for this view: the `?asset=` query parameter, else the asset recorded at checkout submit, else the merchant's only asset when exactly one is configured. |
+| `crypto_address` | `GET /api/v1/checkout/{id}` | `string \| null` | The receiving address of the **selected asset only**. `null` when no asset is selected. The unselected assets' addresses never appear in the response. |
+
+At checkout submit (`POST /api/v1/checkout/{id}/submit`) a crypto payer sends `sender_number` = their sending wallet address, `provider_trx_id` = the on-chain transaction hash, and optionally `asset` (validated against the merchant's configured assets and recorded on the transaction). The payment moves to `processing` and settles **only** when the merchant confirms via `POST /api/v1/transactions/{id}/confirm` (see §4.8); `POST /api/v1/transactions/{id}/verify` reports crypto payments `unverified` and settles nothing.
+
 ### 4.7 Invoices
 
 Invoice statuses: `draft`, `sent`, `paid`, `overdue`, `cancelled`, `void`.
@@ -268,7 +318,7 @@ Invoice statuses: `draft`, `sent`, `paid`, `overdue`, `cancelled`, `void`.
 | GET | `/api/v1/transactions/{id}` | JWT or API key (`payments_read`) | Get one transaction. |
 | POST | `/api/v1/transactions/{id}/refunds` | JWT or API key (`refunds_write`) | Create a refund against a transaction. Body: optional `amount_minor` (omit for the full remaining refundable amount) and optional `reason`. Queues a `payment.refunded` webhook event. |
 | GET | `/api/v1/refunds` | JWT | List refunds; optional `merchant_id` filter, owner-scoped for non-admins. |
-| POST | `/api/v1/transactions/{id}/confirm` | JWT | **v0.0.7:** merchant-facing confirm for plugin-lane gateways (e.g. `manual_bank_transfer`): invokes the plugin gateway's `confirm_payment` for the caller's own transaction, then settles through the verify path. (Admins can still confirm via `POST /api/v1/admin/plugins/{id}/invoke`.) |
+| POST | `/api/v1/transactions/{id}/confirm` | JWT | **v0.0.7:** merchant-facing confirm for plugin-lane gateways (e.g. `manual_bank_transfer`): invokes the plugin gateway's `confirm_payment` for the caller's own transaction, then settles through the verify path. (Admins can still confirm via `POST /api/v1/admin/plugins/{id}/invoke`.) **v0.0.8:** the same endpoint is the settlement path for the native `crypto` gateway — the merchant attests they received the submitted transaction hash (recorded on the transaction as `metadata.settlement = "merchant_confirmed"`); only a submitted (`processing`) crypto payment can be confirmed. |
 | POST | `/api/v1/transactions/{id}/verify` | JWT | Ask the transaction's gateway (native or plugin lane) to verify its provider reference; settles on a confirmed, amount-matching result. |
 
 > **Over-refund rule (v0.0.7):** the sum of a payment's refunds in `pending`, `processing` or `succeeded` states plus a new refund may not exceed the payment amount; an excess refund is rejected with `422` in the error envelope, on both refund entry points (this table and the charges façade).
@@ -310,7 +360,7 @@ Both endpoints take the `IncomingSms` JSON body shown in §6 and are authenticat
 | POST | `/api/v1/sms/parse` | Device key | Dry run: return the structured parse of one SMS without matching or mutating anything. A message that does not parse is **not** an API error here — the body is `{"error": "<parser message>"}` so a device can debug what the server extracted. |
 | GET | `/api/v1/sms/recent` | JWT | The caller's own SMS log entries (latest 50, newest first) plus `last_balance_by_gateway`: per gateway, the latest parsed `balance_minor` and its `received_at`. Owner-scoped exactly like the dashboard lists. |
 
-Provider receivers (public by necessity; each verifies the provider's own proof before settling — see `docs/gateways-live.md`): `POST /api/v1/webhooks/stripe`, `POST /api/v1/webhooks/paypal`, `POST /api/v1/webhooks/razorpay` (HMAC vs `RAZORPAY_WEBHOOK_SECRET`; unconfigured → 503, bad signature → 400), `POST /api/v1/webhooks/sslcommerz` (IPN re-validated server-to-server; settles only on a `VALID`/`VALIDATED` verdict with matching `tran_id` + amount), `POST /api/v1/callbacks/bkash`.
+Provider receivers (public by necessity; each verifies the provider's own proof before settling — see `docs/gateways-live.md`): `POST /api/v1/webhooks/stripe`, `POST /api/v1/webhooks/paypal`, `POST /api/v1/webhooks/razorpay` (HMAC vs `RAZORPAY_WEBHOOK_SECRET`; unconfigured → 503, bad signature → 400), `POST /api/v1/webhooks/sslcommerz` (IPN re-validated server-to-server; settles only on a `VALID`/`VALIDATED` verdict with matching `tran_id` + amount), `POST /api/v1/webhooks/aamarpay` (v0.0.8 W1; IPN re-validated server-to-server via the transaction-check API; settles only on a `Successful` verdict with matching transaction id + amount; without credentials the IPN is recorded, answered `verified: false`, and nothing settles), `POST /api/v1/webhooks/paytm` (v0.0.8 W1; Paytm checksum — SHA-256 + salt, AES-128-CBC under the merchant key from the gateway config's `api_secret` / `PAYTM_MERCHANT_KEY`; unconfigured → 503, bad checksum → 400, settles on `TXN_SUCCESS` with matching order id + amount, idempotently), `POST /api/v1/webhooks/phonepe` (v0.0.8 W1; `X-VERIFY` = `sha256(payload + salt)` + `###` + salt index, salt from the gateway config's `api_secret` / `PHONEPE_SALT_KEY`; unconfigured → 503, bad checksum → 400, settles on a success code with matching merchant transaction id + amount in paise, idempotently), `POST /api/v1/callbacks/bkash`. Nagad has no provider receiver: it exposes no provider-initiated push channel for this integration class — completion proof is the merchant-side verify API plus SMS (see `docs/piprapay-comparison.md` §9).
 
 ### 4.11 API Keys
 

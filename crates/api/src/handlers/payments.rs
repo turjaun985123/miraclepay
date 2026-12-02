@@ -118,6 +118,27 @@ pub struct SubmitReq {
     /// `Processing`. When absent, `null`, or blank, the gateway
     /// recorded at creation is kept unchanged.
     pub gateway: Option<String>,
+    /// Crypto asset the customer paid with, e.g. `"btc"` or
+    /// `"usdt"` (v0.0.8 W2). Only meaningful when the transaction's
+    /// gateway is `crypto`: it is validated against the assets the
+    /// merchant actually configured and recorded on the transaction
+    /// (`metadata["crypto_asset"]`) so the merchant knows which
+    /// wallet to check before confirming. Ignored for other
+    /// gateways. When present, `sender_number` is the customer's
+    /// sending wallet address and `provider_trx_id` is the
+    /// on-chain transaction hash.
+    pub asset: Option<String>,
+}
+
+/// Query parameters of `checkout_details`.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct CheckoutQ {
+    /// Crypto asset the payer has chosen on the checkout page,
+    /// e.g. `?asset=btc` (v0.0.8 W2). Selects which ONE receiving
+    /// address the response may expose (see
+    /// [`exposed_crypto_address`]); without a selection no crypto
+    /// address is exposed at all.
+    pub asset: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -173,8 +194,8 @@ fn receiving_number_exposed(gateway: GatewayId) -> bool {
     // DBBL, BRAC, Agrani), whose numbers were previously hidden on
     // the public surfaces, leaving those payments unpayable. Only
     // the credential gateways (Stripe / PayPal / Razorpay) and the
-    // hosted aggregator (SSLCommerz) stay excluded: their
-    // `merchant_number` is not a pay-to address.
+    // hosted aggregators (SSLCommerz / aamarPay) stay excluded:
+    // their `merchant_number` is not a pay-to address.
     matches!(
         gateway,
         GatewayId::Bkash
@@ -240,6 +261,45 @@ pub(crate) fn exposed_receiving_number(
         return None;
     }
     Some(trimmed.to_string())
+}
+
+/// The enabled crypto gateway config from a config list (last one
+/// wins, mirroring upsert semantics), when one exists.
+fn crypto_config(configs: &[GatewayConfig]) -> Option<&GatewayConfig> {
+    configs
+        .iter()
+        .rev()
+        .find(|c| c.gateway == GatewayId::Crypto && c.enabled)
+}
+
+/// The crypto assets a merchant offers payers, as asset tickers
+/// (`["btc", "usdt"]`) — NAMES ONLY. An asset name is not sensitive
+/// (it is the menu the payer picks from); the receiving ADDRESS of
+/// an asset crosses only through [`exposed_crypto_address`], for
+/// the one asset the payer selected. Empty when no enabled crypto
+/// config with usable addresses exists.
+pub(crate) fn exposed_crypto_assets(configs: &[GatewayConfig]) -> Vec<String> {
+    crypto_config(configs)
+        .map(|config| {
+            miraclepay_gateways::crypto::configured_addresses(config)
+                .into_iter()
+                .map(|(asset, _)| asset)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The payer-safe receiving address for ONE selected crypto asset
+/// — the crypto counterpart of [`exposed_receiving_number`]
+/// (Stream A spec §2.2 applied per asset). Returns the trimmed
+/// address iff the merchant has an enabled crypto config carrying
+/// a usable address for `asset`. The unselected assets' addresses,
+/// credentials, and every other `extra` value never leave through
+/// here: the checkout response contains at most the one address
+/// the payer asked for.
+pub(crate) fn exposed_crypto_address(configs: &[GatewayConfig], asset: &str) -> Option<String> {
+    let config = crypto_config(configs)?;
+    miraclepay_gateways::crypto::address_for(config, asset)
 }
 
 /// Receiving numbers for the offered gateways, in the same shape
@@ -560,13 +620,20 @@ pub async fn list_payments(
 /// exposed.
 pub async fn checkout_details(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(id): Path<String>,
+    ApiQuery(query): ApiQuery<CheckoutQ>,
 ) -> Result<Json<Value>, ApiError> {
     let transaction = {
         let transactions = state.transactions.read().await;
         transactions.get(&id).cloned()
     }
     .ok_or_else(|| ApiError::NotFound(format!("transaction not found: {id}")))?;
+    // v0.0.8 W5: under a merchant's custom domain, another
+    // merchant's transaction is the same 404 as an unknown one.
+    if !crate::custom_domain::visible_under_host(&state, &headers, &transaction.merchant_id).await {
+        return Err(ApiError::NotFound(format!("transaction not found: {id}")));
+    }
 
     let business_name = {
         let merchants = state.merchants.read().await;
@@ -613,6 +680,48 @@ pub async fn checkout_details(
         }
     }
     let receiving_numbers = receiving_numbers_for(&state, &transaction.merchant_id, &offered).await;
+
+    // Crypto rail (v0.0.8 W2): the assets the merchant accepts
+    // (`crypto_assets`, names only — the payer's menu) and the
+    // receiving address of the ONE asset the payer selected
+    // (`crypto_address`, via `?asset=`, else the asset recorded at
+    // submit, else the merchant's only asset when they configured
+    // exactly one). No selection → no address: the unselected
+    // assets' addresses never appear on this public surface, and
+    // no other crypto config value crosses (see
+    // `exposed_crypto_address`).
+    let (crypto_assets, crypto_asset, crypto_address) = {
+        let all_configs = state.gateway_configs.read().await;
+        match all_configs.get(&transaction.merchant_id) {
+            Some(configs) => {
+                let assets = exposed_crypto_assets(configs);
+                let selected = query
+                    .asset
+                    .as_deref()
+                    .and_then(miraclepay_gateways::crypto::normalize_asset)
+                    .or_else(|| {
+                        transaction
+                            .metadata
+                            .get("crypto_asset")
+                            .and_then(|value| value.as_str())
+                            .and_then(miraclepay_gateways::crypto::normalize_asset)
+                    })
+                    .or_else(|| {
+                        if assets.len() == 1 {
+                            assets.first().cloned()
+                        } else {
+                            None
+                        }
+                    });
+                let address = selected
+                    .as_deref()
+                    .and_then(|asset| exposed_crypto_address(configs, asset));
+                let selected = if address.is_some() { selected } else { None };
+                (assets, selected, address)
+            }
+            None => (Vec::new(), None, None),
+        }
+    };
 
     // Wave 98 correction: hosted checkout uses the same merchant
     // branding shape as the public payment-link view. Settings are
@@ -749,6 +858,9 @@ pub async fn checkout_details(
         "gateways": gateways,
         "receiving_number": receiving_number,
         "receiving_numbers": receiving_numbers,
+        "crypto_assets": crypto_assets,
+        "crypto_asset": crypto_asset,
+        "crypto_address": crypto_address,
         "status": transaction.status,
         "merchant": business_name.clone(),
         "merchant_name": business_name.clone(),
@@ -800,6 +912,7 @@ pub async fn checkout_details(
 ///   money could never be matched or settled.
 pub async fn submit_checkout(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(id): Path<String>,
     ApiJson(req): ApiJson<SubmitReq>,
 ) -> Result<Json<Value>, ApiError> {
@@ -830,6 +943,10 @@ pub async fn submit_checkout(
             transaction.gateway.clone(),
         )
     };
+    // v0.0.8 W5: custom-host scoping, same 404 as an unknown id.
+    if !crate::custom_domain::visible_under_host(&state, &headers, &merchant_id).await {
+        return Err(ApiError::NotFound(format!("transaction not found: {id}")));
+    }
     // v0.0.7 (audit F5): payments created via POST /payments sit in
     // Processing (initiation already happened) — the payer's submit
     // must still be accepted so it can record the sender/TrxID and
@@ -897,6 +1014,44 @@ pub async fn submit_checkout(
         _ => None,
     };
 
+    // Crypto asset choice (v0.0.8 W2): only meaningful when the
+    // transaction's effective gateway is `crypto`. A present,
+    // non-blank asset must name a supported asset and — when the
+    // merchant has an enabled crypto config — one they actually
+    // configured an address for; anything else is a 400 and stores
+    // nothing, mirroring the gateway validation above. The
+    // validated asset is recorded on the transaction so the
+    // merchant knows which wallet to check before confirming, and
+    // so the checkout view can keep showing that asset's address.
+    let chosen_asset: Option<String> = match req.asset.as_deref() {
+        Some(raw) if !raw.trim().is_empty() => {
+            let effective = chosen_gateway
+                .clone()
+                .unwrap_or_else(|| current_gateway.trim().to_ascii_lowercase());
+            if GatewayId::from_str(&effective) == Some(GatewayId::Crypto) {
+                let asset = miraclepay_gateways::crypto::normalize_asset(raw).ok_or_else(|| {
+                    ApiError::BadRequest(format!("unsupported crypto asset: {}", raw.trim()))
+                })?;
+                let all_configs = state.gateway_configs.read().await;
+                if let Some(configs) = all_configs.get(&merchant_id) {
+                    if configs
+                        .iter()
+                        .any(|c| c.gateway == GatewayId::Crypto && c.enabled)
+                        && exposed_crypto_address(configs, &asset).is_none()
+                    {
+                        return Err(ApiError::BadRequest(format!(
+                            "crypto asset is not configured for this merchant: {asset}"
+                        )));
+                    }
+                }
+                Some(asset)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
+
     let mut transactions = state.transactions.write().await;
     let transaction = transactions
         .get_mut(&id)
@@ -910,6 +1065,12 @@ pub async fn submit_checkout(
 
     if let Some(chosen) = chosen_gateway {
         transaction.gateway = chosen;
+    }
+    if let Some(asset) = chosen_asset {
+        if !transaction.metadata.is_object() {
+            transaction.metadata = json!({});
+        }
+        transaction.metadata["crypto_asset"] = json!(asset);
     }
     transaction.sender_number = Some(req.sender_number.trim().to_string());
     transaction.provider_trx_id = Some(req.provider_trx_id.trim().to_string());
@@ -940,6 +1101,7 @@ pub async fn submit_checkout(
 /// responses expose proof presence and file names to the merchant.
 pub async fn submit_proof(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(id): Path<String>,
     ApiJson(req): ApiJson<ProofFileReq>,
 ) -> Result<Json<Value>, ApiError> {
@@ -952,6 +1114,17 @@ pub async fn submit_proof(
         return Err(ApiError::BadRequest(
             "proof file url must be an https URL of at most 2000 characters".to_string(),
         ));
+    }
+    // v0.0.8 W5: custom-host scoping, checked before any mutation.
+    {
+        let transactions = state.transactions.read().await;
+        let merchant_id = transactions
+            .get(&id)
+            .map(|tx| tx.merchant_id.clone())
+            .ok_or_else(|| ApiError::NotFound(format!("transaction not found: {id}")))?;
+        if !crate::custom_domain::visible_under_host(&state, &headers, &merchant_id).await {
+            return Err(ApiError::NotFound(format!("transaction not found: {id}")));
+        }
     }
     let now = Utc::now();
     let mut transactions = state.transactions.write().await;

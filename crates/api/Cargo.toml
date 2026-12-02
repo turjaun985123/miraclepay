@@ -31,6 +31,12 @@ rust-embed = "8"
 thiserror = "2"
 hmac = "0.12"
 sha2 = "0.10"
+# v0.0.8 W1: Paytm checksum verification is AES-128-CBC over a
+# SHA-256 digest (the provider's documented scheme); these are
+# the smallest standard RustCrypto crates for that primitive and
+# were not already in the workspace.
+aes = "0.8"
+cbc = { version = "0.1", features = ["alloc"] }
 rand_core = { version = "0.6", features = ["getrandom"] }
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "chrono", "json", "migrate", "macros"] }
 

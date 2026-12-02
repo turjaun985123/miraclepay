@@ -165,6 +165,11 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/merchants/:id/settings",
             get(merchants::get_merchant_settings).put(merchants::update_merchant_settings),
         )
+        // v0.0.8 W5: the merchant's ONE custom domain (tenancy-lite).
+        .route(
+            "/api/v1/merchants/:id/custom-domain",
+            put(merchants::set_custom_domain),
+        )
         .route(
             "/api/v1/merchants/:id/analytics",
             get(merchants::merchant_analytics),
@@ -419,6 +424,22 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/webhooks/sslcommerz",
             post(provider_webhooks::sslcommerz_ipn),
+        )
+        // v0.0.8 W1 receivers, same prefix: aamarPay IPN
+        // (server-to-server validation before settling), Paytm
+        // (checksum-verified callback) and PhonePe (X-VERIFY
+        // checksum callback).
+        .route(
+            "/api/v1/webhooks/aamarpay",
+            post(provider_webhooks::aamarpay_ipn),
+        )
+        .route(
+            "/api/v1/webhooks/paytm",
+            post(provider_webhooks::paytm_webhook),
+        )
+        .route(
+            "/api/v1/webhooks/phonepe",
+            post(provider_webhooks::phonepe_webhook),
         )
         .route("/api/v1/sms/recent", get(sms::recent_sms))
         .route(

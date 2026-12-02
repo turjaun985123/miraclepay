@@ -41,8 +41,64 @@ pub struct Merchant {
     pub status: MerchantStatus,
     /// Optional URL notified about payment events for this merchant.
     pub webhook_url: Option<String>,
+    /// Custom domain (v0.0.8 W5, tenancy-lite): the ONE hostname
+    /// (e.g. `pay.shop.example`, stored lower-case, no port) under
+    /// which this merchant's hosted pay/checkout surface is served.
+    /// `None` (and absence in old persisted records) means the
+    /// merchant is only reachable on the platform's default host.
+    #[serde(default)]
+    pub custom_domain: Option<String>,
     /// When the merchant record was created.
     pub created_at: DateTime<Utc>,
+}
+
+/// Normalise and validate a custom-domain hostname (v0.0.8 W5).
+///
+/// On success returns the canonical form: trimmed, lower-case, with
+/// one optional trailing dot removed. Rejects anything that is not
+/// a plain DNS hostname: schemes, ports, paths, wildcards, IP
+/// literals, underscores, empty/over-long labels, labels starting or
+/// ending with a hyphen, a missing or non-alphabetic final label,
+/// and total lengths over 253 characters. A valid custom domain has
+/// at least two labels (e.g. `pay.example.com`).
+pub fn normalize_custom_domain(raw: &str) -> Result<String, String> {
+    let host = raw.trim().to_ascii_lowercase();
+    let host = host.strip_suffix('.').unwrap_or(&host).to_string();
+    if host.is_empty() || host.len() > 253 {
+        return Err("custom_domain must be a hostname of 1..=253 characters".to_string());
+    }
+    if host
+        .chars()
+        .any(|c| !(c.is_ascii_alphanumeric() || c == '-' || c == '.'))
+    {
+        return Err(
+            "custom_domain must be a plain hostname (letters, digits, hyphens and dots only)"
+                .to_string(),
+        );
+    }
+    // IP literals are not hostnames a merchant can CNAME to us.
+    if host.parse::<std::net::IpAddr>().is_ok() {
+        return Err("custom_domain must be a DNS hostname, not an IP address".to_string());
+    }
+    let labels: Vec<&str> = host.split('.').collect();
+    if labels.len() < 2 {
+        return Err(
+            "custom_domain must contain at least one dot (e.g. pay.example.com)".to_string(),
+        );
+    }
+    for label in &labels {
+        if label.is_empty() || label.len() > 63 {
+            return Err("custom_domain labels must be 1..=63 characters".to_string());
+        }
+        if label.starts_with('-') || label.ends_with('-') {
+            return Err("custom_domain labels must not start or end with a hyphen".to_string());
+        }
+    }
+    let tld = labels[labels.len() - 1];
+    if tld.len() < 2 || !tld.chars().all(|c| c.is_ascii_alphabetic()) {
+        return Err("custom_domain must end with an alphabetic top-level label".to_string());
+    }
+    Ok(host)
 }
 
 /// Input required to create a new [`Merchant`].
@@ -234,6 +290,43 @@ mod tests {
     }
 
     #[test]
+    fn custom_domain_normalises_case_and_trailing_dot() {
+        assert_eq!(
+            normalize_custom_domain("  Pay.Shop.Example. "),
+            Ok("pay.shop.example".to_string())
+        );
+        assert_eq!(
+            normalize_custom_domain("pay.example.com"),
+            Ok("pay.example.com".to_string())
+        );
+    }
+
+    #[test]
+    fn custom_domain_rejects_non_hostnames() {
+        for bad in [
+            "",
+            "localhost",
+            "https://pay.example.com",
+            "pay.example.com:8443",
+            "pay.example.com/path",
+            "*.example.com",
+            "pay_shop.example.com",
+            "-pay.example.com",
+            "pay-.example.com",
+            "pay..example.com",
+            "pay.example.c",
+            "pay.example.123",
+            "192.168.0.1",
+            "pay exam ple.com",
+        ] {
+            assert!(
+                normalize_custom_domain(bad).is_err(),
+                "hostname {bad:?} must be rejected"
+            );
+        }
+    }
+
+    #[test]
     fn merchant_status_defaults_to_pending() {
         assert_eq!(MerchantStatus::default(), MerchantStatus::Pending);
     }
@@ -249,6 +342,7 @@ mod tests {
             country: "BD".to_string(),
             status: MerchantStatus::Active,
             webhook_url: None,
+            custom_domain: None,
             created_at: Utc::now(),
         };
         assert_eq!(merchant.id, "mch_1");

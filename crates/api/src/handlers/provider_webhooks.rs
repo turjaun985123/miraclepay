@@ -26,6 +26,24 @@
 //!   the validation API and settles only on a `VALID` /
 //!   `VALIDATED` verdict with matching `tran_id` + amount;
 //!   anything else is recorded with `verified: false`.
+//! - `POST /api/v1/webhooks/aamarpay` (v0.0.8 W1) — aamarPay IPN.
+//!   Same rule as SSLCommerz: re-validated server-to-server via
+//!   aamarPay's transaction-check API and settles only on a
+//!   `Successful` verdict with matching transaction id + amount.
+//! - `POST /api/v1/webhooks/paytm` (v0.0.8 W1) — Paytm callback,
+//!   verified with Paytm's documented checksum (SHA-256 + salt,
+//!   AES-128-CBC encrypted with the merchant key); unconfigured
+//!   → 503, bad checksum → 400, nothing settles.
+//! - `POST /api/v1/webhooks/phonepe` (v0.0.8 W1) — PhonePe
+//!   callback, verified with the X-VERIFY style SHA-256 checksum
+//!   (`sha256(payload + salt)` + `###` + salt index); same
+//!   503 / 400 / settle / idempotent semantics.
+//!
+//! Nagad has no receiver here on purpose: Nagad exposes no
+//! provider-initiated push/IPN channel for this integration class
+//! — completion proof is the merchant-side verify API
+//! (`transport::nagad_verify_payment`) plus SMS verification,
+//! both already implemented (see docs/piprapay-comparison.md §9).
 //!
 //! Settlement mirrors the SMS path: status → Completed,
 //! `provider_trx_id` recorded, audit entry + `payment.completed`
@@ -487,6 +505,665 @@ pub async fn sslcommerz_ipn(
     ))
 }
 
+/// Settle by reference only when the provider-reported amount
+/// (minor units) equals the transaction's expected amount
+/// (v0.0.8 W1). An already-Completed transaction reports its id
+/// again (idempotent provider retries); a mismatched amount or a
+/// non-open transaction settles nothing.
+pub async fn settle_by_reference_amount_checked(
+    state: &AppState,
+    reference: &str,
+    provider_amount_minor: i64,
+    provider_trx_id: Option<String>,
+) -> Option<String> {
+    {
+        let transactions = state.transactions.read().await;
+        let tx = transactions.values().find(|tx| {
+            tx.reference.as_deref() == Some(reference)
+                || tx.id == reference
+                || tx.provider_trx_id.as_deref() == Some(reference)
+        })?;
+        if tx.status == TxStatus::Completed {
+            return Some(tx.id.clone());
+        }
+        if tx.amount.amount_minor != provider_amount_minor {
+            return None;
+        }
+    }
+    settle_by_reference(state, reference, provider_trx_id).await
+}
+
+/// The expected amount + merchant for the transaction a provider
+/// callback claims to pay, when an open (or already Completed)
+/// transaction matches `reference`.
+async fn lookup_callback_transaction(
+    state: &AppState,
+    reference: &str,
+) -> Option<(String, i64, bool)> {
+    let transactions = state.transactions.read().await;
+    transactions
+        .values()
+        .find(|tx| {
+            tx.reference.as_deref() == Some(reference)
+                || tx.id == reference
+                || tx.provider_trx_id.as_deref() == Some(reference)
+        })
+        .map(|tx| {
+            (
+                tx.merchant_id.clone(),
+                tx.amount.amount_minor,
+                tx.status == TxStatus::Completed,
+            )
+        })
+}
+
+/// Resolve a gateway secret for a callback: the merchant's stored
+/// gateway config for the transaction's merchant wins (`api_secret`
+/// field, plus an optional `extra` string field); the environment
+/// variable is the deployment-level fallback (the Razorpay /
+/// SSLCommerz receiver pattern).
+async fn gateway_secret_for(
+    state: &AppState,
+    merchant_id: &str,
+    gateway: miraclepay_gateways::types::GatewayId,
+    extra_field: Option<&str>,
+    env_name: &str,
+) -> Option<String> {
+    {
+        let configs = state.gateway_configs.read().await;
+        if let Some(list) = configs.get(merchant_id) {
+            if let Some(config) = list
+                .iter()
+                .rev()
+                .find(|c| c.gateway == gateway && c.enabled)
+            {
+                let value = match extra_field {
+                    Some(field) => config
+                        .extra
+                        .get(field)
+                        .and_then(|v| v.as_str())
+                        .map(str::to_string)
+                        .or_else(|| config.api_secret.clone()),
+                    None => config.api_secret.clone(),
+                };
+                if let Some(value) = value.filter(|v| !v.trim().is_empty()) {
+                    return Some(value);
+                }
+            }
+        }
+    }
+    std::env::var(env_name)
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+}
+
+// ---------------------------------------------------------------------
+// aamarPay IPN (v0.0.8 W1)
+// ---------------------------------------------------------------------
+
+/// The aamarPay settle decision: the server-to-server
+/// transaction-check verdict must carry an explicit `Successful`
+/// pay status, the same transaction id as the IPN, and an amount
+/// equal to the transaction's expected amount. Anything else
+/// settles nothing. Pure function — unit-tested.
+pub fn aamarpay_settle_decision(
+    verdict: &Value,
+    expected_tran_id: &str,
+    expected_amount_minor: i64,
+) -> bool {
+    if verdict["pay_status"].as_str() != Some("Successful") {
+        return false;
+    }
+    let verdict_tran = verdict["mer_txnid"]
+        .as_str()
+        .or_else(|| verdict["tran_id"].as_str());
+    if verdict_tran != Some(expected_tran_id) {
+        return false;
+    }
+    let amount = verdict["amount"].as_str().unwrap_or_default();
+    miraclepay_sms_verify::parser::parse_amount_str(amount) == Some(expected_amount_minor)
+}
+
+/// Validate an aamarPay payment through the (mockable) transport
+/// and apply [`aamarpay_settle_decision`]. Split out of the HTTP
+/// handler so tests can drive every branch with a scripted
+/// transport — no network, ever.
+pub fn aamarpay_validate_and_decide<T: miraclepay_gateways::transport::HttpTransport>(
+    transport: &T,
+    config: &miraclepay_gateways::transport::AamarpayConfig,
+    tran_id: &str,
+    expected_amount_minor: i64,
+) -> Result<bool, miraclepay_gateways::types::GatewayError> {
+    let verdict = miraclepay_gateways::transport::aamarpay_validate(transport, config, tran_id)?;
+    Ok(aamarpay_settle_decision(
+        &verdict,
+        tran_id,
+        expected_amount_minor,
+    ))
+}
+
+/// `POST /api/v1/webhooks/aamarpay` (v0.0.8 W1) — the aamarPay
+/// IPN receiver.
+///
+/// The IPN itself is never trusted: the payment is re-validated
+/// server-to-server through aamarPay's transaction-check API
+/// (`AAMARPAY_STORE_ID` / `AAMARPAY_SIGNATURE_KEY`, sandbox host
+/// unless `AAMARPAY_SANDBOX=0`, `AAMARPAY_API_BASE` override),
+/// and settlement happens only when
+/// [`aamarpay_settle_decision`] approves the verdict against the
+/// open transaction's reference and amount. Without credentials
+/// the IPN is recorded and answered `verified: false` — accepted,
+/// never settled on trust (the SSLCommerz / bKash honesty rule).
+/// A duplicate IPN for an already-Completed transaction is a
+/// no-op success.
+pub async fn aamarpay_ipn(
+    State(state): State<AppState>,
+    body: String,
+) -> Result<impl IntoResponse, ApiError> {
+    use miraclepay_gateways::transport as gateway_transport;
+
+    // aamarPay posts form-encoded; accept a JSON body too so the
+    // receiver is testable with the same tooling as the others.
+    let fields: Vec<(String, String)> = if body.trim_start().starts_with('{') {
+        let value: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+        value
+            .as_object()
+            .map(|map| {
+                map.iter()
+                    .map(|(k, v)| {
+                        (
+                            k.clone(),
+                            v.as_str()
+                                .map(str::to_string)
+                                .unwrap_or_else(|| v.to_string()),
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    } else {
+        parse_form_body(&body)
+    };
+    let field = |name: &str| {
+        fields
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+            .unwrap_or_default()
+    };
+    let tran_id = {
+        let mer = field("mer_txnid");
+        if mer.is_empty() {
+            field("tran_id").to_string()
+        } else {
+            mer.to_string()
+        }
+    };
+    let pay_status = field("pay_status").to_string();
+
+    let not_settled = |reason: String| {
+        Ok((
+            StatusCode::ACCEPTED,
+            Json(json!({"accepted": true, "verified": false, "reason": reason})),
+        ))
+    };
+
+    if pay_status != "Successful" {
+        return not_settled(format!("ipn pay_status: {pay_status}"));
+    }
+    if tran_id.is_empty() {
+        return not_settled("ipn missing mer_txnid/tran_id".to_string());
+    }
+
+    let Some((_, expected_amount_minor, already_completed)) =
+        lookup_callback_transaction(&state, &tran_id).await
+    else {
+        return not_settled("no transaction matches tran_id".to_string());
+    };
+    if already_completed {
+        // Idempotent duplicate: already settled, nothing re-fires.
+        let settled = settle_by_reference(&state, &tran_id, None).await;
+        return Ok((
+            StatusCode::OK,
+            Json(json!({"accepted": true, "verified": true, "settled": settled})),
+        ));
+    }
+
+    let config = gateway_transport::AamarpayConfig::from_env();
+    let Ok(config) = config else {
+        state.audit(
+            None,
+            None,
+            "payment.aamarpay_ipn_unverified",
+            "transaction",
+            Some(tran_id.clone()),
+        );
+        return not_settled("aamarpay credentials not configured; not settled".to_string());
+    };
+    let validate_tran_id = tran_id.clone();
+    let verdict = tokio::task::spawn_blocking(move || {
+        let transport = gateway_transport::ReqwestTransport::new()?;
+        gateway_transport::aamarpay_validate(&transport, &config, &validate_tran_id)
+    })
+    .await
+    .map_err(|_| ApiError::Internal("aamarpay validate task failed".to_string()))?
+    .map_err(|e| ApiError::BadRequest(format!("aamarpay validate: {e}")))?;
+
+    if aamarpay_settle_decision(&verdict, &tran_id, expected_amount_minor) {
+        let settled = settle_by_reference(
+            &state,
+            &tran_id,
+            verdict["pg_txnid"]
+                .as_str()
+                .or_else(|| verdict["aamarpay_tran_id"].as_str())
+                .map(str::to_string),
+        )
+        .await;
+        return Ok((
+            StatusCode::OK,
+            Json(json!({"accepted": true, "verified": true, "settled": settled})),
+        ));
+    }
+    not_settled(format!(
+        "validation verdict: pay_status {} / tran {} / amount {}",
+        verdict["pay_status"], verdict["mer_txnid"], verdict["amount"]
+    ))
+}
+
+// ---------------------------------------------------------------------
+// Paytm callback (v0.0.8 W1)
+// ---------------------------------------------------------------------
+
+/// Paytm's fixed AES IV for the checksum scheme (documented by
+/// Paytm; it is a protocol constant, not a secret).
+const PAYTM_IV: &[u8; 16] = b"@@@@&&&&####$$$$";
+
+/// The string Paytm signs: parameter values in key-sorted order
+/// joined with `|`, excluding `CHECKSUMHASH` itself. Pure
+/// function — unit-tested.
+pub fn paytm_param_string(params: &[(String, String)]) -> String {
+    let mut sorted: Vec<&(String, String)> =
+        params.iter().filter(|(k, _)| k != "CHECKSUMHASH").collect();
+    sorted.sort_by(|a, b| a.0.cmp(&b.0));
+    sorted
+        .iter()
+        .map(|(_, v)| {
+            if v.eq_ignore_ascii_case("null") {
+                ""
+            } else {
+                v.as_str()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("|")
+}
+
+fn paytm_checksum_hash(param_string: &str, salt: &str) -> String {
+    use sha2::Digest;
+    let digest = sha2::Sha256::digest(format!("{param_string}|{salt}").as_bytes());
+    digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Generate a Paytm checksum for `params` with an explicit salt
+/// (Paytm uses a random 4-character salt; tests pass a fixed one
+/// for determinism). Returns `None` when the merchant key is not
+/// exactly 16 bytes — Paytm merchant keys are AES-128 keys.
+pub fn generate_paytm_checksum(
+    params: &[(String, String)],
+    merchant_key: &str,
+    salt: &str,
+) -> Option<String> {
+    use aes::cipher::{block_padding::Pkcs7, BlockEncryptMut, KeyIvInit};
+    use base64::Engine;
+    type Aes128CbcEnc = cbc::Encryptor<aes::Aes128>;
+    if merchant_key.len() != 16 || salt.len() != 4 {
+        return None;
+    }
+    let hash = paytm_checksum_hash(&paytm_param_string(params), salt);
+    let plain = format!("{hash}{salt}");
+    let encrypted = Aes128CbcEnc::new(merchant_key.as_bytes().into(), PAYTM_IV.into())
+        .encrypt_padded_vec_mut::<Pkcs7>(plain.as_bytes());
+    Some(base64::engine::general_purpose::STANDARD.encode(encrypted))
+}
+
+/// Verify a Paytm `CHECKSUMHASH`: base64-decode, AES-128-CBC
+/// decrypt with the merchant key, take the trailing 4 characters
+/// as the salt, recompute the SHA-256 over the parameter string
+/// plus salt, and compare in constant time. Pure function —
+/// unit-tested.
+pub fn verify_paytm_checksum(
+    params: &[(String, String)],
+    merchant_key: &str,
+    checksum: &str,
+) -> bool {
+    use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, KeyIvInit};
+    use base64::Engine;
+    type Aes128CbcDec = cbc::Decryptor<aes::Aes128>;
+    if merchant_key.len() != 16 {
+        return false;
+    }
+    let Ok(ciphertext) = base64::engine::general_purpose::STANDARD.decode(checksum.trim()) else {
+        return false;
+    };
+    let Ok(plain) = Aes128CbcDec::new(merchant_key.as_bytes().into(), PAYTM_IV.into())
+        .decrypt_padded_vec_mut::<Pkcs7>(&ciphertext)
+    else {
+        return false;
+    };
+    let Ok(plain) = String::from_utf8(plain) else {
+        return false;
+    };
+    // Layout: 64 hex chars of SHA-256 + 4 chars of salt.
+    if plain.len() != 68 {
+        return false;
+    }
+    let (hash, salt) = plain.split_at(64);
+    let expected = paytm_checksum_hash(&paytm_param_string(params), salt);
+    hash.len() == expected.len()
+        && hash
+            .bytes()
+            .zip(expected.bytes())
+            .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+            == 0
+}
+
+/// `POST /api/v1/webhooks/paytm` (v0.0.8 W1) — the Paytm
+/// callback receiver.
+///
+/// The merchant key comes from the transaction merchant's stored
+/// Paytm gateway config (`api_secret`), falling back to
+/// `PAYTM_MERCHANT_KEY`. Unconfigured → 503; a missing or invalid
+/// `CHECKSUMHASH` → 400 and nothing settles. On `TXN_SUCCESS`
+/// with a matching order id + amount the open transaction settles
+/// through the idempotent path.
+pub async fn paytm_webhook(
+    State(state): State<AppState>,
+    body: String,
+) -> Result<impl IntoResponse, ApiError> {
+    use miraclepay_gateways::types::GatewayId;
+
+    let params: Vec<(String, String)> = if body.trim_start().starts_with('{') {
+        let value: Value = serde_json::from_str(&body)
+            .map_err(|_| ApiError::BadRequest("paytm webhook: invalid JSON".to_string()))?;
+        value
+            .as_object()
+            .map(|map| {
+                map.iter()
+                    .map(|(k, v)| {
+                        (
+                            k.clone(),
+                            v.as_str()
+                                .map(str::to_string)
+                                .unwrap_or_else(|| v.to_string()),
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    } else {
+        parse_form_body(&body)
+    };
+    let field = |name: &str| {
+        params
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+            .unwrap_or_default()
+    };
+    let order_id = field("ORDERID").to_string();
+    let checksum = field("CHECKSUMHASH").to_string();
+
+    let Some((merchant_id, _, _)) = lookup_callback_transaction(&state, &order_id).await else {
+        // No transaction to resolve a merchant key against; only
+        // the env-level key can verify this callback.
+        let key = std::env::var("PAYTM_MERCHANT_KEY")
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        if key.is_empty() {
+            return Ok((
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({"error": "paytm webhook not configured (PAYTM_MERCHANT_KEY)"})),
+            ));
+        }
+        if checksum.is_empty() || !verify_paytm_checksum(&params, &key, &checksum) {
+            return Ok((
+                StatusCode::BAD_REQUEST,
+                Json(json!({"error": "paytm webhook: invalid checksum"})),
+            ));
+        }
+        return Ok((
+            StatusCode::OK,
+            Json(json!({"received": true, "settled": null})),
+        ));
+    };
+
+    let Some(key) = gateway_secret_for(
+        &state,
+        &merchant_id,
+        GatewayId::Paytm,
+        None,
+        "PAYTM_MERCHANT_KEY",
+    )
+    .await
+    else {
+        return Ok((
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(
+                json!({"error": "paytm webhook not configured (gateway config api_secret / PAYTM_MERCHANT_KEY)"}),
+            ),
+        ));
+    };
+    if checksum.is_empty() || !verify_paytm_checksum(&params, &key, &checksum) {
+        return Ok((
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "paytm webhook: invalid checksum"})),
+        ));
+    }
+    if field("STATUS") != "TXN_SUCCESS" {
+        return Ok((
+            StatusCode::OK,
+            Json(
+                json!({"received": true, "settled": null, "reason": format!("status: {}", field("STATUS"))}),
+            ),
+        ));
+    }
+    let Some(amount_minor) = miraclepay_sms_verify::parser::parse_amount_str(field("TXNAMOUNT"))
+    else {
+        return Ok((
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "paytm webhook: unparseable TXNAMOUNT"})),
+        ));
+    };
+    let settled = settle_by_reference_amount_checked(&state, &order_id, amount_minor, {
+        let txnid = field("TXNID");
+        if txnid.is_empty() {
+            None
+        } else {
+            Some(txnid.to_string())
+        }
+    })
+    .await;
+    if settled.is_none() {
+        return Ok((
+            StatusCode::BAD_REQUEST,
+            Json(
+                json!({"error": "paytm webhook: amount does not match the open transaction", "settled": null}),
+            ),
+        ));
+    }
+    Ok((
+        StatusCode::OK,
+        Json(json!({"received": true, "settled": settled})),
+    ))
+}
+
+// ---------------------------------------------------------------------
+// PhonePe callback (v0.0.8 W1)
+// ---------------------------------------------------------------------
+
+/// Compute the PhonePe X-VERIFY style checksum for a payload:
+/// hex SHA-256 of `payload + salt`, suffixed with `###` and the
+/// salt index. Pure function — unit-tested.
+pub fn phonepe_checksum(payload: &str, salt: &str, salt_index: &str) -> String {
+    use sha2::Digest;
+    let digest = sha2::Sha256::digest(format!("{payload}{salt}").as_bytes());
+    let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    format!("{hex}###{salt_index}")
+}
+
+/// Verify a PhonePe `X-VERIFY` header against the payload, salt
+/// and salt index, in constant time.
+pub fn verify_phonepe_checksum(
+    payload: &str,
+    salt: &str,
+    salt_index: &str,
+    provided: &str,
+) -> bool {
+    let expected = phonepe_checksum(payload, salt, salt_index);
+    let provided = provided.trim();
+    provided.len() == expected.len()
+        && provided
+            .bytes()
+            .zip(expected.bytes())
+            .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+            == 0
+}
+
+/// `POST /api/v1/webhooks/phonepe` (v0.0.8 W1) — the PhonePe
+/// callback receiver.
+///
+/// The salt comes from the transaction merchant's stored PhonePe
+/// gateway config (`api_secret`; salt index from
+/// `extra.salt_index`), falling back to `PHONEPE_SALT_KEY` /
+/// `PHONEPE_SALT_INDEX`. Unconfigured → 503; a missing or invalid
+/// `X-VERIFY` header → 400 and nothing settles. The checksum is
+/// computed over the callback's `response` payload when present
+/// (PhonePe's S2S shape), otherwise over the raw body. On a
+/// success code with a matching merchant transaction id + amount
+/// (PhonePe reports amounts in paise = minor units) the open
+/// transaction settles through the idempotent path.
+pub async fn phonepe_webhook(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: String,
+) -> Result<impl IntoResponse, ApiError> {
+    use miraclepay_gateways::types::GatewayId;
+
+    let event: Value = serde_json::from_str(&body)
+        .map_err(|_| ApiError::BadRequest("phonepe webhook: invalid JSON".to_string()))?;
+    let data = &event["data"];
+    let reference = data["merchantTransactionId"]
+        .as_str()
+        .or_else(|| event["merchantTransactionId"].as_str())
+        .or_else(|| data["transactionId"].as_str())
+        .unwrap_or_default()
+        .to_string();
+
+    let Some((merchant_id, _, _)) = lookup_callback_transaction(&state, &reference).await else {
+        let salt = std::env::var("PHONEPE_SALT_KEY")
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        if salt.is_empty() {
+            return Ok((
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({"error": "phonepe webhook not configured (PHONEPE_SALT_KEY)"})),
+            ));
+        }
+        let index = std::env::var("PHONEPE_SALT_INDEX").unwrap_or_else(|_| "1".to_string());
+        let payload = event["response"].as_str().unwrap_or(&body);
+        let provided = headers
+            .get("x-verify")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default();
+        if !verify_phonepe_checksum(payload, &salt, &index, provided) {
+            return Ok((
+                StatusCode::BAD_REQUEST,
+                Json(json!({"error": "phonepe webhook: invalid checksum"})),
+            ));
+        }
+        return Ok((
+            StatusCode::OK,
+            Json(json!({"received": true, "settled": null})),
+        ));
+    };
+
+    let Some(salt) = gateway_secret_for(
+        &state,
+        &merchant_id,
+        GatewayId::Phonepe,
+        None,
+        "PHONEPE_SALT_KEY",
+    )
+    .await
+    else {
+        return Ok((
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(
+                json!({"error": "phonepe webhook not configured (gateway config api_secret / PHONEPE_SALT_KEY)"}),
+            ),
+        ));
+    };
+    let salt_index = gateway_secret_for(
+        &state,
+        &merchant_id,
+        GatewayId::Phonepe,
+        Some("salt_index"),
+        "PHONEPE_SALT_INDEX",
+    )
+    .await
+    .unwrap_or_else(|| "1".to_string());
+    let payload = event["response"].as_str().unwrap_or(&body).to_string();
+    let provided = headers
+        .get("x-verify")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    if !verify_phonepe_checksum(&payload, &salt, &salt_index, provided) {
+        return Ok((
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "phonepe webhook: invalid checksum"})),
+        ));
+    }
+    let success = event["code"].as_str() == Some("PAYMENT_SUCCESS")
+        || data["state"].as_str() == Some("COMPLETED")
+        || event["success"].as_bool() == Some(true);
+    if !success {
+        return Ok((
+            StatusCode::OK,
+            Json(
+                json!({"received": true, "settled": null, "reason": format!("code: {}", event["code"])}),
+            ),
+        ));
+    }
+    // PhonePe amounts are in paise — already minor units.
+    let Some(amount_minor) = data["amount"].as_i64().or_else(|| event["amount"].as_i64()) else {
+        return Ok((
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "phonepe webhook: missing amount"})),
+        ));
+    };
+    let settled = settle_by_reference_amount_checked(
+        &state,
+        &reference,
+        amount_minor,
+        data["transactionId"].as_str().map(str::to_string),
+    )
+    .await;
+    if settled.is_none() {
+        return Ok((
+            StatusCode::BAD_REQUEST,
+            Json(
+                json!({"error": "phonepe webhook: amount does not match the open transaction", "settled": null}),
+            ),
+        ));
+    }
+    Ok((
+        StatusCode::OK,
+        Json(json!({"received": true, "settled": settled})),
+    ))
+}
+
 /// `POST /api/v1/webhooks/paypal` (Wave 81).
 pub async fn paypal_webhook(
     State(state): State<AppState>,
@@ -737,6 +1414,127 @@ mod tests {
         // Mismatched amount settles nothing.
         let cheap = json!({"status": "VALID", "tran_id": "MP-1", "amount": "5.00"});
         assert!(!sslcommerz_settle_decision(&cheap, "MP-1", 50_000));
+    }
+
+    #[test]
+    fn aamarpay_decision_requires_successful_status_tran_and_amount() {
+        let verdict = json!({"pay_status": "Successful", "mer_txnid": "MP-1", "amount": "500.00"});
+        assert!(aamarpay_settle_decision(&verdict, "MP-1", 50_000));
+        // Invalid status settles nothing.
+        let failed = json!({"pay_status": "Failed", "mer_txnid": "MP-1", "amount": "500.00"});
+        assert!(!aamarpay_settle_decision(&failed, "MP-1", 50_000));
+        // Mismatched tran settles nothing.
+        let other = json!({"pay_status": "Successful", "mer_txnid": "MP-2", "amount": "500.00"});
+        assert!(!aamarpay_settle_decision(&other, "MP-1", 50_000));
+        // Mismatched amount settles nothing.
+        let cheap = json!({"pay_status": "Successful", "mer_txnid": "MP-1", "amount": "5.00"});
+        assert!(!aamarpay_settle_decision(&cheap, "MP-1", 50_000));
+    }
+
+    struct ScriptedTransport {
+        responses: std::sync::Mutex<Vec<(u16, String)>>,
+    }
+
+    impl miraclepay_gateways::transport::HttpTransport for ScriptedTransport {
+        fn send(
+            &self,
+            _spec: &miraclepay_gateways::bkash_tokenized::HttpRequestSpec,
+        ) -> Result<(u16, String), miraclepay_gateways::types::GatewayError> {
+            Ok(self.responses.lock().unwrap().remove(0))
+        }
+    }
+
+    fn aamarpay_test_config() -> miraclepay_gateways::transport::AamarpayConfig {
+        miraclepay_gateways::transport::AamarpayConfig::from_lookup(|name| match name {
+            "AAMARPAY_STORE_ID" => Some("aamarpaytest".to_string()),
+            "AAMARPAY_SIGNATURE_KEY" => Some("sigkey123".to_string()),
+            _ => None,
+        })
+        .expect("config")
+    }
+
+    #[test]
+    fn aamarpay_mock_transport_valid_settle_and_rejections() {
+        // Valid verdict → settle decision true.
+        let transport = ScriptedTransport {
+            responses: std::sync::Mutex::new(vec![(
+                200,
+                r#"{"pay_status":"Successful","mer_txnid":"MP-1","amount":"500.00"}"#.to_string(),
+            )]),
+        };
+        assert!(
+            aamarpay_validate_and_decide(&transport, &aamarpay_test_config(), "MP-1", 50_000)
+                .expect("validate")
+        );
+        // Amount mismatch → rejected.
+        let transport = ScriptedTransport {
+            responses: std::sync::Mutex::new(vec![(
+                200,
+                r#"{"pay_status":"Successful","mer_txnid":"MP-1","amount":"5.00"}"#.to_string(),
+            )]),
+        };
+        assert!(
+            !aamarpay_validate_and_decide(&transport, &aamarpay_test_config(), "MP-1", 50_000)
+                .expect("validate")
+        );
+        // Invalid status → rejected.
+        let transport = ScriptedTransport {
+            responses: std::sync::Mutex::new(vec![(
+                200,
+                r#"{"pay_status":"Failed","mer_txnid":"MP-1","amount":"500.00"}"#.to_string(),
+            )]),
+        };
+        assert!(
+            !aamarpay_validate_and_decide(&transport, &aamarpay_test_config(), "MP-1", 50_000)
+                .expect("validate")
+        );
+    }
+
+    #[test]
+    fn paytm_checksum_round_trip_and_tamper() {
+        let key = "1234567890abcdef";
+        let params: Vec<(String, String)> = vec![
+            ("MID".to_string(), "M123".to_string()),
+            ("ORDERID".to_string(), "MP-1".to_string()),
+            ("STATUS".to_string(), "TXN_SUCCESS".to_string()),
+            ("TXNAMOUNT".to_string(), "500.00".to_string()),
+        ];
+        let checksum = generate_paytm_checksum(&params, key, "Ab1#").expect("checksum");
+        let mut with_checksum = params.clone();
+        with_checksum.push(("CHECKSUMHASH".to_string(), checksum.clone()));
+        assert!(verify_paytm_checksum(&with_checksum, key, &checksum));
+        // Tampered amount fails.
+        let mut tampered = params.clone();
+        tampered[3].1 = "5.00".to_string();
+        assert!(!verify_paytm_checksum(&tampered, key, &checksum));
+        // Wrong key fails.
+        assert!(!verify_paytm_checksum(
+            &with_checksum,
+            "abcdef1234567890",
+            &checksum
+        ));
+        // Garbage checksum fails.
+        assert!(!verify_paytm_checksum(&params, key, "not-base64!!"));
+        assert!(!verify_paytm_checksum(&params, key, ""));
+        // Short key can neither generate nor verify.
+        assert!(generate_paytm_checksum(&params, "short", "Ab1#").is_none());
+        assert!(!verify_paytm_checksum(&params, "short", &checksum));
+    }
+
+    #[test]
+    fn phonepe_checksum_round_trip_and_tamper() {
+        let payload = r#"{"code":"PAYMENT_SUCCESS","data":{"amount":50000}}"#;
+        let checksum = phonepe_checksum(payload, "salt-xyz", "1");
+        assert!(checksum.ends_with("###1"));
+        assert!(verify_phonepe_checksum(payload, "salt-xyz", "1", &checksum));
+        // Tampered payload fails.
+        assert!(!verify_phonepe_checksum("{}", "salt-xyz", "1", &checksum));
+        // Wrong salt / index fails.
+        assert!(!verify_phonepe_checksum(payload, "other", "1", &checksum));
+        assert!(!verify_phonepe_checksum(
+            payload, "salt-xyz", "2", &checksum
+        ));
+        assert!(!verify_phonepe_checksum(payload, "salt-xyz", "1", ""));
     }
 
     #[test]
