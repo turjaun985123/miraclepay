@@ -383,3 +383,101 @@ table, unchanged, each with its reason).
 - SIGKILL persistence window — snapshot design (12.6); kill -9 loss not
   measured.
 - GHCR image — published by CI (tag runs), never pulled/run in this audit.
+## 13. EVERYTHING programme closure (v0.0.8, measured 2026-12-02)
+
+The v0.0.8 programme set out to close every remaining feasible row
+of §9 and every item on the §12 UNVERIFIED list. Method is the §12
+one: released artifacts, exercised live; a test count is never
+reported as proof.
+
+### 13.1 W7 — the UNVERIFIED list, item by item
+
+| Item (from §12) | Verdict | Evidence |
+|---|---|---|
+| Valid-zip plugin install, full cycle | **PROVEN** | A plugin that exists nowhere in the shipped tree (`w7-ledger-gateway`, provides `w7_wallet`) was zip-installed via `POST /api/v1/admin/plugins/install` (base64 zip), configured, enabled, and settled a real BDT 250.00 payment end-to-end: create → plugin `create_payment` (its own instructions text + `provider_trx_id` `W7-W7-ORDER-1`) → merchant confirm → `completed`; verify afterwards reported the settlement as already applied |
+| SIGKILL persistence window | **PROVEN** (5 trials) | Postgres 16.2 + `PERSIST_SNAPSHOT_SECS=1`; write bursts of 12 payments, `kill -9` mid-burst, restart, ×5. After every restart: state hydrated consistently, **0 duplicates, 0 corrupted/unknown records**; every write flushed ≥1 s before a kill survived (60/60 in the measured window); 5 writes inside the final sub-second window were lost — exactly the documented ≤ snapshot-interval crash window, never corruption. One clean SIGTERM restart preserved the final write via the shutdown snapshot |
+| GHCR image pulled + run | **PROVEN** | New `ghcr-proof.yml` workflow pulls the published image and asserts `/health` + landing from the running container: v0.0.7 image (run 46906491827, digest `sha256:4d6cec98…`) and the v0.0.8 image (run 46915732481) both pass |
+| Email happy paths (reset + verification) | **PROVEN** | Local SMTP sink + `POST /api/v1/admin/notifications/dispatch` delivered real mail; the **actual tokens captured from the delivered messages** completed both flows: `email_verified` flipped false → true in `/auth/me`; password reset → old password 401, new password 200, token replay 401 |
+| Android runtime | **DOCUMENTED-FAIL** | Genuine 45-minute attempt (Temurin JDK 17 + SDK user-space install, platform-tools/emulator/sysimage fetched, release APK downloaded + sha256-verified). The VM's CPU exposes **no vmx/svm flags and there is no `/dev/kvm`**: `emulator -accel-check` → `KVM requires a CPU that supports vmx or svm`; boot → `ERROR: x86_64 emulation currently requires hardware acceleration!`. The TCG override (`ANDROID_I_WANT_MY_TCG=yes -accel off`) starts QEMU but cannot boot Android 34 with ~745 MB free RAM / 1.5 shared vCPUs. Needs a KVM-capable host or a physical device. Full log: `~/workspace/android-attempt/REPORT.md` |
+| Live provider sandboxes | **Still unverified** | No provider credentials exist; unconfigured behaviour is what is measured instead (24/24 gateways reject cleanly, §13.2) |
+| arm64 runtime (v0.0.8 asset) | **UNVERIFIED** (ELF only) | v0.0.6's arm64 binary ran under qemu (§12); for v0.0.8: the asset is a stripped ARM aarch64 ELF from the same CI cross pipeline whose v0.0.6 output ran under qemu; qemu is not installed on this VM and the apt mirror did not deliver it in reasonable time, so the v0.0.8 arm64 binary itself was not executed |
+
+### 13.2 W8 — final sweep on the downloaded v0.0.8 binary
+
+The published `miraclepay-v0.0.8-linux-x86_64.tar.gz` was downloaded
+back from the release (BuildID identical to the CI artifact) and
+exercised in sandbox mode — **20/20 checks passed**:
+
+- `/health` reports **0.0.8**; the binary's own `/openapi.json`
+  counts **124 paths / 142 operations**; **22/22 pages** serve 200
+  (21 static routes + `/checkout/{id}` for a real transaction).
+- Gateway catalogue = **24** (aamarpay, agrani, bkash, bracbank,
+  cellfin, crypto, dbblbank, easypaisa, ibbl, jazzcash, manual,
+  nagad, okwallet, paypal, paytm, phonepe, razorpay, rocket,
+  sslcommerz, stripe, surecash, tap, upay, upi).
+- **bKash SMS loop settles**: configure → create → checkout submit →
+  device-key SMS ingest → `outcome: verified` → `completed`.
+- **Crypto loop settles**: configure BTC/USDT addresses → create →
+  submit tx hash (`asset: btc`) → merchant confirm → `completed`
+  (`verified: true`).
+- **aamarPay unconfigured** on a fresh merchant → structured
+  `400 gateway_not_configured` (see W8-F1 for the variant).
+- **Custom domain**: register `pay.w8.test` → own link resolves
+  under that Host (200); a second merchant's link under the same
+  Host → **404** on both the API and the `/pay` page; the same link
+  on the default host → 200; domain cleared cleanly.
+
+**Finding W8-F1 (LOW, new):** the unconfigured-gateway error body is
+inconsistent by merchant state. A merchant with zero gateway configs
+gets the structured `gateway_not_configured` body for every native
+gateway; a merchant with ≥1 config who pays through an unconfigured
+gateway gets `400 {"error":"unknown gateway: <id>","code":
+"bad_request"}` instead (root cause: `AppState::registry_for` —
+`all_unconfigured()` vs `from_configs()`, `crates/api/src/state.rs`).
+Both are clean 400 rejections — no fake success, no settlement —
+so this is an API-polish defect, not a correctness one. Recommended
+fix: fall back to unconfigured adapters for known native ids in
+`from_configs`. Recorded here and in WAVES.md; not fixed in v0.0.8
+(found during its own release sweep).
+
+### 13.3 §9 rows — final status
+
+| §9 row | Status after v0.0.8 |
+|---|---|
+| WooCommerce / WHMCS modules | **Closed** (v0.0.8 W3; live proof both directions; in-product behaviour stub-tested — WP/WHMCS runtimes not installed) |
+| Dart/Flutter SDK | **Closed** (v0.0.8 W4; Dart SDK in CI — analyze + 22 tests) |
+| Custom domains | **Closed (subset)** (v0.0.8 W5: hosted pay/checkout; multi-brand theming + staff RBAC remain deferred — tenancy-level change) |
+| Crypto gateways | **Closed (manual pattern)** (v0.0.8 W2); provider-custody crypto (Binance/NOWPayments) still deferred — needs provider accounts + custody policy |
+| aamarPay | **Closed** (v0.0.8 W1) |
+| Paytm/PhonePe inbound webhooks | **Closed** (v0.0.8 W1) |
+| Android multi-config + Material You | **Closed** (v0.0.8 W6: flavours + dynamic colour + language-neutral failure history) |
+| Full landing Bangla | **Closed** (v0.0.6) |
+| Testimonials / user counts | **Still deferred** — cannot fabricate |
+| npm publication of JS SDK | **Still deferred** — requires the owner's npm account/token; package is publish-ready |
+| Shared-cPanel install | **Still deferred** — architecturally impossible for a compiled Rust binary + Postgres |
+| Nagad inbound webhook | **Not applicable by design** (no provider push channel exists; verify API + SMS are the proof) |
+
+### 13.4 Fresh tally vs PipraPay (public figures only)
+
+**AHEAD 5 · PARITY 4 · BEHIND 1 · MISSING 0** — unchanged from §12;
+the single BEHIND remains social proof/ecosystem age (their public
+333★ / FB 1.3K / 6 sponsors vs a young repo), which cannot be closed
+by engineering. Final counts for v0.0.8: **936 Rust tests** (CI log
+sum, run 46911149482), **142 API operations / 124 paths** (counted
+from the released binary), **24 gateways**, PHP checks 71, Dart
+tests 22, JS SDK tests 12, Android EN/BN strings 90/90.
+
+### 13.5 Final UNVERIFIED list (complete — everything else was exercised)
+
+1. Android **runtime** on a device/emulator — impossible on this VM
+   (no KVM/vmx-svm; TCG cannot boot Android 34 in the memory/CPU
+   envelope). Static APK verification stands (manifest, versionCode
+   11, 89→90/90 BN strings in `resources.arsc`).
+2. **Live provider sandbox/production calls** for credential
+   gateways (Stripe/PayPal/Razorpay/SSLCommerz/aamarPay/Paytm/
+   PhonePe) — no credentials exist; NotConfigured + mock-transport
+   behaviour is what is verified.
+3. arm64 runtime for the v0.0.8 asset (ELF-verified; not executed — no qemu on this VM; the v0.0.6 arm64 binary did run under qemu in §12).
+4. In-product WooCommerce/WHMCS behaviour inside a real
+   WordPress/WHMCS runtime (modules are stub-tested + live-proofed
+   against the real API, not inside WP/WHMCS themselves).
