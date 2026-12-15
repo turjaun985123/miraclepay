@@ -4,6 +4,27 @@ All notable changes to MiraclePay. Versions follow the wave log
 in `WAVES.md`; the API surface is specified by the OpenAPI
 document the server itself serves (`GET /openapi.json`).
 
+## [0.0.10] — 2026-12-15
+
+**Wave D** (frontend/Android) completes the function-by-function
+programme; matrix score moves to **PARITY 254 / BEHIND 48 /
+MISSING 18** (AHEAD 65, N-A 4, total 389):
+
+- Dashboard Bangla/i18n depth (233 keys, checker in CI),
+  custom-domain + allowed-domains settings UI, connect-device QR
+  pairing page + app pairing import, privacy/data-deletion/
+  support/docs/setup pages, CONTRIBUTING/FUNDING, landing truth
+  fixes.
+- Android Keystore AES-GCM encrypted credentials (plaintext
+  migration), manager panel (connect/login/transactions, read-only
+  users, activity summary), https-only server-URL rule; strings
+  151=151 EN/BN.
+- **Counts:** 989 Rust tests, 166 API operations / 145 paths,
+  29 gateways, 31 frontend pages, Android versionCode 13.
+  Honest remainders: dashboard JS bodies largely English (S4),
+  manager users read-only, activity summary not live, no
+  real-time push.
+
 ## [0.0.9] — 2026-12-15
 
 The **function-by-function** release: a 389-row audit against
