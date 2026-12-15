@@ -74,6 +74,7 @@ public class MainActivity extends AppCompatActivity {
     private Button permissionButton;
     private Button permissionSettingsButton;
     private Button historyButton;
+    private Button managerButton;
     private Button batteryButton;
     private Button retryButton;
 
@@ -138,6 +139,7 @@ public class MainActivity extends AppCompatActivity {
         permissionButton = findViewById(R.id.permissionButton);
         permissionSettingsButton = findViewById(R.id.permissionSettingsButton);
         historyButton = findViewById(R.id.historyButton);
+        managerButton = findViewById(R.id.managerButton);
         batteryButton = findViewById(R.id.batteryButton);
         retryButton = findViewById(R.id.retryButton);
 
@@ -150,6 +152,9 @@ public class MainActivity extends AppCompatActivity {
         permissionSettingsButton.setOnClickListener(v -> openAppSettings());
         historyButton.setOnClickListener(v ->
                 startActivity(new Intent(this, HistoryActivity.class)));
+        // Wave D: manager panel (login, transactions, users).
+        managerButton.setOnClickListener(v ->
+                startActivity(new Intent(this, ManagerActivity.class)));
         batteryButton.setOnClickListener(v -> requestBatteryExemption());
         retryButton.setOnClickListener(v -> retryOutbox());
 

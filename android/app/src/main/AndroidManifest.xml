@@ -63,6 +63,12 @@
             android:exported="false"
             android:parentActivityName=".MainActivity" />
 
+        <!-- Wave D: manager panel (login, transactions, users). -->
+        <activity
+            android:name=".ManagerActivity"
+            android:exported="false"
+            android:parentActivityName=".MainActivity" />
+
         <!--
           Incoming SMS. Exported so the telephony stack can deliver the
           broadcast; guarded by the BROADCAST_SMS permission so only the
