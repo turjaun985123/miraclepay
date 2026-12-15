@@ -4,6 +4,31 @@ All notable changes to MiraclePay. Versions follow the wave log
 in `WAVES.md`; the API surface is specified by the OpenAPI
 document the server itself serves (`GET /openapi.json`).
 
+## [0.0.11] — 2026-12-15
+
+**Design programme (Waves D1+D2).** Screenshot audit of v0.0.10
+found component CSS Astro-scoped away in BaseLayout (dashboard/
+admin/pay/checkout/auth/public largely unstyled); D1+D2 fix the
+system end-to-end. Reviewer re-shot 170 PNGs from the CI binary:
+APPROVED, overflow 0/170, `support@example.com` 0/170. Scores:
+landing 4.3, pay/checkout 4.2, public 3.6, auth 4.2, dashboard
+4.0, admin 3.8 (before 3.4/1.9/1.8/1.6/1.5/1.5).
+
+- Global component CSS, CSP blob: + text badges, brand-contrast
+  ≥4.5 CI gate, dark chart/shadow completeness, sticky mobile
+  bars, pay fee parity, humanised login error.
+- Support email empty by default (placeholder domains suppressed
+  in payer payloads); checkout/webhooks fit 390px; Reports chart
+  and other JS-created elements styled via :global.
+- 44px tap targets, self-hosted Hind Siliguri (OFL, no CDN),
+  shell icons, StatCard adoption, toast/confirm fixes,
+  transactions live filter, legacy aliases removed + lint ban.
+- Android: nav-bar icons, M3 roles, legacy launcher icons,
+  48dp targets, a11y headings/live regions, sandbox identity;
+  strings 149+2 plurals EN/BN. Android versionCode 14.
+- Open: dashboard/public BN depth, broader state adoption,
+  Android runtime on device. See docs/design-analysis.md.
+
 ## [0.0.10] — 2026-12-15
 
 **Wave D** (frontend/Android) completes the function-by-function

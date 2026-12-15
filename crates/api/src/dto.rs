@@ -312,7 +312,7 @@ pub struct HealthResponse {
 pub fn health() -> HealthResponse {
     HealthResponse {
         status: "ok",
-        version: "0.0.10",
+        version: "0.0.11",
         name: "MiraclePay",
     }
 }
@@ -362,7 +362,7 @@ mod tests {
     fn health_reports_miraclepay_v0_0_1() {
         let health = health();
         assert_eq!(health.status, "ok");
-        assert_eq!(health.version, "0.0.10");
+        assert_eq!(health.version, "0.0.11");
         assert_eq!(health.name, "MiraclePay");
     }
 

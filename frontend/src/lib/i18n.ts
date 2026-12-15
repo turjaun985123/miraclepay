@@ -450,7 +450,7 @@ const STRINGS: Record<string, { en: string; bn: string }> = {
     bn: 'চিত্রণ — নমুনা সংখ্যাসহ উদাহরণ ড্যাশবোর্ড, আসল পেমেন্টের তথ্য নয়।',
   },
   landing_badge_source: { en: 'GitHub — source code', bn: 'GitHub — সোর্স কোড' },
-  landing_badge_release: { en: 'Latest release — v0.0.10', bn: 'সর্বশেষ রিলিজ — v0.0.10' },
+  landing_badge_release: { en: 'Latest release — v0.0.11', bn: 'সর্বশেষ রিলিজ — v0.0.11' },
   landing_badge_ci: { en: 'CI — GitHub Actions', bn: 'CI — GitHub Actions' },
   landing_badge_licence: { en: 'Licence — AGPL-3.0', bn: 'লাইসেন্স — AGPL-3.0' },
   landing_open_heading: { en: 'Built in the open', bn: 'খোলামেলাভাবে তৈরি' },
