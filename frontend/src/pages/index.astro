@@ -10,7 +10,7 @@ const gatewayGroups = [
   { k: "bangladesh", region: "Bangladesh", items: ["bKash", "Nagad", "Rocket", "Upay", "SureCash", "Cellfin", "TAP", "OK Wallet"] },
   { k: "india", region: "India", items: ["UPI", "Paytm", "PhonePe", "Razorpay"] },
   { k: "pakistan", region: "Pakistan", items: ["Easypaisa", "JazzCash"] },
-  { k: "global", region: "Global cards", items: ["Stripe", "PayPal"] },
+  { k: "global", region: "Global & crypto", items: ["Stripe", "PayPal", "Crypto (BTC/USDT)"] },
   { k: "banks", region: "Banks & aggregators", items: ["IBBL", "DBBL Bank", "BRAC Bank", "Agrani Bank", "SSLCommerz", "aamarPay"] },
   { k: "manual", region: "Bank & manual", items: ["Manual / bank transfer"] },
 ];
@@ -21,7 +21,7 @@ const features = [
   { k: "invoices", icon: "receipt", title: "Invoices", description: "Issue clean, trackable invoices with a built-in pay button. See at a glance what is unpaid, paid, or overdue, and let customers settle in one tap." },
   { k: "sms", icon: "phone", title: "SMS verification engine", description: "Incoming payment SMS messages are parsed and matched against pending payments automatically, so a send-money payment is confirmed without manual screenshots or phone calls." },
   { k: "webhooks", icon: "send", title: "Webhooks with HMAC signatures", description: "Get a signed server-to-server callback the moment a payment is verified. Every webhook carries an HMAC signature so you can prove it really came from MiraclePay." },
-  { k: "api", icon: "key", title: "REST API, JS SDK + API keys", description: "Create and check payments from any stack over a simple REST API (137 OpenAPI-documented operations) or with the zero-dependency JavaScript SDK (@miraclepay/sdk), authenticated with scoped API keys you can issue, rotate, and revoke from the dashboard." },
+  { k: "api", icon: "key", title: "REST API, JS SDK + API keys", description: "Create and check payments from any stack over a simple REST API (140+ OpenAPI-documented operations) or with the zero-dependency JavaScript SDK (@miraclepay/sdk), authenticated with scoped API keys you can issue, rotate, and revoke from the dashboard." },
   { k: "plugins", icon: "plug", title: "Plugins", description: "Extend MiraclePay with plugins: confined psychoscript plugins run in-process for gateways, SMS parsers, and transformers, and an HTTP lane lets external services plug in too — without giving plugin code free rein over your server." },
   { k: "android", icon: "phone", title: "Android companion app", description: "The free Android app sits on the phone that receives your wallet SMS, forwards each confirmation securely to your own server, and keeps working offline with a retry queue — in English and Bangla." },
   { k: "settlements", icon: "chart", title: "Settlements", description: "Track verified payments, balances, and payouts per gateway and per currency, with a clear record of what has been settled and what is still pending." },
@@ -67,6 +67,7 @@ const stats = [
         <li><a href="#faq" data-i18n="landing_nav_faq">FAQ</a></li>
         <li><a href="/login" data-i18n="landing_nav_login">Login</a></li>
       </ul>
+      <button class="btn btn-ghost" type="button" data-theme-toggle aria-label="Toggle dark mode" data-i18n="nav_theme">Theme</button>
       <button id="lang-toggle" class="btn btn-ghost" type="button">বাংলা</button>
       <a class="btn nav-cta" href="/register" data-i18n="landing_get_started">Get started</a>
     </nav>
@@ -109,7 +110,7 @@ const stats = [
     <section class="stats container" aria-label="MiraclePay in numbers">
       <div class="grid">
         {stats.map((s) => (
-          <div class="stat"><span class="stat-value">{s.value}</span><span class="stat-hint" data-i18n={`landing_stat_${s.k}`}>{s.label}</span></div>
+          <div class="stat"><span class="stat-value" data-stat={s.k}>{s.value}</span><span class="stat-hint" data-i18n={`landing_stat_${s.k}`}>{s.label}</span></div>
         ))}
       </div>
     </section>
@@ -200,7 +201,7 @@ const stats = [
         <a href="https://github.com/turjaun985123/miraclepay/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/turjaun985123/miraclepay/ci.yml?branch=main" alt="CI status" loading="lazy" /></a>
         <a href="https://github.com/turjaun985123/miraclepay/blob/main/LICENSE"><img src="https://img.shields.io/github/license/turjaun985123/miraclepay" alt="Licence: AGPL-3.0" loading="lazy" /></a>
       </div>
-      <p class="muted" data-i18n="landing_open_line">880+ Rust tests plus JS and PHP SDK tests, run in CI on every push · AGPL-3.0 · Developed in public on GitHub.</p>
+      <p class="muted" data-i18n="landing_open_line">900+ Rust tests plus JS and PHP SDK tests, run in CI on every push · AGPL-3.0 · Developed in public on GitHub.</p>
     </section>
   </main>
 
@@ -214,10 +215,12 @@ const stats = [
         <a href="#faq" data-i18n="landing_nav_faq">FAQ</a>
         <a href="https://github.com/turjaun985123/miraclepay">GitHub</a>
         <a href="https://github.com/turjaun985123/miraclepay/blob/main/docs/API.md" data-i18n="landing_foot_api_docs">API docs</a>
-        <a href="https://github.com/turjaun985123/miraclepay/tree/main/docs" data-i18n="landing_foot_docs">Docs</a>
+        <a href="/docs" data-i18n="landing_foot_docs">Docs</a>
         <a href="https://github.com/turjaun985123/miraclepay/releases" data-i18n="landing_foot_changelog">Changelog</a>
         <a href="https://github.com/turjaun985123/miraclepay/blob/main/LICENSE" data-i18n="landing_foot_license">License</a>
-        <a href="https://github.com/turjaun985123/miraclepay/issues" data-i18n="landing_foot_support">Support</a>
+        <a href="/support" data-i18n="landing_foot_support_page">Support page</a>
+        <a href="/privacy" data-i18n="landing_foot_privacy">Privacy</a>
+        <a href="/data-deletion" data-i18n="landing_foot_data_deletion">Data deletion</a>
         <a href="/login" data-i18n="landing_nav_login">Login</a>
         <a href="/register" data-i18n="landing_get_started">Get started</a>
       </nav>
@@ -243,6 +246,13 @@ const stats = [
     });
     applyI18n();
     syncToggle();
+    // Gateway count is API-fed when the catalogue is reachable; the
+    // hard-coded wall/stat (24, incl. crypto) is the offline truth.
+    fetch('/api/v1/gateways').then((r) => (r.ok ? r.json() : null)).then((data) => {
+      const list = Array.isArray(data) ? data : data?.gateways;
+      const el = document.querySelector('[data-stat="gateways"]');
+      if (el && Array.isArray(list) && list.length > 0) el.textContent = String(list.length);
+    }).catch(() => { /* static count stands */ });
   </script>
 </BaseLayout>
 

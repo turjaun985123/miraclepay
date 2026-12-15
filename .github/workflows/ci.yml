@@ -202,6 +202,9 @@ jobs:
       - name: Design-token drift lint (Wave 158)
         run: npm run check:tokens
 
+      - name: i18n parity check (v0.0.9 Wave D)
+        run: npm run check:i18n
+
       - name: Build the frontend
         run: npm run build
 

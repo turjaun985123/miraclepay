@@ -1,10 +1,10 @@
 ---
-export interface Props { title: string; sub?: string; }
-const { title, sub } = Astro.props;
+export interface Props { title: string; sub?: string; titleKey?: string; }
+const { title, sub, titleKey } = Astro.props;
 ---
 <div class="page-header">
   <div>
-    <h1>{title}</h1>
+    <h1 data-i18n={titleKey}>{title}</h1>
     {sub && <p class="page-sub">{sub}</p>}
   </div>
   <div class="row"><slot /></div>

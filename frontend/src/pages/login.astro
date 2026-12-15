@@ -8,6 +8,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 <BaseLayout title="Log in">
   <main id="main" class="auth-wrap">
     <section class="auth-card" aria-labelledby="login-heading">
+      <div class="row" style="justify-content:flex-end"><button class="btn btn-ghost btn-sm" type="button" data-theme-toggle aria-label="Toggle dark mode" data-i18n="nav_theme">Theme</button><button id="auth-lang-toggle" class="btn btn-ghost btn-sm" type="button">বাংলা</button></div>
       <p class="auth-brand"><img src="/favicon.svg" alt="" width="28" height="28" /> MiraclePay</p>
       <h1 id="login-heading" data-i18n="auth_login_heading">Log in to MiraclePay</h1>
       <p class="auth-sub">Access your merchant dashboard, payments and gateways.</p>
@@ -48,8 +49,9 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 </BaseLayout>
 
 <script>
-  import { applyI18n } from "../lib/i18n";
+  import { applyI18n, getLang, otherLang, setLang, toggleLabel } from "../lib/i18n";
   applyI18n();
+  const lt=document.getElementById("auth-lang-toggle"); const syncLt=()=>{if(lt)lt.textContent=toggleLabel(getLang());}; syncLt(); lt?.addEventListener("click",()=>{setLang(otherLang(getLang()));syncLt();});
   import { getToken, login, setToken } from '../lib/api';
 
   const form = document.getElementById('login-form') as HTMLFormElement | null;

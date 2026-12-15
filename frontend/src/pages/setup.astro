@@ -1,0 +1,101 @@
+---
+// MiraclePay — First-run setup (v0.0.9 Wave D, matrix F-17.5/17.9).
+// There is no dedicated setup endpoint: the platform admin is seeded
+// from ADMIN_EMAIL/ADMIN_PASSWORD on first boot against an empty
+// store. This page wires the existing register + login + merchant
+// endpoints into one first-run flow (account + instance/merchant
+// name + currency). It cannot detect whether an admin already
+// exists — if registration says the email is taken, sign in instead.
+import BaseLayout from '../layouts/BaseLayout.astro';
+---
+
+<BaseLayout title="First-run setup">
+  <main id="main" class="auth-wrap">
+    <section class="auth-card" aria-labelledby="setup-heading">
+      <div class="row" style="justify-content:flex-end">
+        <button class="btn btn-ghost btn-sm" type="button" data-theme-toggle aria-label="Toggle dark mode">Theme</button>
+      </div>
+      <p class="auth-brand"><img src="/favicon.svg" alt="" width="28" height="28" /> MiraclePay</p>
+      <h1 id="setup-heading">First-run setup</h1>
+      <p class="auth-sub">
+        Create the first account and your instance's first merchant.
+        Platform admin access is seeded separately from the
+        <code>ADMIN_EMAIL</code> / <code>ADMIN_PASSWORD</code> environment
+        variables on first boot — set those in your server env (see
+        docs/deployment) before exposing this instance.
+      </p>
+      <form id="setup-form" novalidate>
+        <div class="field">
+          <label class="label" for="name">Your name</label>
+          <input class="input" id="name" type="text" autocomplete="name" required />
+        </div>
+        <div class="field">
+          <label class="label" for="email">Email</label>
+          <input class="input" id="email" type="email" autocomplete="email" placeholder="you@example.com" required />
+        </div>
+        <div class="field">
+          <label class="label" for="password">Password</label>
+          <input class="input" id="password" type="password" autocomplete="new-password" minlength="8" required />
+          <p class="field-hint">At least 8 characters, with a number.</p>
+        </div>
+        <div class="field">
+          <label class="label" for="instance-name">Instance / business name</label>
+          <input class="input" id="instance-name" type="text" placeholder="e.g. My Shop" required />
+        </div>
+        <div class="field">
+          <label class="label" for="currency">Default currency</label>
+          <select class="input" id="currency">
+            <option value="BDT" selected>BDT — Bangladeshi taka</option>
+            <option value="INR">INR — Indian rupee</option>
+            <option value="PKR">PKR — Pakistani rupee</option>
+            <option value="USD">USD — US dollar</option>
+            <option value="EUR">EUR — Euro</option>
+          </select>
+        </div>
+        <p id="setup-error" class="alert alert-error" role="alert" hidden></p>
+        <p id="setup-ok" class="alert alert-success" role="status" hidden></p>
+        <button id="setup-submit" type="submit" class="btn btn-block">Create account &amp; merchant</button>
+      </form>
+      <p class="auth-switch">Already set up? <a href="/login">Sign in</a> · <a href="/docs">Read the docs</a></p>
+    </section>
+  </main>
+</BaseLayout>
+
+<script>
+  import { createMerchant, login, register, setToken } from '../lib/api';
+  const $ = (id: string) => document.getElementById(id) as HTMLInputElement | null;
+  document.getElementById('setup-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById('setup-error');
+    const okEl = document.getElementById('setup-ok');
+    const btn = document.getElementById('setup-submit') as HTMLButtonElement | null;
+    if (errEl) errEl.hidden = true;
+    const name = $('name')?.value.trim() ?? '';
+    const email = $('email')?.value.trim() ?? '';
+    const password = $('password')?.value ?? '';
+    const instance = $('instance-name')?.value.trim() ?? '';
+    const currency = ($('currency') as unknown as HTMLSelectElement)?.value ?? 'BDT';
+    if (!name || !email || password.length < 8 || !instance) {
+      if (errEl) { errEl.textContent = 'Fill every field; password needs 8+ characters.'; errEl.hidden = false; }
+      return;
+    }
+    if (btn) btn.disabled = true;
+    try {
+      await register(name, email, password);
+      const auth: any = await login(email, password);
+      const token = typeof auth === 'string' ? auth : auth?.token;
+      if (!token) throw new Error('Account created but sign-in returned no token — sign in manually.');
+      setToken(token);
+      await createMerchant({ name: instance, email, currency });
+      if (okEl) { okEl.textContent = 'Setup complete — opening your dashboard…'; okEl.hidden = false; }
+      window.location.href = '/dashboard';
+    } catch (error) {
+      if (errEl) {
+        errEl.textContent = (error instanceof Error ? error.message : 'Setup failed.')
+          + ' If this instance is already set up, sign in instead.';
+        errEl.hidden = false;
+      }
+      if (btn) btn.disabled = false;
+    }
+  });
+</script>

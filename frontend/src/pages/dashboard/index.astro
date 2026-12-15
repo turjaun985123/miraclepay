@@ -12,7 +12,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
   <main id="main" class="container stack">
     <div class="row u-row-between">
       <div>
-        <h1>Dashboard</h1>
+        <h1 data-i18n="page_dashboard">Dashboard</h1>
         <p class="muted u-m0">Overview of your merchant account.</p>
       </div>
       <div id="merchant-switcher" class="row" hidden>
@@ -103,7 +103,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
       </p>
 
       <section class="card" aria-labelledby="search-heading">
-        <h2 id="search-heading">Search</h2>
+        <h2 id="search-heading" data-i18n="card_search">Search</h2>
         <form id="search-form" class="row" novalidate>
           <input id="search-q" class="input u-search-flex" type="search" placeholder="Search transactions, payment links, invoices…"
             aria-label="Search" autocomplete="off" />
@@ -151,7 +151,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
       </section>
 
       <section class="card">
-        <h2>Create payment</h2>
+        <h2 data-i18n="card_create_payment">Create payment</h2>
         <form id="create-payment-form" novalidate>
           <div class="grid">
             <div class="field u-mb0">
@@ -220,7 +220,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
       </section>
 
       <section class="card">
-        <h2>Recent transactions</h2>
+        <h2 data-i18n="card_recent_transactions">Recent transactions</h2>
         <div class="table-wrap">
           <table class="table">
             <thead>
