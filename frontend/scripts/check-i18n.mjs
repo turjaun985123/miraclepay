@@ -14,10 +14,18 @@ let bad = 0;
 const need = (key, where) => {
   if (!keys.has(key)) { console.error(`unknown i18n key ${key} (${where})`); bad++; }
 };
+let identical = 0;
 for (const key of keys.keys()) {
   const block = dict.slice(dict.indexOf(key + ":"));
   const seg = block.slice(0, block.indexOf("},") + 2);
-  if (!/en:/.test(seg) || !/bn:/.test(seg)) { console.error(`missing en/bn: ${key}`); bad++; }
+  const en = seg.match(/en:\s*'((?:[^'\\]|\\.)*)'/)?.[1];
+  const bn = seg.match(/bn:\s*'((?:[^'\\]|\\.)*)'/)?.[1];
+  if (en === undefined || bn === undefined) { console.error(`missing en/bn: ${key}`); bad++; continue; }
+  if (!en.trim() || !bn.trim()) { console.error(`empty en/bn: ${key}`); bad++; }
+  // Identical bn is sometimes legitimate (brand names, numbers,
+  // URLs) — report the count so copy-paste drift stays visible
+  // without failing the build on proper nouns.
+  if (en === bn) identical++;
 }
 function walk(dir) {
   for (const name of readdirSync(dir)) {
@@ -27,7 +35,16 @@ function walk(dir) {
       const text = readFileSync(f, "utf8");
       for (const m of text.matchAll(/data-i18n="([a-z0-9_]+)"/g)) need(m[1], f);
       for (const m of text.matchAll(/titleKey="([a-z0-9_]+)"/g)) need(m[1], f);
-      for (const m of text.matchAll(/\bt\('([a-z0-9_]+)'\)/g)) need(m[1], f);
+      for (const m of text.matchAll(/\bt\(['"]([a-z0-9_]+)['"]\)/g)) need(m[1], f);
+      // Dynamic data-i18n templates are covered only for the known
+      // families below (DashboardNav + landing); a new prefix must
+      // extend this checker instead of drifting silently.
+      const knownPrefixes = ["nav_", "nav_group_", "landing_stat_", "landing_region_", "landing_feat_", "landing_step_", "landing_faq_"];
+      for (const m of text.matchAll(/data-i18n=\{`([a-z0-9_]+)\$\{/g)) {
+        if (!knownPrefixes.includes(m[1])) {
+          console.error(`dynamic data-i18n template in ${f} (prefix ${m[1]}) — extend check-i18n.mjs families`); bad++;
+        }
+      }
     }
   }
 }
@@ -64,4 +81,4 @@ for (const required of ["nav_plugins", "nav_connect_device", "forgot_heading"]) 
   need(required, "required");
 }
 if (bad) process.exit(1);
-console.log(`i18n parity ok: ${keys.size} keys, en+bn present, all static+dynamic keys known`);
+console.log(`i18n parity ok: ${keys.size} keys, en+bn present and non-empty (${identical} identical en=bn, brand/number strings), all static+dynamic keys known`);

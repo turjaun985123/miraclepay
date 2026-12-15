@@ -43,13 +43,13 @@ import BaseLayout from '../layouts/BaseLayout.astro';
           <input class="input" id="instance-name" type="text" placeholder="e.g. My Shop" required />
         </div>
         <div class="field">
-          <label class="label" for="currency">Default currency</label>
-          <select class="input" id="currency">
-            <option value="BDT" selected>BDT — Bangladeshi taka</option>
-            <option value="INR">INR — Indian rupee</option>
-            <option value="PKR">PKR — Pakistani rupee</option>
-            <option value="USD">USD — US dollar</option>
-            <option value="EUR">EUR — Euro</option>
+          <label class="label" for="country">Country</label>
+          <select class="input" id="country">
+            <option value="BD" selected>Bangladesh (BD)</option>
+            <option value="IN">India (IN)</option>
+            <option value="PK">Pakistan (PK)</option>
+            <option value="US">United States (US)</option>
+            <option value="GB">United Kingdom (GB)</option>
           </select>
         </div>
         <p id="setup-error" class="alert alert-error" role="alert" hidden></p>
@@ -64,6 +64,12 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 <script>
   import { createMerchant, login, register, setToken } from '../lib/api';
   const $ = (id: string) => document.getElementById(id) as HTMLInputElement | null;
+  // Recoverable flow: account creation and merchant creation are
+  // separate steps. If the account already exists (retry after a
+  // partial setup), sign in with the same credentials instead; if
+  // merchant creation fails after sign-in, the button retries only
+  // the merchant step — the user is never trapped by "email taken".
+  let signedIn = false;
   document.getElementById('setup-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const errEl = document.getElementById('setup-error');
@@ -74,28 +80,38 @@ import BaseLayout from '../layouts/BaseLayout.astro';
     const email = $('email')?.value.trim() ?? '';
     const password = $('password')?.value ?? '';
     const instance = $('instance-name')?.value.trim() ?? '';
-    const currency = ($('currency') as unknown as HTMLSelectElement)?.value ?? 'BDT';
-    if (!name || !email || password.length < 8 || !instance) {
+    const country = ($('country') as unknown as HTMLSelectElement)?.value ?? 'BD';
+    if (!instance || (!signedIn && (!name || !email || password.length < 8))) {
       if (errEl) { errEl.textContent = 'Fill every field; password needs 8+ characters.'; errEl.hidden = false; }
       return;
     }
     if (btn) btn.disabled = true;
     try {
-      await register(name, email, password);
-      const auth: any = await login(email, password);
-      const token = typeof auth === 'string' ? auth : auth?.token;
-      if (!token) throw new Error('Account created but sign-in returned no token — sign in manually.');
-      setToken(token);
-      await createMerchant({ name: instance, email, currency });
+      if (!signedIn) {
+        try {
+          await register(name, email, password);
+        } catch {
+          // Account may already exist from a partial setup — fall
+          // through to sign-in with the same credentials.
+        }
+        const auth: any = await login(email, password);
+        const token = typeof auth === 'string' ? auth : auth?.token;
+        if (!token) throw new Error('Sign-in returned no token — sign in manually, then create the merchant from the dashboard.');
+        setToken(token);
+        signedIn = true;
+      }
+      await createMerchant({ business_name: instance, email, country });
       if (okEl) { okEl.textContent = 'Setup complete — opening your dashboard…'; okEl.hidden = false; }
       window.location.href = '/dashboard';
     } catch (error) {
       if (errEl) {
         errEl.textContent = (error instanceof Error ? error.message : 'Setup failed.')
-          + ' If this instance is already set up, sign in instead.';
+          + (signedIn
+            ? ' Your account is signed in — fix the merchant details and press the button again to retry only that step.'
+            : ' If this instance is already set up, sign in instead.');
         errEl.hidden = false;
       }
-      if (btn) btn.disabled = false;
+      if (btn) { btn.disabled = false; if (signedIn) btn.textContent = 'Create merchant'; }
     }
   });
 </script>

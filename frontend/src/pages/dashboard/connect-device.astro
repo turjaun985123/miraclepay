@@ -15,6 +15,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
       <p class="muted">Pair the Android SMS-forwarder app with this server. Create a device key, then scan the QR code with any QR scanner and paste the payload into the app (Settings → Pairing payload), or enter server URL + key manually in app Settings.</p>
     </header>
     <p id="page-error" class="alert alert-error" role="alert" hidden></p>
+    <p id="http-warning" class="alert alert-error" role="alert" hidden>This dashboard is being served over plain http, so the pairing payload will contain an http:// server URL. The Android app requires https:// (except localhost) — put this instance behind TLS before pairing a phone.</p>
 
     <section class="card stack" aria-labelledby="pair-heading">
       <h2 id="pair-heading" class="u-m0">Create a device key</h2>
@@ -96,6 +97,8 @@ import DashboardNav from '../../components/DashboardNav.astro';
   $('create-device')?.addEventListener('click', async () => {
     if (!select?.value) { err('Create a merchant first (Dashboard).'); return; }
     const name = ($('device-name') as HTMLInputElement)?.value.trim() || 'Android phone';
+    const btn = $('create-device') as HTMLButtonElement | null;
+    if (btn) btn.disabled = true;
     try {
       const created: any = await createApiKey({ merchant_id: select.value, name, scopes: ['payments_write'] });
       const key = created.key ?? created.secret;
@@ -111,6 +114,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
       if (canvas) await QRCode.toCanvas(canvas, payload, { width: 264, margin: 2, errorCorrectionLevel: 'M' });
       await loadDevices();
     } catch (e) { err(e instanceof Error ? e.message : 'Could not create the device key.'); }
+    finally { if (btn) btn.disabled = false; }
   });
 
   $('copy-payload')?.addEventListener('click', async () => {
@@ -122,6 +126,9 @@ import DashboardNav from '../../components/DashboardNav.astro';
 
   (async () => {
     if (!getToken()) { window.location.href = '/login'; return; }
+    if (window.location.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)) {
+      const w = $('http-warning'); if (w) w.hidden = false;
+    }
     try {
       const res: any = await listMerchants();
       merchants = Array.isArray(res) ? res : (res?.merchants ?? []);
@@ -129,9 +136,14 @@ import DashboardNav from '../../components/DashboardNav.astro';
         select.replaceChildren();
         for (const m of merchants) {
           const opt = document.createElement('option');
-          opt.value = m.id; opt.textContent = m.name ?? m.id; select.append(opt);
+          opt.value = m.id; opt.textContent = (m as { business_name?: string }).business_name ?? m.name ?? m.id; select.append(opt);
         }
-        select.addEventListener('change', () => void loadDevices());
+        select.addEventListener('change', () => {
+          // Never leave another merchant's secret QR on screen.
+          const result = $('pair-result'); if (result) result.hidden = true;
+          const ta = $('pair-payload') as HTMLTextAreaElement | null; if (ta) ta.value = '';
+          void loadDevices();
+        });
       }
       if (!merchants.length) err('No merchant yet — create one on the Dashboard first.');
       await loadDevices();

@@ -247,7 +247,7 @@ const stats = [
     applyI18n();
     syncToggle();
     // Gateway count is API-fed when the catalogue is reachable; the
-    // hard-coded wall/stat (24, incl. crypto) is the offline truth.
+    // hard-coded wall/stat (29, incl. crypto + Binance Pay) is the offline truth.
     fetch('/api/v1/gateways').then((r) => (r.ok ? r.json() : null)).then((data) => {
       const list = Array.isArray(data) ? data : data?.gateways;
       const el = document.querySelector('[data-stat="gateways"]');

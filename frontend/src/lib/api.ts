@@ -238,12 +238,14 @@ export interface Merchant {
 }
 
 export interface CreateMerchantData {
-  name: string;
-  email?: string;
+  // Backend contract (crates/domain/src/merchant.rs CreateMerchant):
+  // business_name + email + country are required; there is no
+  // name/currency field on create.
+  business_name: string;
+  email: string;
+  country: string;
   phone?: string;
-  website?: string;
-  logo_url?: string;
-  currency?: string;
+  webhook_url?: string;
   [key: string]: unknown;
 }
 

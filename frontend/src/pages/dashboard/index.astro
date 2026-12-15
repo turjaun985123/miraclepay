@@ -39,7 +39,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
         </div>
         <div class="field">
           <label class="label" for="cm-email">Business email</label>
-          <input id="cm-email" name="email" class="input" type="email"
+          <input id="cm-email" name="email" class="input" type="email" required
             autocomplete="email" placeholder="billing@example.com" />
         </div>
         <div class="field">
@@ -339,7 +339,6 @@ import DashboardNav from '../../components/DashboardNav.astro';
     } from '../../lib/api';
 
     const MERCHANT_KEY = 'mp_merchant';
-    const COUNTRY_CURRENCY = { BD: 'BDT', IN: 'INR', PK: 'PKR', US: 'USD' };
 
     const $ = (id) => document.getElementById(id);
     const els = {
@@ -948,19 +947,18 @@ import DashboardNav from '../../components/DashboardNav.astro';
       const phone = String(form.get('phone') ?? '').trim();
       const webhookUrl = String(form.get('webhook_url') ?? '').trim();
 
-      if (!name) {
-        showError(els.createError, new Error('Business name is required.'));
+      if (!name || !email) {
+        showError(els.createError, new Error('Business name and business email are required.'));
         return;
       }
 
       els.createSubmit.disabled = true;
       try {
         await createMerchant({
-          name,
-          ...(email ? { email } : {}),
+          business_name: name,
+          email,
           ...(phone ? { phone } : {}),
           country,
-          currency: COUNTRY_CURRENCY[country] ?? 'BDT',
           ...(webhookUrl ? { webhook_url: webhookUrl } : {}),
         });
         window.location.reload();

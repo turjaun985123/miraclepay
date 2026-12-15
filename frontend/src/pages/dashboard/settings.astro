@@ -81,7 +81,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
 
       <section class="card stack" aria-labelledby="custom-domain-heading">
         <h2 id="custom-domain-heading" class="u-m0" data-i18n="card_custom_domain">Custom domain</h2>
-        <p class="muted u-m0">Serve this merchant's checkout and payment links under your own domain (for example <code>pay.yourshop.com</code>). Point a DNS <strong>CNAME</strong> (or A/AAAA) record for that host at this MiraclePay server first, then save the domain here. Only this merchant's links resolve under it. Leave empty and save to clear.</p>
+        <p class="muted u-m0">Serve this merchant's checkout and payment links under your own domain (for example <code>pay.yourshop.com</code>). Point a DNS <strong>CNAME</strong> (or A/AAAA) record for that host at this MiraclePay server first, then save the domain here. Only this merchant's links resolve under it. Saving registers the host with MiraclePay — serving it over https (TLS certificate / reverse-proxy vhost for that hostname) is your server setup. Leave empty and save to clear.</p>
         <div class="field">
           <label class="label" for="custom-domain">Domain</label>
           <input id="custom-domain" class="input" type="text" inputmode="url" autocomplete="off" placeholder="pay.yourshop.com" />
@@ -591,6 +591,14 @@ import DashboardNav from '../../components/DashboardNav.astro';
     }
   });
 
+  // Enter inside the domain field saves the domain, not the whole form.
+  $('custom-domain')?.addEventListener('keydown', (event) => {
+    if ((event as KeyboardEvent).key === 'Enter') {
+      event.preventDefault();
+      ($('custom-domain-save') as HTMLButtonElement | null)?.click();
+    }
+  });
+
   $('custom-domain-save')?.addEventListener('click', async () => {
     if (!currentMerchantId) return;
     const err = $('custom-domain-error'); const ok = $('custom-domain-saved');
@@ -617,7 +625,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
     for (const m of merchants) {
       const opt = document.createElement('option');
       opt.value = m.id;
-      opt.textContent = m.name ?? m.id;
+      opt.textContent = (m as { business_name?: string }).business_name ?? m.name ?? m.id;
       merchantSelect.append(opt);
     }
     if (currentMerchantId) merchantSelect.value = currentMerchantId;

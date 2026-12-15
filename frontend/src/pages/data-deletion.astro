@@ -9,7 +9,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
     <p class="muted">How to delete your data from a MiraclePay instance and from the Android app.</p>
     <section class="card stack"><h2 class="u-m0">Android app (on your phone)</h2>
     <ol>
-      <li>Open the app → Settings and clear the server URL and device key, or simply uninstall the app — its encrypted configuration, outbox queue and forwarding history are stored only on the device and are removed with it (the app disallows Android backup of its data).</li>
+      <li>Uninstall the app — its encrypted configuration, outbox queue and forwarding history are stored only on the device and are removed with it (the app disallows Android backup of its data). Short of uninstalling, clearing the device key in Settings stops forwarding, and logging out of the manager panel removes its session tokens.</li>
       <li>Ask the merchant/operator to revoke that device key in Dashboard → Connect Device, so the key can never be used again.</li>
     </ol></section>
     <section class="card stack"><h2 class="u-m0">Server / account data</h2>
