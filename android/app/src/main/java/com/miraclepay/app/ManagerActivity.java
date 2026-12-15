@@ -155,8 +155,9 @@ public class ManagerActivity extends AppCompatActivity {
                 ? "" : passwordEdit.getText().toString();
         String code = textOf(codeEdit);
 
-        if (!serverUrl.startsWith("http://")
-                && !serverUrl.startsWith("https://")) {
+        // https required (http only for loopback): see
+        // PairingPayload.isValidServerUrl for why.
+        if (!PairingPayload.isValidServerUrl(serverUrl)) {
             serverUrlLayout.setError(getString(R.string.server_url_error));
             serverUrlEdit.requestFocus();
             return;

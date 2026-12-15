@@ -93,4 +93,41 @@ public class PairingPayloadTest {
         assertFalse(PairingPayload.parse(
                 VALID.replace("\"mp_live_abc123\"", "\"\"")).ok);
     }
+
+    @Test
+    public void httpsRequiredExceptLoopback() {
+        // Plain http to a real host is rejected: Android blocks
+        // cleartext at targetSdk 34, and credentials must not
+        // travel in clear.
+        assertEquals(PairingPayload.Error.INVALID_SERVER_URL,
+                PairingPayload.parse(VALID.replace(
+                        "https://pay.example.com",
+                        "http://pay.example.com")).error);
+        assertFalse(PairingPayload.isValidServerUrl(
+                "http://192.168.1.10:8080"));
+        assertFalse(PairingPayload.isValidServerUrl(
+                "http://localhost.evil.example.com"));
+        assertFalse(PairingPayload.isValidServerUrl(
+                "http://user@localhost.evil.example.com"));
+
+        // Loopback http stays allowed for local dev/sandbox.
+        assertTrue(PairingPayload.parse(VALID.replace(
+                "https://pay.example.com",
+                "http://localhost:8080")).ok);
+        assertTrue(PairingPayload.isValidServerUrl(
+                "http://127.0.0.1:8080"));
+        assertTrue(PairingPayload.isValidServerUrl(
+                "http://[::1]:8080"));
+        assertTrue(PairingPayload.isValidServerUrl(
+                "http://LOCALHOST"));
+
+        // https is fine for any host, loopback included.
+        assertTrue(PairingPayload.isValidServerUrl(
+                "https://pay.example.com"));
+        assertTrue(PairingPayload.isValidServerUrl(
+                "https://localhost:8443"));
+        assertFalse(PairingPayload.isValidServerUrl("ftp://pay.example.com"));
+        assertFalse(PairingPayload.isValidServerUrl("https://"));
+        assertFalse(PairingPayload.isValidServerUrl(null));
+    }
 }

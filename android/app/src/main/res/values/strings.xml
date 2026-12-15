@@ -53,7 +53,7 @@
     <string name="merchant_label_label">Merchant label (optional)</string>
     <string name="merchant_label_hint">Main shop phone</string>
     <string name="server_url_helper">Starts with https://</string>
-    <string name="server_url_error">Enter a URL starting with http:// or https://</string>
+    <string name="server_url_error">Enter an https:// URL. http:// is only allowed for localhost.</string>
     <string name="allowed_senders_label">Allowed senders</string>
     <string name="allowed_senders_helper">One per line. Leave empty to forward from all senders.</string>
     <string name="allowed_senders_hint">bKash</string>
@@ -178,7 +178,7 @@
     <string name="pairing_error_malformed">That is not a valid pairing payload. Copy the whole payload from the dashboard and try again.</string>
     <string name="pairing_error_wrong_type">That payload is not a MiraclePay device pairing payload.</string>
     <string name="pairing_error_version">That pairing payload version is not supported by this app version.</string>
-    <string name="pairing_error_server_url">The pairing payload has no valid server URL.</string>
+    <string name="pairing_error_server_url">The pairing payload server URL must start with https:// (http:// only for localhost).</string>
     <string name="pairing_error_device_key">The pairing payload has no device key.</string>
     <string name="pairing_storage_failed">Could not store the device key securely. Your existing settings were left unchanged.</string>
 </resources>

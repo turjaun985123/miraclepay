@@ -109,19 +109,33 @@ public final class PairingPayload {
     }
 
     /**
-     * A pairing server URL must be an absolute http(s) URL with a
-     * non-empty host part and no whitespace. (The dashboard emits
-     * {@code window.location.origin}, so this is a sanity gate
-     * against pasting the wrong thing, not a full URL parser.)
+     * The one server-URL rule for the whole app (pairing import,
+     * manager login, manual Settings save): {@code https://} is
+     * required, with {@code http://} allowed only for a loopback
+     * host ({@code localhost}, {@code 127.0.0.1}, {@code [::1]})
+     * for local dev/sandbox servers.
+     *
+     * <p>Why: at targetSdk 34 with no cleartext config Android
+     * blocks plain http, so accepting it would "succeed" here and
+     * then fail every forward; and if cleartext were ever enabled,
+     * the device key / session token would travel in clear. A
+     * loopback http URL never leaves the device/emulator host, so
+     * neither problem applies.</p>
+     *
+     * <p>Also a sanity gate: absolute URL, non-empty host, no
+     * whitespace. Not a full URL parser.</p>
      */
-    static boolean isValidServerUrl(String url) {
+    public static boolean isValidServerUrl(String url) {
         if (url == null) {
             return false;
         }
+        boolean secure;
         String rest;
         if (url.startsWith("https://")) {
+            secure = true;
             rest = url.substring("https://".length());
         } else if (url.startsWith("http://")) {
+            secure = false;
             rest = url.substring("http://".length());
         } else {
             return false;
@@ -134,15 +148,39 @@ public final class PairingPayload {
                 return false;
             }
         }
-        // Host is everything up to the first path/query/fragment mark.
-        int hostEnd = rest.length();
+        String host = hostOf(rest);
+        if (host.isEmpty()) {
+            return false;
+        }
+        return secure || isLoopbackHost(host);
+    }
+
+    /** Host part of an authority: strips path, userinfo and port. */
+    private static String hostOf(String rest) {
+        int end = rest.length();
         for (char mark : new char[] {'/', '?', '#'}) {
             int idx = rest.indexOf(mark);
-            if (idx >= 0 && idx < hostEnd) {
-                hostEnd = idx;
+            if (idx >= 0 && idx < end) {
+                end = idx;
             }
         }
-        return hostEnd > 0;
+        String authority = rest.substring(0, end);
+        int userinfo = authority.lastIndexOf('@');
+        if (userinfo >= 0) {
+            authority = authority.substring(userinfo + 1);
+        }
+        if (authority.startsWith("[")) {
+            int close = authority.indexOf(']');
+            return close > 0 ? authority.substring(1, close) : "";
+        }
+        int port = authority.indexOf(':');
+        return port >= 0 ? authority.substring(0, port) : authority;
+    }
+
+    private static boolean isLoopbackHost(String host) {
+        return "localhost".equalsIgnoreCase(host)
+                || "127.0.0.1".equals(host)
+                || "::1".equals(host);
     }
 
     private static String trimOrNull(String value) {

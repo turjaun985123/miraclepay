@@ -158,7 +158,7 @@ public class SettingsActivity extends AppCompatActivity {
      * {@link ConfigStore#save(String, String, String)}.
      *
      * <p>The server URL is the only field with a format rule: it must be an
-     * absolute {@code http://} or {@code https://} URL, otherwise nothing is
+     * {@code https://} URL (http only for loopback), otherwise nothing is
      * saved and the user is told why. The device key and merchant label are
      * stored as entered (ConfigStore trims surrounding whitespace).</p>
      */
@@ -167,7 +167,9 @@ public class SettingsActivity extends AppCompatActivity {
         String deviceKey = textOf(deviceKeyEdit);
         String merchantLabel = textOf(merchantLabelEdit);
 
-        if (!serverUrl.startsWith("http://") && !serverUrl.startsWith("https://")) {
+        // https required (http only for loopback): see
+        // PairingPayload.isValidServerUrl for why.
+        if (!PairingPayload.isValidServerUrl(serverUrl)) {
             // Field-level error (Waves 189-194), not a toast: the
             // problem is in this field, so the field says so.
             serverUrlLayout.setError(getString(R.string.server_url_error));

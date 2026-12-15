@@ -42,6 +42,16 @@ public final class KeystoreSecretCipher {
 
     private static final String TAG = "MiraclePaySecrets";
 
+    /**
+     * Process-wide lock for key creation. ConfigStore instances are
+     * created per caller (SMS receiver, worker, activities), so
+     * per-instance synchronization cannot stop two threads racing
+     * the first {@code generateKey()} for the same alias — the
+     * second would overwrite the first and orphan every envelope
+     * encrypted under it. All key reads/creation go through here.
+     */
+    private static final Object KEY_LOCK = new Object();
+
     private static final String KEYSTORE_PROVIDER = "AndroidKeyStore";
     private static final String KEY_ALIAS = "miraclepay_secret_key_v1";
     private static final String TRANSFORMATION = "AES/GCM/NoPadding";
@@ -119,6 +129,12 @@ public final class KeystoreSecretCipher {
     }
 
     private static SecretKey getExistingKey() {
+        synchronized (KEY_LOCK) {
+            return getExistingKeyLocked();
+        }
+    }
+
+    private static SecretKey getExistingKeyLocked() {
         try {
             KeyStore keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER);
             keyStore.load(null);
@@ -132,10 +148,17 @@ public final class KeystoreSecretCipher {
     }
 
     private static SecretKey getOrCreateKey() {
-        SecretKey existing = getExistingKey();
-        if (existing != null) {
-            return existing;
+        // Check-and-create must be atomic process-wide (see KEY_LOCK).
+        synchronized (KEY_LOCK) {
+            SecretKey existing = getExistingKeyLocked();
+            if (existing != null) {
+                return existing;
+            }
+            return createKeyLocked();
         }
+    }
+
+    private static SecretKey createKeyLocked() {
         try {
             KeyGenerator generator = KeyGenerator.getInstance(
                     KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER);

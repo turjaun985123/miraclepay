@@ -44,9 +44,11 @@ import java.util.UUID;
  * again. The envelope is kept so re-entering the credential overwrites it
  * cleanly.</p>
  *
- * <p>All credential accessors are synchronized: the SMS receiver, the
- * forwarder worker and the activities share this store from different
- * threads, and migration must happen exactly once.</p>
+ * <p>All credential accessors lock on one process-wide monitor: the SMS
+ * receiver, the forwarder worker and the activities each create their
+ * own ConfigStore instance on different threads, so per-instance
+ * synchronization would not make migration (or Keystore key creation)
+ * happen exactly once.</p>
  */
 public final class ConfigStore {
 
@@ -76,6 +78,14 @@ public final class ConfigStore {
     private static final String KEY_ALLOWED_SENDERS = "allowed_senders";
 
     private static final String DEVICE_ID_PREFIX = "android-";
+
+    /**
+     * Process-wide monitor for every credential accessor. Static,
+     * not per-instance: callers create separate ConfigStore objects
+     * (SmsReceiver, SmsForwardWorker, activities), and migration /
+     * key creation must still happen exactly once.
+     */
+    private static final Object CREDENTIAL_LOCK = new Object();
 
     private final SharedPreferences prefs;
 
@@ -123,7 +133,13 @@ public final class ConfigStore {
      * stored envelope cannot be decrypted (see class doc). Runs the
      * one-time plaintext migration first when a legacy value is present.
      */
-    public synchronized String getDeviceKey() {
+    public String getDeviceKey() {
+        synchronized (CREDENTIAL_LOCK) {
+            return getDeviceKeyLocked();
+        }
+    }
+
+    private String getDeviceKeyLocked() {
         ensureMigratedLocked();
         String envelope = prefs.getString(KEY_DEVICE_KEY_ENC, null);
         if (envelope != null && !envelope.isEmpty()) {
@@ -147,7 +163,13 @@ public final class ConfigStore {
      *         {@link #hasCredentialStorageError()} is true. Existing
      *         callers may ignore the result, as before.
      */
-    public synchronized boolean setDeviceKey(String deviceKey) {
+    public boolean setDeviceKey(String deviceKey) {
+        synchronized (CREDENTIAL_LOCK) {
+            return setDeviceKeyLocked(deviceKey);
+        }
+    }
+
+    private boolean setDeviceKeyLocked(String deviceKey) {
         String value = deviceKey == null ? "" : deviceKey.trim();
         if (value.isEmpty()) {
             boolean ok = prefs.edit()
@@ -182,7 +204,13 @@ public final class ConfigStore {
      *
      * @return {@code true} when both values were stored
      */
-    public synchronized boolean applyPairing(String serverUrl, String deviceKey) {
+    public boolean applyPairing(String serverUrl, String deviceKey) {
+        synchronized (CREDENTIAL_LOCK) {
+            return applyPairingLocked(serverUrl, deviceKey);
+        }
+    }
+
+    private boolean applyPairingLocked(String serverUrl, String deviceKey) {
         String url = serverUrl == null ? "" : serverUrl.trim();
         String key = deviceKey == null ? "" : deviceKey.trim();
         if (url.isEmpty() || key.isEmpty()) {
@@ -211,17 +239,21 @@ public final class ConfigStore {
     // ------------------------------------------------------------------
 
     /** Returns the manager JWT, or "" when signed out / undecryptable. */
-    public synchronized String getManagerToken() {
-        ensureMigratedLocked();
-        return decryptOrEmptyLocked(
-                prefs.getString(KEY_MANAGER_TOKEN_ENC, null));
+    public String getManagerToken() {
+        synchronized (CREDENTIAL_LOCK) {
+            ensureMigratedLocked();
+            return decryptOrEmptyLocked(
+                    prefs.getString(KEY_MANAGER_TOKEN_ENC, null));
+        }
     }
 
     /** Returns the manager refresh token, or "" when none is stored. */
-    public synchronized String getManagerRefreshToken() {
-        ensureMigratedLocked();
-        return decryptOrEmptyLocked(
-                prefs.getString(KEY_MANAGER_REFRESH_TOKEN_ENC, null));
+    public String getManagerRefreshToken() {
+        synchronized (CREDENTIAL_LOCK) {
+            ensureMigratedLocked();
+            return decryptOrEmptyLocked(
+                    prefs.getString(KEY_MANAGER_REFRESH_TOKEN_ENC, null));
+        }
     }
 
     /**
@@ -234,11 +266,23 @@ public final class ConfigStore {
      *         nothing was changed and the caller must not pretend the
      *         user is signed in persistently
      */
-    public synchronized boolean saveManagerSession(String serverUrl,
-                                                   String token,
-                                                   String refreshToken,
-                                                   String email,
-                                                   String role) {
+    public boolean saveManagerSession(String serverUrl, String token,
+                                      String refreshToken, String email,
+                                      String role) {
+        synchronized (CREDENTIAL_LOCK) {
+            return saveManagerSessionLocked(
+                    serverUrl, token, refreshToken, email, role);
+        }
+    }
+
+    private boolean saveManagerSessionLocked(String serverUrl,
+                                             String token,
+                                             String refreshToken,
+                                             String email,
+                                             String role) {
+        // Attempt any deferred migration first, so the error-flag
+        // decision below reflects the real outstanding state.
+        ensureMigratedLocked();
         String cleanToken = token == null ? "" : token.trim();
         if (cleanToken.isEmpty()) {
             return false;
@@ -264,7 +308,11 @@ public final class ConfigStore {
                 .putString(KEY_MANAGER_EMAIL,
                         email == null ? "" : email.trim())
                 .putString(KEY_MANAGER_ROLE, role == null ? "" : role.trim())
-                .putBoolean(KEY_CREDENTIAL_STORAGE_ERROR, false);
+                // Worst outstanding state wins: a successful manager
+                // login must not hide the warning while a deferred
+                // legacy plaintext device key is still unencrypted.
+                .putBoolean(KEY_CREDENTIAL_STORAGE_ERROR,
+                        hasLegacyPlaintextLocked());
         if (refreshEnvelope != null) {
             editor.putString(KEY_MANAGER_REFRESH_TOKEN_ENC, refreshEnvelope);
         } else {
@@ -281,7 +329,13 @@ public final class ConfigStore {
      * Clears the manager session (logout / expired session). The manager
      * server URL is kept so the login form can prefill it next time.
      */
-    public synchronized void clearManagerSession() {
+    public void clearManagerSession() {
+        synchronized (CREDENTIAL_LOCK) {
+            clearManagerSessionLocked();
+        }
+    }
+
+    private void clearManagerSessionLocked() {
         prefs.edit()
                 .remove(KEY_MANAGER_TOKEN_ENC)
                 .remove(KEY_MANAGER_REFRESH_TOKEN_ENC)
@@ -314,8 +368,10 @@ public final class ConfigStore {
     /**
      * {@code true} when the last credential operation failed: the Keystore
      * was unavailable during migration/write, or a stored envelope could
-     * not be decrypted. Persisted, so the warning survives process death;
-     * cleared by the next successful credential operation.
+     * not be decrypted. Persisted, so the warning survives process death.
+     * It reflects the worst outstanding state: it clears only on a
+     * successful credential operation when no legacy plaintext credential
+     * remains unencrypted.
      */
     public boolean hasCredentialStorageError() {
         return prefs.getBoolean(KEY_CREDENTIAL_STORAGE_ERROR, false);
@@ -326,10 +382,12 @@ public final class ConfigStore {
      * key exists (or can be created) and no credential error is pending.
      * The UI uses this to show/hide the storage warning.
      */
-    public synchronized boolean isCredentialEncryptionAvailable() {
-        ensureMigratedLocked();
-        return !hasCredentialStorageError()
-                && KeystoreSecretCipher.isAvailable();
+    public boolean isCredentialEncryptionAvailable() {
+        synchronized (CREDENTIAL_LOCK) {
+            ensureMigratedLocked();
+            return !hasCredentialStorageError()
+                    && KeystoreSecretCipher.isAvailable();
+        }
     }
 
     /** Whether the legacy plaintext device key has been migrated away. */
@@ -479,9 +537,11 @@ public final class ConfigStore {
      * @param merchantLabel optional human-readable merchant label
      * @return {@code true} when everything was stored
      */
-    public synchronized boolean save(String serverUrl, String deviceKey,
-                                     String merchantLabel) {
-        return saveLocked(serverUrl, deviceKey, merchantLabel, null);
+    public boolean save(String serverUrl, String deviceKey,
+                        String merchantLabel) {
+        synchronized (CREDENTIAL_LOCK) {
+            return saveLocked(serverUrl, deviceKey, merchantLabel, null);
+        }
     }
 
     /**
@@ -491,9 +551,11 @@ public final class ConfigStore {
      *
      * @return {@code true} when everything was stored
      */
-    public synchronized boolean save(String serverUrl, String deviceKey,
-                                     String merchantLabel, boolean enabled) {
-        return saveLocked(serverUrl, deviceKey, merchantLabel, enabled);
+    public boolean save(String serverUrl, String deviceKey,
+                        String merchantLabel, boolean enabled) {
+        synchronized (CREDENTIAL_LOCK) {
+            return saveLocked(serverUrl, deviceKey, merchantLabel, enabled);
+        }
     }
 
     private boolean saveLocked(String serverUrl, String deviceKey,
@@ -631,10 +693,26 @@ public final class ConfigStore {
             setCredentialStorageErrorLocked(true);
             return "";
         }
-        if (hasCredentialStorageError()) {
+        if (hasCredentialStorageError() && !hasLegacyPlaintextLocked()) {
+            // Only a success with nothing worse outstanding clears
+            // the warning; a deferred legacy plaintext device key
+            // keeps it up no matter what else decrypts fine.
             setCredentialStorageErrorLocked(false);
         }
         return plaintext;
+    }
+
+    /**
+     * Whether an unencrypted legacy credential still sits in prefs
+     * (migration deferred or malformed). While this is true the
+     * storage-error warning must stay up regardless of other
+     * credential successes.
+     */
+    private boolean hasLegacyPlaintextLocked() {
+        return prefs.contains(KEY_DEVICE_KEY)
+                && SecretEnvelope.classify(
+                        prefs.getString(KEY_DEVICE_KEY, null))
+                        != SecretEnvelope.StoredKind.EMPTY;
     }
 
     private void setCredentialStorageErrorLocked(boolean error) {

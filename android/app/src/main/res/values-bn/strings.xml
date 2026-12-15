@@ -53,7 +53,7 @@
     <string name="merchant_label_label">মার্চেন্ট লেবেল (ঐচ্ছিক)</string>
     <string name="merchant_label_hint">প্রধান দোকানের ফোন</string>
     <string name="server_url_helper">https:// দিয়ে শুরু হয়</string>
-    <string name="server_url_error">http:// বা https:// দিয়ে শুরু হওয়া একটি URL দিন</string>
+    <string name="server_url_error">https:// দিয়ে শুরু হওয়া একটি URL দিন। http:// শুধু localhost-এর জন্য অনুমোদিত।</string>
     <string name="allowed_senders_label">অনুমোদিত প্রেরক</string>
     <string name="allowed_senders_helper">প্রতি লাইনে একজন। সব প্রেরকের কাছ থেকে ফরওয়ার্ড করতে খালি রাখুন।</string>
     <string name="allowed_senders_hint">bKash</string>
@@ -178,7 +178,7 @@
     <string name="pairing_error_malformed">এটি বৈধ পেয়ারিং পেলোড নয়। ড্যাশবোর্ড থেকে পুরো পেলোড কপি করে আবার চেষ্টা করুন।</string>
     <string name="pairing_error_wrong_type">এই পেলোডটি MiraclePay ডিভাইস পেয়ারিং পেলোড নয়।</string>
     <string name="pairing_error_version">এই পেয়ারিং পেলোডের সংস্করণ এই অ্যাপ সংস্করণে সমর্থিত নয়।</string>
-    <string name="pairing_error_server_url">পেয়ারিং পেলোডে বৈধ সার্ভার URL নেই।</string>
+    <string name="pairing_error_server_url">পেয়ারিং পেলোডের সার্ভার URL https:// দিয়ে শুরু হতে হবে (http:// শুধু localhost-এর জন্য)।</string>
     <string name="pairing_error_device_key">পেয়ারিং পেলোডে ডিভাইস কী নেই।</string>
     <string name="pairing_storage_failed">ডিভাইস কী নিরাপদে সংরক্ষণ করা যায়নি। আপনার বিদ্যমান সেটিংস অপরিবর্তিত রাখা হয়েছে।</string>
 </resources>
