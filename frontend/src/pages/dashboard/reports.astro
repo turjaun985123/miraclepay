@@ -43,7 +43,7 @@ import EmptyState from '../../components/EmptyState.astro';
         </div>
       </div>
 
-      <p id="rep-loading" class="muted" hidden>Loading report…</p>
+      <p id="rep-loading" class="muted" hidden role="status" aria-live="polite">Loading report…</p>
 
       <div id="rep-stats" class="grid rep-stats"></div>
 
@@ -104,11 +104,11 @@ import EmptyState from '../../components/EmptyState.astro';
   }
 
   .rep-stats {
-    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
   }
 
   .rep-tables {
-    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
     align-items: start;
   }
 
@@ -121,7 +121,7 @@ import EmptyState from '../../components/EmptyState.astro';
     height: 140px;
   }
 
-  .rep-bar {
+  :global(.rep-bar) {
     flex: 1 1 0;
     min-width: 3px;
     background: var(--color-brand);

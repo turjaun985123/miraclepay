@@ -38,7 +38,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
       <a id="update-banner-link" href="https://github.com/turjaun985123/miraclepay/releases/latest" target="_blank" rel="noopener">View the release</a>
     </section>
 
-    <p id="admin-loading" class="muted">Loading admin panel…</p>
+    <p id="admin-loading" class="muted" role="status" aria-live="polite">Loading admin panel…</p>
 
     <section
       id="admin-forbidden"
@@ -205,8 +205,8 @@ import DashboardNav from '../../components/DashboardNav.astro';
       <section class="card" id="disputes-section" aria-labelledby="admin-disputes-heading">
         <h2 id="admin-disputes-heading">Disputes</h2>
         <p class="muted small">
-          Every dispute on the platform. Deciding records the outcome —
-          <strong>won</strong> means the merchant keeps the funds,
+          Every dispute on the platform. Deciding records the outcome —{' '}
+          <strong>won</strong> means the merchant keeps the funds,{' '}
           <strong>lost</strong> means the payer wins. No money moves here.
         </p>
         <form id="disputes-filter-form" class="row u-gap-md u-wrap u-mb">
@@ -322,7 +322,11 @@ import DashboardNav from '../../components/DashboardNav.astro';
               name="support_email"
               type="email"
               autocomplete="email"
+              placeholder="support@your-domain.com"
             />
+            <p class="field-hint">
+              Shown on payer pages. Leave empty to hide the support line.
+            </p>
           </div>
 
           <div class="field row">
@@ -582,8 +586,8 @@ import DashboardNav from '../../components/DashboardNav.astro';
           role === 'admin' ? 'badge badge-success' : 'badge';
         const suspended = Boolean(user.suspended);
         const action = suspended
-          ? `<button class="btn btn-small" type="button" data-user-action="activate" data-user-id="${esc(user.id)}" data-user-name="${esc(user.name ?? '')}">Activate</button>`
-          : `<button class="btn btn-small" type="button" data-user-action="suspend" data-user-id="${esc(user.id)}" data-user-name="${esc(user.name ?? '')}">Suspend</button>`;
+          ? `<button class="btn btn-sm" type="button" data-user-action="activate" data-user-id="${esc(user.id)}" data-user-name="${esc(user.name ?? '')}">Activate</button>`
+          : `<button class="btn btn-sm" type="button" data-user-action="suspend" data-user-id="${esc(user.id)}" data-user-name="${esc(user.name ?? '')}">Suspend</button>`;
         return `<tr>
           <td>${esc(user.name ?? '—')}</td>
           <td>${esc(user.email ?? '—')}</td>
@@ -919,7 +923,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
         const actions = document.createElement('td');
         for (const decision of ['verified', 'rejected'] as const) {
           const btn = document.createElement('button');
-          btn.className = 'btn btn-small';
+          btn.className = 'btn btn-sm';
           btn.type = 'button';
           btn.textContent = decision === 'verified' ? 'Verify' : 'Reject';
           btn.addEventListener('click', async () => {
@@ -988,8 +992,8 @@ import DashboardNav from '../../components/DashboardNav.astro';
             status === 'won' || status === 'lost' || status === 'closed';
           const decision = terminal
             ? '—'
-            : `<button class="btn btn-small" type="button" data-decide="won" data-dispute-id="${esc(dispute.id)}">Favour merchant</button>
-               <button class="btn btn-small" type="button" data-decide="lost" data-dispute-id="${esc(dispute.id)}">Favour customer</button>`;
+            : `<button class="btn btn-sm" type="button" data-decide="won" data-dispute-id="${esc(dispute.id)}">Favour merchant</button>
+               <button class="btn btn-sm" type="button" data-decide="lost" data-dispute-id="${esc(dispute.id)}">Favour customer</button>`;
           const reason = String(dispute.reason ?? '—').replaceAll('_', ' ');
           return `<tr>
             <td>${esc(formatDate(dispute.opened_at))}</td>

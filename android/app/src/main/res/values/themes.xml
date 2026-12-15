@@ -14,6 +14,8 @@
         <item name="colorOnSecondaryContainer">@color/md_on_secondary_container</item>
         <item name="colorTertiary">@color/md_tertiary</item>
         <item name="colorTertiaryContainer">@color/md_tertiary_container</item>
+        <item name="colorOnTertiary">@color/md_on_tertiary</item>
+        <item name="colorOnTertiaryContainer">@color/md_on_tertiary_container</item>
         <item name="colorError">@color/md_error</item>
         <item name="colorOnError">@color/md_on_error</item>
         <item name="colorErrorContainer">@color/md_error_container</item>
@@ -25,6 +27,10 @@
         <item name="colorSurfaceContainerLow">@color/md_surface_container_low</item>
         <item name="colorSurfaceContainer">@color/md_surface_container</item>
         <item name="colorSurfaceContainerHigh">@color/md_surface_container_high</item>
+        <item name="colorSurfaceContainerLowest">@color/md_surface_container_lowest</item>
+        <item name="colorSurfaceContainerHighest">@color/md_surface_container_highest</item>
+        <item name="colorSurfaceDim">@color/md_surface_dim</item>
+        <item name="colorSurfaceBright">@color/md_surface_bright</item>
         <item name="colorOutline">@color/md_outline</item>
         <item name="colorOutlineVariant">@color/md_outline_variant</item>
         <item name="colorSurfaceInverse">@color/md_inverse_surface</item>
@@ -32,7 +38,8 @@
         <item name="android:colorBackground">@color/md_surface</item>
         <item name="android:statusBarColor">@color/md_surface</item>
         <item name="android:navigationBarColor">@color/md_surface</item>
-        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightStatusBar">@bool/window_light_bars</item>
+        <item name="android:windowLightNavigationBar">@bool/window_light_bars</item>
         <item name="shapeAppearanceSmallComponent">@style/ShapeAppearance.MiraclePay.Small</item>
         <item name="shapeAppearanceMediumComponent">@style/ShapeAppearance.MiraclePay.Medium</item>
         <item name="shapeAppearanceLargeComponent">@style/ShapeAppearance.MiraclePay.Large</item>

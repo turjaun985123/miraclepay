@@ -32,8 +32,6 @@ const BADGES: Record<string, { cls: string; label: string }> = {
   issued: { cls: "badge-pending", label: "Issued" },
   overdue: { cls: "badge-failed", label: "Overdue" },
   void: { cls: "badge", label: "Void" },
-  delivered: { cls: "badge-success", label: "Delivered" },
-  queued: { cls: "badge-pending", label: "Queued" },
   retrying: { cls: "badge-pending", label: "Retrying" },
   dead_letter: { cls: "badge-failed", label: "Dead letter" },
   deadletter: { cls: "badge-failed", label: "Dead letter" },
@@ -56,15 +54,35 @@ export function statusBadge(status: string): string {
   return `<span class="badge ${b.cls}">${b.label}</span>`;
 }
 
-/** Toast — the one home for success feedback. Auto-dismisses. */
+/** Toast — the one home for success feedback. Auto-dismisses after
+ *  5s; the timer pauses while hovered/focused, and a close button
+ *  dismisses immediately (F21). */
 export function toast(message: string, kind: "success" | "error" = "success"): void {
   const region = document.getElementById("toast-region");
   if (!region) return;
   const el = document.createElement("div");
   el.className = kind === "error" ? "toast toast-error" : "toast";
-  el.textContent = message;
+  const text = document.createElement("span");
+  text.className = "toast-text";
+  text.textContent = message;
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "toast-close";
+  close.setAttribute("aria-label", "Dismiss notification");
+  close.textContent = "×";
+  el.append(text, close);
   region.appendChild(el);
-  window.setTimeout(() => el.remove(), 5000);
+  let timer = window.setTimeout(() => el.remove(), 5000);
+  const pause = () => window.clearTimeout(timer);
+  const resume = () => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => el.remove(), 5000);
+  };
+  el.addEventListener("mouseenter", pause);
+  el.addEventListener("mouseleave", resume);
+  el.addEventListener("focusin", pause);
+  el.addEventListener("focusout", resume);
+  close.addEventListener("click", () => el.remove());
 }
 
 /** Busy button: disable + spinner + busy label while an async action
@@ -127,7 +145,11 @@ export async function copyText(text: string, btn?: HTMLButtonElement): Promise<v
 }
 
 /** Confirm dialog (native <dialog>) replacing window.confirm. */
-export function confirmAction(message: string, confirmLabel = "Confirm"): Promise<boolean> {
+export function confirmAction(
+  message: string,
+  confirmLabel = "Confirm",
+  danger = true,
+): Promise<boolean> {
   return new Promise((resolve) => {
     const dlg = document.createElement("dialog");
     dlg.className = "mp-dialog";
@@ -140,7 +162,7 @@ export function confirmAction(message: string, confirmLabel = "Confirm"): Promis
     cancel.className = "btn btn-ghost";
     cancel.textContent = "Cancel";
     const ok = document.createElement("button");
-    ok.className = "btn btn-danger";
+    ok.className = danger ? "btn btn-danger" : "btn";
     ok.textContent = confirmLabel;
     cancel.addEventListener("click", () => { dlg.close(); resolve(false); });
     ok.addEventListener("click", () => { dlg.close(); resolve(true); });
@@ -149,7 +171,8 @@ export function confirmAction(message: string, confirmLabel = "Confirm"): Promis
     dlg.append(p, row);
     document.body.appendChild(dlg);
     dlg.showModal();
-    ok.focus();
+    // Focus the safe choice: Enter must not confirm destruction.
+    cancel.focus();
   });
 }
 
@@ -193,13 +216,45 @@ export function contrastRatio(hexA: string, hexB: string): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
+export interface BrandAccent {
+  /** Merchant colour, as supplied (#rrggbb). */
+  color: string;
+  /** Button text colour that passes WCAG AA on `color`. */
+  onColor: "white" | "black";
+  /** Hover background: color-mix away from the text colour, so
+   * hover contrast is always >= the resting contrast. */
+  hover: string;
+}
+
 /**
- * Merchant brand accent gate (Wave 187): a merchant colour may theme
- * the payer button only when white text on it keeps >= 3:1 contrast
- * (large/bold control text); otherwise null -> platform default.
+ * Merchant brand accent gate (Wave 187, hardened Wave D1 F3).
+ * The payer submit button text is --text-body (0.9375rem/600) =
+ * normal text, so it needs >= 4.5:1 — the old >= 3:1 white-only
+ * gate admitted colours that failed AA, and overwriting the global
+ * --color-brand broke dark mode (navy link text at 1.61:1).
+ * Now: pick black or white text, whichever passes 4.5:1 (one of
+ * them always does: max ratio >= sqrt(21) ~= 4.58), derive hover
+ * with color-mix, and let callers set only the --merchant-* vars
+ * that style the submit button. Platform brand tokens — links,
+ * focus rings, borders — are never overwritten, in either mode.
+ * Returns null for a missing/malformed colour -> platform default.
  */
-export function brandAccent(hex: string | null | undefined): string | null {
+export function brandAccent(hex: string | null | undefined): BrandAccent | null {
   if (!hex || !/^#[0-9a-fA-F]{6}$/.test(hex)) return null;
-  // Pure white has luminance 1: contrast = 1.05 / (lum + 0.05).
-  return 1.05 / (luminanceOf(hex) + 0.05) >= 3 ? hex : null;
+  const lum = luminanceOf(hex);
+  const whiteRatio = 1.05 / (lum + 0.05); // white luminance = 1
+  const blackRatio = (lum + 0.05) / 0.05; // black luminance = 0
+  const onColor = whiteRatio >= blackRatio ? "white" : "black";
+  if (Math.max(whiteRatio, blackRatio) < 4.5) return null;
+  // Darken behind white text, lighten behind black text.
+  const hover = `color-mix(in srgb, ${hex} 85%, ${onColor === "white" ? "black" : "white"})`;
+  return { color: hex, onColor, hover };
+}
+
+/** Apply a gated merchant accent to the payer submit button vars. */
+export function applyBrandAccent(accent: BrandAccent): void {
+  const root = document.documentElement.style;
+  root.setProperty("--merchant-brand", accent.color);
+  root.setProperty("--merchant-on-brand", accent.onColor);
+  root.setProperty("--merchant-brand-hover", accent.hover);
 }

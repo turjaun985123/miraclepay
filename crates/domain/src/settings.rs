@@ -39,6 +39,8 @@ pub struct PlatformSettings {
     /// When `true`, the platform refuses new payments for maintenance.
     pub maintenance_mode: bool,
     /// Public support contact email shown to merchants and customers.
+    /// Empty (the default) means "not configured": payer pages hide
+    /// the support line entirely rather than printing a placeholder.
     pub support_email: String,
     /// FX rates against BDT for reporting conversions (Wave 34;
     /// see `crate::fx`). Defaults to the built-in indicative table.
@@ -58,8 +60,31 @@ impl Default for PlatformSettings {
             webhook_max_attempts: 8,
             checkout_session_minutes: 30,
             maintenance_mode: false,
-            support_email: "support@example.com".to_string(),
+            support_email: String::new(),
             fx_rates: crate::fx::default_rates(),
+        }
+    }
+}
+
+impl PlatformSettings {
+    /// The support email that may be shown on public payer pages.
+    ///
+    /// Returns an empty string when no real address is configured —
+    /// including the historical `support@example.com` placeholder
+    /// that older deployments persisted — so placeholder contact
+    /// info never leaks into production UI (design audit F5).
+    pub fn public_support_email(&self) -> &str {
+        let email = self.support_email.trim();
+        let domain = email.rsplit('@').next().unwrap_or("");
+        if email.is_empty()
+            || matches!(
+                domain.to_ascii_lowercase().as_str(),
+                "example.com" | "example.org" | "example.net"
+            )
+        {
+            ""
+        } else {
+            email
         }
     }
 }
@@ -304,7 +329,22 @@ mod tests {
         assert_eq!(settings.webhook_max_attempts, 8);
         assert_eq!(settings.checkout_session_minutes, 30);
         assert!(!settings.maintenance_mode);
-        assert_eq!(settings.support_email, "support@example.com");
+        assert_eq!(settings.support_email, "");
+    }
+
+    #[test]
+    fn public_support_email_hides_unset_and_placeholder() {
+        let mut settings = PlatformSettings::default();
+        assert_eq!(settings.public_support_email(), "");
+        settings.support_email = "support@example.com".to_string();
+        assert_eq!(settings.public_support_email(), "");
+        settings.support_email = "Help@Example.ORG".to_string();
+        assert_eq!(settings.public_support_email(), "");
+        settings.support_email = " support@miraclepay.example.bd ".to_string();
+        assert_eq!(
+            settings.public_support_email(),
+            "support@miraclepay.example.bd"
+        );
     }
 
     #[test]

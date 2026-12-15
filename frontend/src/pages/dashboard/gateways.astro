@@ -24,7 +24,7 @@ import DashboardNav from "../../components/DashboardNav.astro";
     <header>
       <h1 data-i18n="page_gateways">Gateways</h1>
       <p class="muted">
-        Connect payment gateways for
+        Connect payment gateways for{' '}
         <strong id="merchant-name">your merchant</strong>. Click a gateway to
         configure it — changes apply to checkout immediately.
       </p>
@@ -204,73 +204,73 @@ import DashboardNav from "../../components/DashboardNav.astro";
 
 <style>
   .gateway-grid {
-    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr));
   }
 
-  .gateway-card {
+  :global(.gateway-card) {
     display: grid;
-    gap: 0.625rem;
+    gap: var(--space-2_5);
     align-content: start;
     width: 100%;
     text-align: left;
     font: inherit;
-    color: var(--ink);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    box-shadow: var(--shadow);
-    padding: 1.25rem;
+    color: var(--color-ink);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+    padding: var(--space-5);
     cursor: pointer;
     transition:
       border-color 0.15s ease,
       box-shadow 0.15s ease;
   }
 
-  .gateway-card:hover {
-    border-color: var(--brand);
+  :global(.gateway-card:hover) {
+    border-color: var(--color-brand);
   }
 
-  .gateway-card.selected {
-    border-color: var(--brand);
+  :global(.gateway-card.selected) {
+    border-color: var(--color-brand);
     box-shadow:
-      0 0 0 2px var(--brand-soft),
-      var(--shadow);
+      0 0 0 2px var(--color-brand-soft),
+      var(--shadow-sm);
   }
 
-  .gateway-card .gateway-name {
-    font-size: 1.125rem;
-    font-weight: 650;
+  :global(.gateway-card .gateway-name) {
+    font-size: var(--text-lg);
+    font-weight: 700;
     line-height: 1.25;
   }
 
-  .gateway-card .gateway-badges {
+  :global(.gateway-card .gateway-badges) {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.375rem;
+    gap: var(--space-1_5);
   }
 
   .check-row {
     display: grid;
-    gap: 0.5rem;
+    gap: var(--space-2);
   }
 
   .gw-test-row {
-    margin-top: 1rem;
+    margin-top: var(--space-4);
     align-items: center;
   }
 
   .check {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    font-size: 0.9375rem;
+    gap: var(--space-2);
+    font-size: var(--text-body);
     cursor: pointer;
   }
 
   .check input {
     width: 1rem;
     height: 1rem;
-    accent-color: var(--brand);
+    accent-color: var(--color-brand);
   }
 </style>
 

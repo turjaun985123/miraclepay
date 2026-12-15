@@ -1079,7 +1079,7 @@ pub async fn checkout_details(
         let settings = state.settings.read().await;
         (
             transaction.created_at + chrono::Duration::minutes(settings.checkout_session_minutes),
-            settings.support_email.clone(),
+            settings.public_support_email().to_string(),
         )
     };
     let proof_file_names: Vec<String> = transaction

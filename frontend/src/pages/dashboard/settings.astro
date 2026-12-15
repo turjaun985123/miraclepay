@@ -32,7 +32,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
     </div>
 
     <p id="page-error" class="alert alert-error" role="alert" hidden></p>
-    <p id="page-loading" class="muted">Loading settings…</p>
+    <p id="page-loading" class="muted" role="status" aria-live="polite">Loading settings…</p>
 
     <section id="no-merchant" class="card empty" hidden>
       <p><strong>No merchant yet.</strong></p>
@@ -58,8 +58,8 @@ import DashboardNav from '../../components/DashboardNav.astro';
           <div class="row">
             <input id="brand-color" type="color" value="#0b7a55"
               aria-label="Pick brand colour" />
-            <input id="brand-color-text" class="input mono" type="text"
-              placeholder="#0b7a55" class="w-sm" />
+            <input id="brand-color-text" class="input mono w-sm" type="text"
+              placeholder="#0b7a55" />
           </div>
           <p class="field-hint">Accent colour for your checkout and payment pages, as #rrggbb.</p>
         </div>

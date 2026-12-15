@@ -83,10 +83,13 @@ pub fn is_api_path(path: &str) -> bool {
 /// CSP for API responses: nothing loads, nothing frames.
 const API_CSP: &str = "default-src 'none'; frame-ancestors 'none'";
 /// CSP for the embedded frontend: same-origin assets, inline
-/// script/style (Astro bootstrap), data: images/fonts, API calls
-/// to the same origin only, never framed.
+/// script/style (Astro bootstrap), data:/blob: images (the QR-code
+/// modal renders its code into a blob: URL — Wave D1 F2), data:
+/// fonts, API calls to the same origin only, never framed. No
+/// external origins: the landing page must not load third-party
+/// badge images.
 const STATIC_CSP: &str = "default-src 'self'; script-src 'self' 'unsafe-inline'; \
-style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; \
+style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; \
 connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
 
 pub async fn security_middleware(request: Request, next: Next) -> Response {
@@ -196,6 +199,16 @@ mod tests {
         for web in ["/", "/login/", "/dashboard/", "/_astro/app.js", "/pay/abc"] {
             assert!(!is_api_path(web), "{web} should be a frontend path");
         }
+    }
+
+    #[test]
+    fn static_csp_allows_blob_images_for_qr_modal() {
+        // Wave D1 F2: the payment-links QR modal renders into a
+        // blob: URL; without blob: in img-src the QR image is
+        // blocked and only alt text shows.
+        assert!(STATIC_CSP.contains("img-src 'self' data: blob:"));
+        // No external origins anywhere in the frontend CSP.
+        assert!(!STATIC_CSP.contains("http"));
     }
 
     #[test]

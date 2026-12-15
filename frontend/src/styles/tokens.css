@@ -1,7 +1,31 @@
+/* Hind Siliguri (Bengali subset, OFL-1.1 — licence in
+   public/fonts/OFL-HindSiliguri.txt), self-hosted: no CDN, no
+   Google Fonts. unicode-range limits downloads to pages that
+   actually render Bengali glyphs (design audit F14). */
+@font-face {
+  font-family: "Hind Siliguri"; font-style: normal; font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/hind-siliguri-bengali-400-normal.woff2") format("woff2");
+  unicode-range: U+0951-0952, U+0964-0965, U+0980-09FE, U+200C-200D, U+20B9, U+25CC;
+}
+@font-face {
+  font-family: "Hind Siliguri"; font-style: normal; font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/hind-siliguri-bengali-600-normal.woff2") format("woff2");
+  unicode-range: U+0951-0952, U+0964-0965, U+0980-09FE, U+200C-200D, U+20B9, U+25CC;
+}
+@font-face {
+  font-family: "Hind Siliguri"; font-style: normal; font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/hind-siliguri-bengali-700-normal.woff2") format("woff2");
+  unicode-range: U+0951-0952, U+0964-0965, U+0980-09FE, U+200C-200D, U+20B9, U+25CC;
+}
+
 /* MiraclePay design tokens — Waves 152–157 (DESIGN.md, design-audit/03).
    Three layers: primitives (--p-*, the ONLY hex values in the frontend),
-   semantics (--color-* etc.; dark mode re-points only this layer),
-   and legacy aliases for the pre-token names.
+   semantics (--color-* etc.; dark mode re-points only this layer).
+   Legacy pre-token aliases were removed in Wave D2 (F17); the token
+   lint fails if they return.
    Breakpoints (named constants, px only): --bp-sm 480, --bp-md 640,
    --bp-lg 900, --bp-xl 1120. CSS vars can't drive @media; use the
    literal px values. */
@@ -14,7 +38,7 @@
   --p-amber-700: #b54708; --p-amber-600: #dc6803; --p-amber-400: #fdb022; --p-amber-50: #fffaeb;
   --p-blue-600: #2563eb; --p-blue-300: #84adff; --p-blue-50: #eff6ff;
   --p-gray-950: #0b1220; --p-gray-900: #101828; --p-gray-800: #1d2939; --p-gray-700: #344054;
-  --p-gray-600: #475467; --p-gray-500: #667085; --p-gray-400: #98a2b3; --p-gray-300: #d0d5dd;
+  --p-gray-600: #475467; --p-gray-550: #5f6b7d; --p-gray-500: #667085; --p-gray-400: #98a2b3; --p-gray-300: #d0d5dd;
   --p-gray-200: #e4e7ec; --p-gray-100: #f2f4f7; --p-gray-50: #f6f7fb;
   --p-white: #ffffff; --p-black: #000000;
   --p-dark-brand: #34c98e; --p-dark-brand-hover: #5ed6a5; --p-dark-brand-soft: #0c2b21; --p-dark-on-brand: #06231a;
@@ -26,13 +50,15 @@
   --color-surface-sunken: var(--p-gray-100);
   --color-ink: var(--p-gray-900);
   --color-ink-2: var(--p-gray-700);
-  --color-muted: var(--p-gray-500);
+  --color-muted: var(--p-gray-550); /* ≥4.5:1 on bg/surface/sunken/brand-soft */
   --color-border: var(--p-gray-200);
   --color-border-strong: #7d879c; /* ≥3:1 on surface — control boundaries (WCAG 1.4.11) */
   --color-brand: var(--p-green-600);
   --color-brand-hover: var(--p-green-700);
   --color-brand-soft: var(--p-green-50);
   --color-on-brand: var(--p-white);
+  --color-on-accent: var(--p-white); /* 7.10:1 on accent */
+  --color-on-danger: var(--p-white); /* 4.83:1 on danger */
   --color-accent: var(--p-violet-700); /* marketing only, never interactive */
   --color-danger: var(--p-red-600);
   --color-danger-hover: var(--p-red-700);
@@ -81,18 +107,18 @@
   --z-overlay: 300; --z-modal: 310; --z-toast: 400;
   --target-min: 2.75rem; /* 44px touch target floor */
 
-  /* ── Legacy aliases (one release) ───────────── */
-  --bg: var(--color-bg); --surface: var(--color-surface); --ink: var(--color-ink);
-  --muted: var(--color-muted); --brand: var(--color-brand); --brand-dark: var(--color-brand-hover);
-  --brand-soft: var(--color-brand-soft); --border: var(--color-border);
-  --danger: var(--color-danger); --danger-soft: var(--color-danger-soft);
-  --warning: var(--color-warning); --warning-soft: var(--color-warning-soft);
-  --accent: var(--color-info); --brand-green: var(--color-brand);
-  --radius: var(--radius-lg); --shadow: var(--shadow-sm);
-  --font: var(--font-sans);
+  /* Merchant brand (payer submit button only; JS overrides these
+     three after the ≥4.5:1 on-colour gate in lib/ui.ts). */
+  --merchant-brand: var(--color-brand);
+  --merchant-on-brand: var(--color-on-brand);
+  --merchant-brand-hover: var(--color-brand-hover);
+
 }
 
-/* ── Dark mode: re-point the semantic layer only ── */
+/* ── Dark mode: re-point the semantic layer only ──
+   System dark and manual data-theme="dark" MUST carry identical
+   declarations (manual dark previously missed the shadow tokens);
+   scripts/check-tokens.mjs fails if the two blocks drift. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --color-bg: var(--p-gray-950); --color-surface: var(--p-gray-900);
@@ -101,17 +127,48 @@
     --color-border: var(--p-gray-700); --color-border-strong: var(--p-gray-400);
     --color-brand: var(--p-dark-brand); --color-brand-hover: var(--p-dark-brand-hover);
     --color-brand-soft: var(--p-dark-brand-soft); --color-on-brand: var(--p-dark-on-brand);
-    --color-accent: var(--p-violet-300);
+    --color-accent: var(--p-violet-300); --color-on-accent: var(--p-gray-950);
     --color-danger: var(--p-red-400); --color-danger-hover: var(--p-red-300);
     --color-danger-text: var(--p-red-400); --color-danger-soft: #3a1512;
+    --color-on-danger: var(--p-gray-950);
     --color-warning: var(--p-amber-400); --color-warning-soft: #342605;
     --color-info: var(--p-blue-300); --color-info-soft: #10264d;
     --color-focus: var(--p-dark-brand); --color-overlay: rgb(0 0 0 / 0.64);
+    /* Chart tokens re-pointed for dark (F9): all ≥3:1 on surface —
+       chart-3 was violet-700 at 2.50:1, now violet-300 at 6.52:1. */
+    --color-chart-1: var(--p-dark-brand); --color-chart-2: var(--p-blue-300);
+    --color-chart-3: var(--p-violet-300); --color-chart-4: var(--p-amber-400);
+    --color-chart-5: var(--p-gray-400);
+    --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.4);
     --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4), 0 1px 3px rgb(0 0 0 / 0.4);
     --shadow-md: 0 4px 8px -2px rgb(0 0 0 / 0.4), 0 2px 4px -2px rgb(0 0 0 / 0.4);
     --shadow-lg: 0 10px 25px rgb(0 0 0 / 0.4); --shadow-xl: 0 20px 40px -12px rgb(0 0 0 / 0.5);
   }
 }
+:root[data-theme="dark"] {
+    --color-bg: var(--p-gray-950); --color-surface: var(--p-gray-900);
+    --color-surface-raised: var(--p-gray-800); --color-surface-sunken: var(--p-gray-950);
+    --color-ink: var(--p-gray-100); --color-ink-2: var(--p-gray-300); --color-muted: var(--p-gray-400);
+    --color-border: var(--p-gray-700); --color-border-strong: var(--p-gray-400);
+    --color-brand: var(--p-dark-brand); --color-brand-hover: var(--p-dark-brand-hover);
+    --color-brand-soft: var(--p-dark-brand-soft); --color-on-brand: var(--p-dark-on-brand);
+    --color-accent: var(--p-violet-300); --color-on-accent: var(--p-gray-950);
+    --color-danger: var(--p-red-400); --color-danger-hover: var(--p-red-300);
+    --color-danger-text: var(--p-red-400); --color-danger-soft: #3a1512;
+    --color-on-danger: var(--p-gray-950);
+    --color-warning: var(--p-amber-400); --color-warning-soft: #342605;
+    --color-info: var(--p-blue-300); --color-info-soft: #10264d;
+    --color-focus: var(--p-dark-brand); --color-overlay: rgb(0 0 0 / 0.64);
+    /* Chart tokens re-pointed for dark (F9): all ≥3:1 on surface —
+       chart-3 was violet-700 at 2.50:1, now violet-300 at 6.52:1. */
+    --color-chart-1: var(--p-dark-brand); --color-chart-2: var(--p-blue-300);
+    --color-chart-3: var(--p-violet-300); --color-chart-4: var(--p-amber-400);
+    --color-chart-5: var(--p-gray-400);
+    --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.4);
+    --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4), 0 1px 3px rgb(0 0 0 / 0.4);
+    --shadow-md: 0 4px 8px -2px rgb(0 0 0 / 0.4), 0 2px 4px -2px rgb(0 0 0 / 0.4);
+    --shadow-lg: 0 10px 25px rgb(0 0 0 / 0.4); --shadow-xl: 0 20px 40px -12px rgb(0 0 0 / 0.5);
+  }
 :root[data-theme="dark"] {
   --color-bg: var(--p-gray-950); --color-surface: var(--p-gray-900);
   --color-surface-raised: var(--p-gray-800); --color-surface-sunken: var(--p-gray-950);

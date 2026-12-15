@@ -47,7 +47,7 @@ const faqs = [
 
 const stats = [
   { k: "gateways", value: "29", label: "Gateways built in" },
-  { k: "regions", value: "3", label: "Regions, one checkout" },
+  { k: "regions", value: "6", label: "Gateway groups, one checkout" },
   { k: "cut", value: "0%", label: "Per-transaction cut" },
   { k: "hosted", value: "100%", label: "Self-hosted, your data" },
 ];
@@ -105,6 +105,7 @@ const stats = [
         <div class="verify-row"><Icon name="phone" size={18} /><span data-i18n="landing_vc_sms_row">bKash send-money received · ৳1,250 · TrxID 9HX…</span></div>
         <div class="verify-row verify-ok"><Icon name="check" size={18} /><span><span data-i18n="landing_vc_matched">Matched to payment #1042 —</span> <strong data-i18n="landing_vc_verified_sms">Verified by SMS</strong></span></div>
       </div>
+      <p class="illustration-note muted small" data-i18n="landing_illustration">Illustration — example dashboard with sample figures, not real payment data.</p>
     </section>
 
     <section class="stats container" aria-label="MiraclePay in numbers">
@@ -196,10 +197,10 @@ const stats = [
       <h2 id="open-heading" data-i18n="landing_open_heading">Built in the open</h2>
       <p class="section-sub" data-i18n="landing_open_sub">No testimonials and no invented numbers — the proof is the public repository: every release, CI run, and test is there to check.</p>
       <div class="badge-row">
-        <a href="https://github.com/turjaun985123/miraclepay"><img src="https://img.shields.io/github/stars/turjaun985123/miraclepay" alt="GitHub stars for turjaun985123/miraclepay" loading="lazy" /></a>
-        <a href="https://github.com/turjaun985123/miraclepay/releases"><img src="https://img.shields.io/github/v/release/turjaun985123/miraclepay" alt="Latest GitHub release" loading="lazy" /></a>
-        <a href="https://github.com/turjaun985123/miraclepay/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/turjaun985123/miraclepay/ci.yml?branch=main" alt="CI status" loading="lazy" /></a>
-        <a href="https://github.com/turjaun985123/miraclepay/blob/main/LICENSE"><img src="https://img.shields.io/github/license/turjaun985123/miraclepay" alt="Licence: AGPL-3.0" loading="lazy" /></a>
+        <a class="text-badge" href="https://github.com/turjaun985123/miraclepay" data-i18n="landing_badge_source">GitHub — source code</a>
+        <a class="text-badge" href="https://github.com/turjaun985123/miraclepay/releases" data-i18n="landing_badge_release">Latest release — v0.0.10</a>
+        <a class="text-badge" href="https://github.com/turjaun985123/miraclepay/actions/workflows/ci.yml" data-i18n="landing_badge_ci">CI — GitHub Actions</a>
+        <a class="text-badge" href="https://github.com/turjaun985123/miraclepay/blob/main/LICENSE" data-i18n="landing_badge_licence">Licence — AGPL-3.0</a>
       </div>
       <p class="muted" data-i18n="landing_open_line">980+ Rust tests plus JS and PHP SDK tests, run in CI on every push · AGPL-3.0 · Developed in public on GitHub.</p>
     </section>
@@ -271,7 +272,7 @@ const stats = [
   .dash-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
   .dash-title { font-weight: 700; }
   .dash-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2_5); }
-  .dash-chip { display: grid; gap: var(--space-0_5); padding: var(--space-2_5) var(--space-3); background: var(--color-surface-sunken); border-radius: var(--radius-md); }
+  .dash-chip { display: grid; min-width: 0; overflow-wrap: anywhere; gap: var(--space-0_5); padding: var(--space-2_5) var(--space-3); background: var(--color-surface-sunken); border-radius: var(--radius-md); }
   .dash-chip-label { color: var(--color-muted); font-size: var(--text-sm); font-weight: 600; text-transform: uppercase; letter-spacing: var(--tracking-caps); }
   .dash-rows { list-style: none; margin: 0; padding: 0; display: grid; }
   .dash-row { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) 0; border-bottom: 1px solid var(--color-border); font-size: var(--text-base-sm); }
@@ -285,7 +286,9 @@ const stats = [
   .open-strip { text-align: center; }
   .open-strip .section-sub { margin-inline: auto; }
   .badge-row { display: flex; flex-wrap: wrap; gap: var(--space-3); justify-content: center; margin: var(--space-5) 0 var(--space-3); }
-  .badge-row img { display: block; }
+  .text-badge { display: inline-flex; align-items: center; min-height: var(--target-min); padding: var(--space-2) var(--space-4); border: 1px solid var(--color-border-strong); border-radius: var(--radius-full); background: var(--color-surface); color: var(--color-ink); font-weight: 600; font-size: var(--text-base-sm); }
+  .text-badge:hover { background: var(--color-bg); text-decoration: none; }
+  .illustration-note { margin-top: var(--space-3); }
   .verify-row { display: flex; gap: var(--space-3); align-items: center; color: var(--color-ink-2); font-size: var(--text-body); }
   .verify-ok { color: var(--color-brand-hover); border-top: 1px dashed var(--color-border); padding-top: var(--space-3); }
   .stats { padding-bottom: var(--space-6); }
@@ -294,12 +297,12 @@ const stats = [
   .gateway-group { margin-top: var(--space-5); }
   .gateway-region { font-size: var(--text-base-sm); text-transform: uppercase; letter-spacing: var(--tracking-caps); color: var(--color-muted); margin-bottom: var(--space-2); }
   .chip-row { display: flex; flex-wrap: wrap; gap: var(--space-2_5); margin: 0; padding: 0; list-style: none; }
-  .chip { padding: var(--space-2) var(--space-4); border: 1px solid var(--color-border-strong); border-radius: var(--radius-full); font-weight: 600; background: var(--color-surface); min-height: var(--target-min); display: inline-flex; align-items: center; }
-  .features-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: var(--gap-grid); margin-top: var(--space-6); }
+  .chip { padding: var(--space-1_5) var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-full); font-weight: 500; font-size: var(--text-base-sm); color: var(--color-ink-2); background: var(--color-surface-sunken); display: inline-flex; align-items: center; }
+  .features-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: var(--gap-grid); margin-top: var(--space-6); }
   .feature-icon { display: inline-flex; width: 2.75rem; height: 2.75rem; align-items: center; justify-content: center; border-radius: var(--radius-md); background: var(--color-brand-soft); color: var(--color-brand-hover); margin-bottom: var(--space-3); }
   .feature-card p { color: var(--color-muted); margin: 0; }
-  .how-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: var(--gap-grid); margin-top: var(--space-6); }
-  .step-number { display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; border-radius: var(--radius-full); background: var(--color-accent); color: var(--p-white); font-weight: 700; margin-bottom: var(--space-3); }
+  .how-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: var(--gap-grid); margin-top: var(--space-6); }
+  .step-number { display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; border-radius: var(--radius-full); background: var(--color-accent); color: var(--color-on-accent); font-weight: 700; margin-bottom: var(--space-3); }
   .step-card p { color: var(--color-muted); margin: 0; }
   .pricing-card { text-align: center; padding: var(--space-10); }
   .price-line { margin: var(--space-2) 0 var(--space-4); }

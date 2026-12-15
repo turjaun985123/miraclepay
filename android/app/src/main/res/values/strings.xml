@@ -28,10 +28,8 @@
     <string name="banner_battery_body">Android may delay forwards for hours on this phone.</string>
     <string name="allow_background">Allow background running</string>
     <string name="queue_heading">Queue</string>
-    <string name="queue_clear_title">Queue is clear</string>
     <string name="queue_clear_body">Messages that can\'t be sent yet will appear here.</string>
     <string name="retry_all">Retry all</string>
-    <string name="activity_heading">Activity</string>
     <string name="stat_forwarded">Forwarded</string>
     <string name="stat_failed">Failed</string>
     <string name="stat_filtered">Filtered</string>

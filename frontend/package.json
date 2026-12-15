@@ -9,7 +9,8 @@
     "preview": "astro preview",
     "check": "astro check",
     "check:tokens": "node scripts/check-tokens.mjs",
-    "check:i18n": "node scripts/check-i18n.mjs"
+    "check:i18n": "node scripts/check-i18n.mjs",
+    "check:brand": "node scripts/check-brand-contrast.mjs"
   },
   "dependencies": {
     "astro": "^7.4.13",

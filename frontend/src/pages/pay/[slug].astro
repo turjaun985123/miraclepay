@@ -22,7 +22,7 @@ import Icon from '../../components/Icon.astro';
   <main id="main" class="container pay-page">
     <div class="payer-top">
       <p class="wordmark">MiraclePay</p>
-      <button id="lang-toggle" class="btn btn-small btn-ghost" type="button">বাংলা</button>
+      <button id="lang-toggle" class="btn btn-sm btn-ghost" type="button">বাংলা</button>
     </div>
     <ol class="steps" id="pay-steps" aria-label="Progress">
       <li data-step="1" aria-current="step"><span class="step-dot">1</span><span data-i18n="step_review">Review</span></li>
@@ -30,7 +30,7 @@ import Icon from '../../components/Icon.astro';
       <li data-step="3"><span class="step-dot">3</span><span data-i18n="step_done">Confirmed</span></li>
     </ol>
 
-    <p id="pay-loading" class="card muted" data-i18n="pay_loading">Loading payment link…</p>
+    <p id="pay-loading" class="card muted" data-i18n="pay_loading" role="status" aria-live="polite">Loading payment link…</p>
 
     <section id="pay-error-card" class="card pay-error-card" hidden>
       <h1 data-i18n="pay_error_heading">This payment link can&rsquo;t be used</h1>
@@ -49,6 +49,10 @@ import Icon from '../../components/Icon.astro';
       <p id="pay-brand-message" class="pay-brand-message" hidden></p>
 
       <p id="pay-fixed-amount" class="pay-amount" hidden></p>
+      <p id="pay-fee-row" class="pay-fee-row" hidden>
+        <span data-i18n="gateway_fee">Gateway fee</span>
+        <strong id="pay-fee">—</strong>
+      </p>
 
       <div class="field" id="fx-field" hidden>
         <label class="label" for="fx-currency" data-i18n="fx_display_currency">Display currency</label>
@@ -106,7 +110,7 @@ import Icon from '../../components/Icon.astro';
 
         <!-- Per-gateway steps (Wave 4) + merchant instructions -->
         <div class="field" id="gateway-steps-block" hidden>
-          <p class="label">How to pay</p>
+          <p class="label" data-i18n="co_how_to_pay">How to pay</p>
           <ol id="gateway-steps" class="gateway-steps"></ol>
           <p id="merchant-instructions" class="field-hint" hidden></p>
         </div>
@@ -120,14 +124,14 @@ import Icon from '../../components/Icon.astro';
           <p class="label" id="receiving-label"></p>
           <span class="copy-field" id="receiving-copy" hidden>
             <code class="copy-value" id="receiving-number"></code>
-            <button type="button" class="btn btn-small btn-ghost" id="copy-receiving">Copy</button>
+            <button type="button" class="btn btn-sm btn-ghost" id="copy-receiving" data-i18n="copy">Copy</button>
           </span>
           <p class="field-hint" id="receiving-note" hidden></p>
         </div>
 
         <p id="pay-form-error" class="alert alert-error" role="alert" hidden></p>
 
-        <button id="pay-submit" class="btn pay-submit" type="submit" data-i18n="pay_now">
+        <button id="pay-submit" class="btn btn-merchant pay-submit" type="submit" data-i18n="pay_now">
           Pay now
         </button>
       </form>
@@ -135,18 +139,18 @@ import Icon from '../../components/Icon.astro';
 
     <p class="trust-row">
       <Icon name="lock" size={15} />
-      <span>Secure payment by MiraclePay. Never share your wallet PIN.</span>
+      <span data-i18n="trust_secure_pay">Secure payment by MiraclePay. Never share your wallet PIN.</span>
     </p>
 
     <!-- Trust / recourse (Wave 4) -->
     <section id="trust-block" class="card" hidden>
       <h2 data-i18n="trust_heading">Need help with this payment?</h2>
-      <p class="muted" data-i18n="trust_wrong_number">Paid the wrong number? Contact the merchant first with your transaction ID — if they cannot resolve it, email platform support and a dispute can be opened for the payment.</p>
-      <p class="muted">
-        <span data-i18n="trust_support">Platform support</span>:
-        <a id="support-email" href="#">support@example.com</a>
-        · <a href="/#faq" data-i18n="trust_faq">Read the FAQ</a>
+      <p class="muted" data-i18n="trust_wrong_number">Paid the wrong number? Contact the merchant first with your transaction ID — if they cannot resolve it, a dispute can be opened for the payment.</p>
+      <p class="muted" id="support-line" hidden>
+        <span data-i18n="trust_support">Platform support</span>: 
+        <a id="support-email" href="#"></a>
       </p>
+      <p class="muted"><a href="/#faq" data-i18n="trust_faq">Read the FAQ</a></p>
     </section>
 
     <section id="pay-success" class="card pay-success" hidden>
@@ -157,11 +161,11 @@ import Icon from '../../components/Icon.astro';
       <dl class="pay-details">
         <div>
           <dt data-i18n="pay_transaction_id">Transaction ID</dt>
-          <dd><span class="copy-field"><code class="copy-value" id="success-transaction-id">—</code><button type="button" class="btn btn-small btn-ghost" id="copy-tx">Copy</button></span></dd>
+          <dd><span class="copy-field"><code class="copy-value" id="success-transaction-id">—</code><button type="button" class="btn btn-sm btn-ghost" id="copy-tx" data-i18n="copy">Copy</button></span></dd>
         </div>
         <div>
           <dt data-i18n="pay_reference">Reference</dt>
-          <dd><span class="copy-field"><code class="copy-value" id="success-reference">—</code><button type="button" class="btn btn-small btn-ghost" id="copy-ref2">Copy</button></span></dd>
+          <dd><span class="copy-field"><code class="copy-value" id="success-reference">—</code><button type="button" class="btn btn-sm btn-ghost" id="copy-ref2" data-i18n="copy">Copy</button></span></dd>
         </div>
         <div>
           <dt data-i18n="pay_amount">Amount</dt>
@@ -212,6 +216,11 @@ import Icon from '../../components/Icon.astro';
         Keep your transaction ID and reference until the payment is confirmed.
       </p>
     </section>
+
+    <div class="sticky-summary" id="sticky-summary" hidden>
+      <span class="sticky-amount" id="sticky-amount">—</span>
+      <button type="submit" form="pay-form" class="btn btn-merchant" id="sticky-pay" data-i18n="pay_now">Pay now</button>
+    </div>
   </main>
 </BaseLayout>
 
@@ -220,24 +229,18 @@ import Icon from '../../components/Icon.astro';
     max-width: 560px;
   }
 
-  .brand-line {
-    margin: 0.5rem 0 1rem;
-    font-weight: 700;
-    letter-spacing: 0.02em;
-    color: var(--brand-dark);
-  }
 
   .pay-merchant {
-    margin: 0 0 0.25rem;
-    font-size: 0.875rem;
+    margin: 0 0 var(--space-1);
+    font-size: var(--text-base-sm);
     font-weight: 600;
     letter-spacing: 0.04em;
     text-transform: uppercase;
   }
 
   .pay-amount {
-    margin: 0 0 1.25rem;
-    font-size: 1.75rem;
+    margin: 0 0 var(--space-5);
+    font-size: var(--text-3xl);
     font-weight: 700;
     line-height: 1.15;
   }
@@ -246,37 +249,47 @@ import Icon from '../../components/Icon.astro';
     max-height: 56px;
     max-width: 220px;
     object-fit: contain;
-    margin-bottom: 0.5rem;
+    margin-bottom: var(--space-2);
   }
   .pay-brand-message {
     border-left: 3px solid var(--color-brand);
-    padding-left: 0.6rem;
+    padding-left: var(--space-2_5);
   }
   .gateway-steps {
-    margin: 0.25rem 0 0;
-    padding-left: 1.25rem;
+    margin: var(--space-1) 0 0;
+    padding-left: var(--space-5);
   }
   .pay-submit {
     width: 100%;
-    padding: 0.75rem 1rem;
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .pay-fee-row {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-4);
+    margin: -0.75rem 0 var(--space-5);
+    color: var(--color-muted);
+    font-size: var(--text-base-sm);
+    font-weight: 600;
   }
 
   .pay-details {
     display: grid;
-    gap: 0.75rem;
-    margin: 0 0 1rem;
+    gap: var(--space-3);
+    margin: 0 0 var(--space-4);
   }
 
   .pay-details dt {
-    color: var(--muted);
-    font-size: 0.8125rem;
+    color: var(--color-muted);
+    font-size: var(--text-sm);
     font-weight: 600;
     letter-spacing: 0.04em;
     text-transform: uppercase;
   }
 
   .pay-details dd {
-    margin: 0.125rem 0 0;
+    margin: var(--space-0_5) 0 0;
     overflow-wrap: anywhere;
   }
 </style>
@@ -284,7 +297,7 @@ import Icon from '../../components/Icon.astro';
 <script>
   import { apiFetch, checkoutDetails, formatMoney, payLink, publicLink, submitCheckout, submitProof } from '../../lib/api';
   import { applyI18n, getLang, otherLang, setLang, t, toggleLabel } from '../../lib/i18n';
-  import { brandAccent, clearFieldError, copyText, fieldError } from '../../lib/ui';
+  import { applyBrandAccent, brandAccent, clearFieldError, copyText, fieldError } from '../../lib/ui';
 
   // Bangla/English toggle (Wave 22): static strings swap via
   // data-i18n; strings set below use t() so they follow the choice.
@@ -295,12 +308,8 @@ import Icon from '../../components/Icon.astro';
   langToggle?.addEventListener('click', () => {
     setLang(otherLang(getLang()));
     syncToggle();
-    // The submit button's fixed-amount label is script-set; refresh.
-    if (fixedAmountMinor !== null && submitButton) {
-      submitButton.textContent = t('pay_now_amount', {
-        amount: formatMoney(fixedAmountMinor, currency),
-      });
-    }
+    // Submit/sticky labels and the fee row are script-set; refresh.
+    refreshPayAmounts();
   });
   applyI18n();
   syncToggle();
@@ -328,6 +337,7 @@ import Icon from '../../components/Icon.astro';
     receiving_numbers?: { gateway?: unknown; number?: unknown }[] | null;
     support_email?: string;
     gateway_instructions?: { gateway?: unknown; instructions?: unknown }[] | null;
+    gateway_fees?: { gateway?: unknown; fee_fixed_minor?: unknown; fee_percent_bps?: unknown }[] | null;
     amount_minor?: number | null;
     currency?: string;
     amount?: { amount_minor?: number; currency?: string } | null;
@@ -505,7 +515,7 @@ import Icon from '../../components/Icon.astro';
       input.value = id;
       input.checked = first;
       first = false;
-      input.addEventListener('change', () => { updateReceiving(); renderSteps(); });
+      input.addEventListener('change', () => { updateReceiving(); renderSteps(); refreshPayAmounts(); });
       const nameEl = document.createElement('span');
       nameEl.className = 'gateway-name';
       nameEl.textContent = info.name;
@@ -598,7 +608,7 @@ import Icon from '../../components/Icon.astro';
   });
   // The label/note are script-set, so refresh them when the
   // language toggle flips (its own listener above runs first).
-  langToggle?.addEventListener('click', () => { updateReceiving(); renderSteps(); });
+  langToggle?.addEventListener('click', () => { updateReceiving(); renderSteps(); refreshPayAmounts(); });
   const formErrorEl = document.getElementById('pay-form-error');
   const submitButton = document.getElementById(
     'pay-submit',
@@ -639,6 +649,43 @@ import Icon from '../../components/Icon.astro';
     if (fixedAmountMinor !== null) return fixedAmountMinor;
     const major = Number(amountInput?.value ?? '');
     return Number.isFinite(major) && major > 0 ? Math.round(major * 100) : null;
+  }
+
+  // Gateway fee parity with checkout (Wave D1 F11): the public
+  // link view carries each offered gateway's fee schedule; the
+  // fee row, submit label and sticky amount show base + fee,
+  // using the same rounding as GatewayConfig::fee_for.
+  let gatewayFees = new Map<string, { fixed: number; bps: number }>();
+  function feeMinorFor(baseMinor: number): number {
+    const fee = gatewayFees.get(gatewayValue().trim().toLowerCase());
+    if (!fee) return 0;
+    return fee.fixed + Math.floor((baseMinor * fee.bps + 5000) / 10000);
+  }
+  function refreshPayAmounts(): void {
+    const base = payableMinor();
+    const fee = base !== null ? feeMinorFor(base) : 0;
+    const feeRowEl = document.getElementById('pay-fee-row');
+    const feeEl = document.getElementById('pay-fee');
+    if (feeRowEl && feeEl) {
+      feeRowEl.hidden = !(base !== null && fee > 0);
+      if (base !== null && fee > 0) {
+        feeEl.textContent = t('fee_value', {
+          base: formatMoney(base, currency),
+          fee: formatMoney(fee, currency),
+        });
+      }
+    }
+    const total = base !== null ? base + fee : null;
+    const label = total !== null
+      ? t('pay_now_amount', { amount: formatMoney(total, currency) })
+      : t('pay_now');
+    if (submitButton && !submitButton.disabled) submitButton.textContent = label;
+    const stickyAmountEl = document.getElementById('sticky-amount');
+    const stickyPayEl = document.getElementById('sticky-pay');
+    if (stickyAmountEl) {
+      stickyAmountEl.textContent = total !== null ? formatMoney(total, currency) : '—';
+    }
+    if (stickyPayEl) stickyPayEl.textContent = label;
   }
 
   function updateFxDisplay(): void {
@@ -749,6 +796,15 @@ import Icon from '../../components/Icon.astro';
           if (g && ins) merchantInstructions.set(g, ins);
         }
       }
+      gatewayFees = new Map<string, { fixed: number; bps: number }>();
+      if (Array.isArray(link.gateway_fees)) {
+        for (const entry of link.gateway_fees) {
+          const g = typeof entry?.gateway === 'string' ? entry.gateway.trim().toLowerCase() : '';
+          const fixed = typeof entry?.fee_fixed_minor === 'number' ? Math.max(0, entry.fee_fixed_minor) : 0;
+          const bps = typeof entry?.fee_percent_bps === 'number' ? Math.max(0, entry.fee_percent_bps) : 0;
+          if (g && (fixed > 0 || bps > 0)) gatewayFees.set(g, { fixed, bps });
+        }
+      }
       buildGatewayCards(
         Array.isArray(link.gateways) && link.gateways.length > 0
           ? link.gateways.map((g) => String(g))
@@ -757,12 +813,16 @@ import Icon from '../../components/Icon.astro';
       // Trust block (Wave 4): support email comes from the API.
       const trustEl = document.getElementById('trust-block');
       const supportEl = document.getElementById('support-email') as HTMLAnchorElement | null;
-      if (trustEl && typeof link.support_email === 'string' && link.support_email) {
+      const supportLineEl = document.getElementById('support-line');
+      if (trustEl) trustEl.hidden = false;
+      if (typeof link.support_email === 'string' && link.support_email) {
         if (supportEl) {
           supportEl.textContent = link.support_email;
           supportEl.href = `mailto:${link.support_email}`;
         }
-        trustEl.hidden = false;
+        if (supportLineEl) supportLineEl.hidden = false;
+      } else if (supportLineEl) {
+        supportLineEl.hidden = true;
       }
 
       // Receiving numbers for the offered gateways (v0.0.4):
@@ -812,12 +872,10 @@ import Icon from '../../components/Icon.astro';
           brandMsgEl.textContent = branding.checkout_message;
           brandMsgEl.hidden = false;
         }
+        // Merchant accent (Wave D1 F3): >= 4.5:1 gated, sets only
+        // --merchant-* for the submit button.
         const accent = brandAccent(branding.brand_color);
-        if (accent) {
-          document.documentElement.style.setProperty('--color-brand', accent);
-          document.documentElement.style.setProperty('--brand', accent);
-          if (submitButton) submitButton.style.background = accent;
-        }
+        if (accent) applyBrandAccent(accent);
       }
 
       if (descriptionEl && link.description) {
@@ -831,11 +889,7 @@ import Icon from '../../components/Icon.astro';
           fixedAmountEl.textContent = formatMoney(fixedAmountMinor, currency);
           fixedAmountEl.hidden = false;
         }
-        if (submitButton) {
-          submitButton.textContent = t('pay_now_amount', {
-            amount: formatMoney(fixedAmountMinor, currency),
-          });
-        }
+        refreshPayAmounts();
       } else {
         // Open-amount link: the customer types the amount in major
         // units (e.g. taka); it is converted to minor units on submit.
@@ -858,6 +912,9 @@ import Icon from '../../components/Icon.astro';
 
       if (loadingEl) loadingEl.hidden = true;
       if (cardEl) cardEl.hidden = false;
+      const stickyEl = document.getElementById('sticky-summary');
+      if (stickyEl) stickyEl.hidden = false;
+      refreshPayAmounts();
       void loadFxRates();
     } catch (error) {
       // Inactive, expired, exhausted or unknown links surface here as
@@ -927,6 +984,8 @@ import Icon from '../../components/Icon.astro';
       }
 
       setSteps(3);
+      const stickyEl = document.getElementById('sticky-summary');
+      if (stickyEl) stickyEl.hidden = true;
       if (cardEl) cardEl.hidden = true;
       if (successEl) successEl.hidden = false;
       // Review 180 P0/P1: the success state is a dead end today.
@@ -1018,12 +1077,7 @@ import Icon from '../../components/Icon.astro';
   });
 
   amountInput?.addEventListener('input', () => {
-    if (fixedAmountMinor === null && submitButton) {
-      const minor = payableMinor();
-      submitButton.textContent = minor !== null
-        ? t('pay_now_amount', { amount: formatMoney(minor, currency) })
-        : t('pay_now');
-    }
+    if (fixedAmountMinor === null) refreshPayAmounts();
   });
   phoneInput?.addEventListener('input', () => clearFieldError(phoneInput));
   emailInput?.addEventListener('input', () => clearFieldError(emailInput));

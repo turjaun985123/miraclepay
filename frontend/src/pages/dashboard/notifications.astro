@@ -17,7 +17,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
       <button id="read-all" class="btn btn-ghost" type="button">Mark all read</button>
     </div>
     <p id="page-error" class="alert alert-error" role="alert" hidden></p>
-    <p id="page-loading" class="muted">Loading notifications…</p>
+    <p id="page-loading" class="muted" role="status" aria-live="polite">Loading notifications…</p>
     <section id="empty" class="card empty" hidden>
       <p><strong>No notifications yet.</strong></p>
       <p>Completed payments and refunds will appear here.</p>

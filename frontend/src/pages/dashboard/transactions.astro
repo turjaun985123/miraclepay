@@ -92,7 +92,7 @@ import EmptyState from '../../components/EmptyState.astro';
       </form>
 
       <section class="card">
-        <p id="tx-loading" class="muted" hidden>Loading transactions…</p>
+        <p id="tx-loading" class="muted" hidden role="status" aria-live="polite">Loading transactions…</p>
         <div id="tx-empty" hidden>
           <EmptyState title="No transactions match these filters yet." />
         </div>
@@ -599,6 +599,21 @@ import EmptyState from '../../components/EmptyState.astro';
     txPage = 0;
     void loadTransactions();
   });
+
+  // Live filter (F23): search/gateway debounce, dates on change —
+  // no need to hunt for the Filter button.
+  let filterTimer: number | undefined;
+  const liveFilter = () => {
+    window.clearTimeout(filterTimer);
+    filterTimer = window.setTimeout(() => {
+      txPage = 0;
+      void loadTransactions();
+    }, 300);
+  };
+  searchInput?.addEventListener('input', liveFilter);
+  gatewayInput?.addEventListener('input', liveFilter);
+  fromInput?.addEventListener('change', liveFilter);
+  toInput?.addEventListener('change', liveFilter);
 
   resetButton?.addEventListener('click', () => {
     if (statusSelect) statusSelect.value = 'all';

@@ -219,6 +219,22 @@ pub struct PublicLinkView {
     /// for gateways that set it. Only the instruction TEXT the
     /// merchant wrote for payers crosses — no other config value.
     pub gateway_instructions: Vec<GatewayInstruction>,
+    /// Per-gateway payer fee schedule (Wave D1 F11): only gateways
+    /// whose config charges a fee appear, carrying ONLY the two fee
+    /// numbers the checkout fee row already discloses after
+    /// creation — so the pay page can show the same fee row before
+    /// the payer commits. No other config value crosses.
+    pub gateway_fees: Vec<GatewayFee>,
+}
+
+/// One gateway's payer fee schedule, as exposed on the public pay
+/// page. Mirrors `GatewayConfig::fee_for`: payable = base +
+/// fee_fixed_minor + round(base * fee_percent_bps / 10_000).
+#[derive(Debug, Serialize)]
+pub struct GatewayFee {
+    pub gateway: String,
+    pub fee_fixed_minor: i64,
+    pub fee_percent_bps: u32,
 }
 
 /// One gateway's receiving (merchant / agent) account number, as
@@ -714,7 +730,35 @@ pub async fn public_link(
         Vec::new()
     };
 
-    let support_email = state.settings.read().await.support_email.clone();
+    // Payer fee schedules for the offered gateways (Wave D1 F11),
+    // using the same config selection as payment creation
+    // (`gateway_config_for`: latest config per gateway wins).
+    let gateway_fees: Vec<GatewayFee> = {
+        let all_configs = state.gateway_configs.read().await;
+        match all_configs.get(&link.merchant_id) {
+            Some(configs) => offered
+                .iter()
+                .filter_map(|gateway| {
+                    let config = configs.iter().rev().find(|c| c.gateway == *gateway)?;
+                    let fee_fixed_minor = config.fee_fixed_minor.unwrap_or(0).max(0);
+                    let fee_percent_bps = config.fee_percent_bps.unwrap_or(0);
+                    (fee_fixed_minor > 0 || fee_percent_bps > 0).then(|| GatewayFee {
+                        gateway: gateway.as_str().to_string(),
+                        fee_fixed_minor,
+                        fee_percent_bps,
+                    })
+                })
+                .collect(),
+            None => Vec::new(),
+        }
+    };
+
+    let support_email = state
+        .settings
+        .read()
+        .await
+        .public_support_email()
+        .to_string();
 
     Ok(Json(PublicLinkView {
         title: link.title.clone(),
@@ -729,6 +773,7 @@ pub async fn public_link(
         branding,
         support_email,
         gateway_instructions,
+        gateway_fees,
         recurring: link.is_recurring(),
         recurrence_interval_days: link.recurrence.map(|r| r.interval_days),
         next_due_at: link.next_due_at,

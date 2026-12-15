@@ -157,7 +157,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
         </button>
       </div>
 
-      <p id="list-loading" class="muted">Loading payment links…</p>
+      <p id="list-loading" class="muted" role="status" aria-live="polite">Loading payment links…</p>
       <p id="list-error" class="alert alert-error" role="alert" hidden></p>
       <p id="list-empty" class="empty" hidden>
         No payment links yet. Create your first link above and share it
@@ -184,7 +184,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
     <dialog id="qr-dialog" class="mp-dialog qr-dialog" aria-labelledby="qr-title">
       <h2 id="qr-title" class="u-m0">QR code</h2>
       <p class="small muted">Scan to open the pay page.</p>
-      <p id="qr-loading" class="muted">Loading QR code…</p>
+      <p id="qr-loading" class="muted" role="status" aria-live="polite">Loading QR code…</p>
       <img id="qr-image" alt="QR code for the payment link" width="240" height="240" hidden />
       <p id="qr-url" class="mono small"></p>
       <div class="row qr-actions">
@@ -198,13 +198,13 @@ import DashboardNav from '../../components/DashboardNav.astro';
 <style>
   .form-grid {
     display: grid;
-    gap: 0 1rem;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 0 var(--space-4);
+    grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
   }
 
   .collect-fieldset {
     border: 0;
-    margin: 0 0 1rem;
+    margin: 0 0 var(--space-4);
     padding: 0;
   }
 
@@ -215,45 +215,45 @@ import DashboardNav from '../../components/DashboardNav.astro';
   .check-row {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    padding: 0.25rem 0;
-    font-size: 0.9375rem;
+    gap: var(--space-2);
+    padding: var(--space-1) 0;
+    font-size: var(--text-body);
     cursor: pointer;
   }
 
   .check-row input {
     width: 1rem;
     height: 1rem;
-    accent-color: var(--brand);
+    accent-color: var(--color-brand);
   }
 
   .list-header {
     justify-content: space-between;
-    margin-bottom: 0.5rem;
+    margin-bottom: var(--space-2);
   }
 
   .list-header h2 {
     margin: 0;
   }
 
-  .pay-url {
+  :global(.pay-url) {
     display: inline-block;
     max-width: 320px;
     overflow-wrap: anywhere;
   }
 
-  .link-title {
+  :global(.link-title) {
     font-weight: 600;
   }
 
-  .link-description {
+  :global(.link-description) {
     display: block;
-    margin-top: 0.125rem;
+    margin-top: var(--space-0_5);
   }
 
-  .link-expiry {
+  :global(.link-expiry) {
     display: block;
-    margin-top: 0.125rem;
+    margin-top: var(--space-0_5);
   }
 
   .qr-dialog {
@@ -267,7 +267,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
 
   .qr-actions {
     justify-content: center;
-    margin-top: 0.75rem;
+    margin-top: var(--space-3);
   }
 </style>
 
@@ -285,7 +285,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
     type Merchant,
     type PaymentLink,
   } from '../../lib/api';
-  import { confirmAction, toast, withBusy } from '../../lib/ui';
+  import { confirmAction, skeletonAfter, toast, withBusy } from '../../lib/ui';
 
   // ---------------------------------------------------------------------
   // Auth guard — no stored token, no dashboard.
@@ -649,6 +649,9 @@ import DashboardNav from '../../components/DashboardNav.astro';
     show(listLoading);
     hide(listError);
     hide(listEmpty);
+    const stopSkeleton = listLoading?.parentElement
+      ? skeletonAfter(listLoading.parentElement, 3)
+      : () => {};
     try {
       const links = asArray<PaymentLink>(await listLinks(merchantId));
       renderLinks(links);
@@ -662,6 +665,8 @@ import DashboardNav from '../../components/DashboardNav.astro';
           : 'Could not load your payment links. Please try again.',
       );
       show(listError);
+    } finally {
+      stopSkeleton();
     }
   }
 

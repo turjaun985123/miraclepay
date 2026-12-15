@@ -146,11 +146,28 @@ const STRINGS: Record<string, { en: string; bn: string }> = {
   },
   trust_heading: { en: 'Need help with this payment?', bn: 'এই পেমেন্টে সাহায্য দরকার?' },
   trust_wrong_number: {
-    en: 'Paid the wrong number? Contact the merchant first with your transaction ID — if they cannot resolve it, email platform support and a dispute can be opened for the payment.',
-    bn: 'ভুল নম্বরে পেমেন্ট করেছেন? প্রথমে আপনার ট্রান্স্যাকশন আইডিসহ বিক্রেতার সাথে যোগাযোগ করুন — তারা সমাধান করতে না পারলে প্ল্যাটফর্ম সাপোর্টে ইমেইল করুন; পেমেন্টটির জন্য বিরোধ খোলা যাবে।',
+    en: 'Paid the wrong number? Contact the merchant first with your transaction ID — if they cannot resolve it, a dispute can be opened for the payment.',
+    bn: 'ভুল নম্বরে পেমেন্ট করেছেন? প্রথমে আপনার ট্রান্স্যাকশন আইডিসহ বিক্রেতার সাথে যোগাযোগ করুন — তারা সমাধান করতে না পারলে পেমেন্টটির জন্য বিরোধ খোলা যাবে।',
   },
   trust_support: { en: 'Platform support', bn: 'প্ল্যাটফর্ম সাপোর্ট' },
   trust_faq: { en: 'Read the FAQ', bn: 'FAQ পড়ুন' },
+  // Payer leftovers externalised in Wave D1 (F11).
+  gateway_fee: { en: 'Gateway fee', bn: 'গেটওয়ে ফি' },
+  fee_value: { en: '{base} + {fee} fee', bn: '{base} + {fee} ফি' },
+  copy: { en: 'Copy', bn: 'কপি করুন' },
+  co_choose_how_you_paid: { en: 'Choose how you paid', bn: 'আপনি কীভাবে পেমেন্ট করেছেন তা বেছে নিন' },
+  co_choose_asset: {
+    en: 'Choose the asset you are paying with',
+    bn: 'যে অ্যাসেট দিয়ে পেমেন্ট করছেন তা বেছে নিন',
+  },
+  trust_secure_checkout: {
+    en: 'Secure hosted checkout by MiraclePay. Never share your wallet PIN — you only need the number you paid from and its transaction ID.',
+    bn: 'MiraclePay-এর নিরাপদ হোস্টেড চেকআউট। কখনো আপনার ওয়ালেট PIN শেয়ার করবেন না — শুধু যে নম্বর থেকে পেমেন্ট করেছেন ও তার ট্রান্স্যাকশন আইডি দরকার।',
+  },
+  trust_secure_pay: {
+    en: 'Secure payment by MiraclePay. Never share your wallet PIN.',
+    bn: 'MiraclePay-এর নিরাপদ পেমেন্ট। কখনো আপনার ওয়ালেট PIN শেয়ার করবেন না।',
+  },
   success_proof_heading: {
     en: 'Already sent the money? Add your details',
     bn: 'টাকা পাঠিয়ে দিয়েছেন? আপনার বিবরণ যোগ করুন',
@@ -243,6 +260,19 @@ const STRINGS: Record<string, { en: string; bn: string }> = {
   auth_password: { en: 'Password', bn: 'পাসওয়ার্ড' },
   auth_totp: { en: 'Two-factor code', bn: 'দ্বি-ধাপ কোড' },
   auth_login: { en: 'Log in', bn: 'লগ ইন' },
+  auth_logging_in: { en: 'Logging in…', bn: 'লগ ইন হচ্ছে…' },
+  auth_login_empty: {
+    en: 'Please enter your email and password.',
+    bn: 'অনুগ্রহ করে আপনার ইমেইল ও পাসওয়ার্ড লিখুন।',
+  },
+  auth_login_invalid: {
+    en: 'That email or password is not correct. Please check both and try again.',
+    bn: 'ইমেইল বা পাসওয়ার্ডটি সঠিক নয়। অনুগ্রহ করে দুটোই যাচাই করে আবার চেষ্টা করুন।',
+  },
+  auth_login_failed: {
+    en: 'Login failed. Please check your connection and try again.',
+    bn: 'লগ ইন ব্যর্থ হয়েছে। অনুগ্রহ করে সংযোগ যাচাই করে আবার চেষ্টা করুন।',
+  },
   auth_register: { en: 'Create account', bn: 'অ্যাকাউন্ট তৈরি করুন' },
 
   // Landing page (v0.0.7 — full externalisation; English above is the
@@ -279,7 +309,7 @@ const STRINGS: Record<string, { en: string; bn: string }> = {
   landing_vc_matched: { en: 'Matched to payment #1042 —', bn: 'পেমেন্ট #1042-এর সাথে মিলেছে —' },
   landing_vc_verified_sms: { en: 'Verified by SMS', bn: 'SMS দিয়ে যাচাইকৃত' },
   landing_stat_gateways: { en: 'Gateways built in', bn: 'বিল্ট-ইন গেটওয়ে' },
-  landing_stat_regions: { en: 'Regions, one checkout', bn: 'অঞ্চল, একটাই চেকআউট' },
+  landing_stat_regions: { en: 'Gateway groups, one checkout', bn: 'গেটওয়ে গ্রুপ, একটাই চেকআউট' },
   landing_stat_cut: { en: 'Per-transaction cut', bn: 'প্রতি লেনদেনে কাট' },
   landing_stat_hosted: { en: 'Self-hosted, your data', bn: 'সেলফ-হোস্টেড, আপনার ডেটা' },
   landing_gw_heading: { en: 'One checkout, every wallet', bn: 'একটাই চেকআউট, সব ওয়ালেট' },
@@ -415,6 +445,14 @@ const STRINGS: Record<string, { en: string; bn: string }> = {
     en: 'Open an issue on the GitHub repository — that is the support channel — and check the documentation in the repo (install, operations, API and webhook guides) first; most setup questions are answered there.',
     bn: 'GitHub রিপোজিটরিতে একটি issue খুলুন — এটাই সাপোর্ট চ্যানেল — আর আগে রিপোর ডকুমেন্টেশন (ইনস্টল, অপারেশন, API ও ওয়েবহুক গাইড) দেখে নিন; বেশিরভাগ সেটআপ প্রশ্নের উত্তর সেখানেই আছে।',
   },
+  landing_illustration: {
+    en: 'Illustration — example dashboard with sample figures, not real payment data.',
+    bn: 'চিত্রণ — নমুনা সংখ্যাসহ উদাহরণ ড্যাশবোর্ড, আসল পেমেন্টের তথ্য নয়।',
+  },
+  landing_badge_source: { en: 'GitHub — source code', bn: 'GitHub — সোর্স কোড' },
+  landing_badge_release: { en: 'Latest release — v0.0.10', bn: 'সর্বশেষ রিলিজ — v0.0.10' },
+  landing_badge_ci: { en: 'CI — GitHub Actions', bn: 'CI — GitHub Actions' },
+  landing_badge_licence: { en: 'Licence — AGPL-3.0', bn: 'লাইসেন্স — AGPL-3.0' },
   landing_open_heading: { en: 'Built in the open', bn: 'খোলামেলাভাবে তৈরি' },
   landing_open_sub: {
     en: 'No testimonials and no invented numbers — the proof is the public repository: every release, CI run, and test is there to check.',

@@ -166,7 +166,12 @@ export async function apiFetch<T>(
     } catch {
       // Non-JSON error body; keep the generic status message.
     }
-    throw new Error(message);
+    // Attach the HTTP status so callers can map e.g. a login 401
+    // to a human message instead of showing raw "Unauthorized"
+    // (Wave D1 F7).
+    const error = new Error(message) as Error & { status?: number };
+    error.status = response.status;
+    throw error;
   }
 
   if (response.status === 204) {

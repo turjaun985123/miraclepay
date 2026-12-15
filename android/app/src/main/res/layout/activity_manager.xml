@@ -57,6 +57,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/manager_login_heading"
+                    android:accessibilityHeading="true"
                     android:textAppearance="?attr/textAppearanceTitleMedium" />
 
                 <TextView
@@ -142,6 +143,7 @@
 
                 <TextView
                     android:id="@+id/managerLoginError"
+                    android:accessibilityLiveRegion="polite"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/space_12"
@@ -181,6 +183,7 @@
                     android:id="@+id/managerSignedInText"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:accessibilityHeading="true"
                     android:textAppearance="?attr/textAppearanceTitleMedium"
                     tools:text="Signed in as owner@example.com (admin)" />
 
@@ -189,6 +192,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/section_gap"
                     android:text="@string/manager_summary_heading"
+                    android:accessibilityHeading="true"
                     android:textAppearance="?attr/textAppearanceTitleMedium" />
 
                 <TextView
@@ -238,6 +242,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/section_gap"
                     android:text="@string/manager_transactions_heading"
+                    android:accessibilityHeading="true"
                     android:textAppearance="?attr/textAppearanceTitleMedium" />
 
                 <TextView
@@ -265,6 +270,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/section_gap"
                     android:text="@string/manager_users_heading"
+                    android:accessibilityHeading="true"
                     android:textAppearance="?attr/textAppearanceTitleMedium" />
 
                 <TextView
