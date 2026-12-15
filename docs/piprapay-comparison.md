@@ -481,3 +481,44 @@ tests 22, JS SDK tests 12, Android EN/BN strings 90/90.
 4. In-product WooCommerce/WHMCS behaviour inside a real
    WordPress/WHMCS runtime (modules are stub-tested + live-proofed
    against the real API, not inside WP/WHMCS themselves).
+
+## 14. Function-by-function audit + v0.0.9 (2026-12-15)
+
+The owner's order — "compare end to end, word by word, function by
+function, don't stop until completed" — produced a 389-row function
+matrix (`docs/piprapay-function-matrix.md`), every PipraPay function
+inventoried from public sources only (paraphrased, source-cited;
+piprapay.com still a holding page, their GitHub repo archived
+read-only since 2026-11-09, 332 stars at audit time), each row judged
+against MiraclePay empirically and marked AHEAD / PARITY / BEHIND /
+MISSING / N-A, plus 73 MiraclePay-only AHEAD rows and 4 self-inflicted
+rows. Gap waves then closed rows in three merged, CI-green waves:
+**Wave A** (money/API: per-gateway payer fees + min/max limits,
+customer_name/metadata, return/cancel/per-payment webhook URLs,
+domain whitelist, webhook events 12→17, W8-F1 fix, OpenAPI
+completeness, V2 aliases), **Wave B** (real scheduler — subscription
+billing, settlement auto-run, expiry sweep, notification dispatch;
+notifications inbox + honoured toggles; SMTP settings; team/RBAC
+invite + enforcement; TOTP recovery codes), **Wave C** (Bank Asia /
+EBL / Standard Chartered / City Bank manual gateways, Binance Pay,
+invoice pay-link, recurring payment links, SMMCrowd + Medusa modules,
+WooCommerce HPOS/block checkout, Dart WebView helper). Wave D
+(frontend/Android polish) stopped on a system execution-risk flag in
+its clone despite the owner's recorded go-ahead; its rows stay open
+in the matrix pending a renewed plain-words confirmation for that
+clone — nothing from it is claimed here.
+
+| | AHEAD | PARITY | BEHIND | MISSING | N-A | Total |
+|---|---|---|---|---|---|---|
+| v0.0.8 | 65 | 162 | 92 | 66 | 4 | 389 |
+| After Wave A | 65 | 205 | 79 | 36 | 4 | 389 |
+| **v0.0.9 (A+B+C merged)** | **65** | **237** | **57** | **26** | **4** | **389** |
+
+Final counts for v0.0.9: **989 Rust tests** (CI log sum, main run
+49524000094, twice-verified), **166 API operations / 145 paths**,
+**29 gateways**, webhook catalogue 17 events. The area tally is
+unchanged (**AHEAD 5 · PARITY 4 · BEHIND 1 · MISSING 0**); the single
+BEHIND remains social proof, which cannot be fabricated. Rows still
+open carry their reasons in the matrix (Wave D surfaces, stub-tested
+integrations' real-runtime verification, live provider calls needing
+credentials, distribution accounts, Android runtime hardware).
