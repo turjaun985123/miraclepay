@@ -42,17 +42,82 @@ pub struct CreateChargeReq {
     pub merchant_id: String,
     /// Gateway identifier, e.g. `"bkash"`.
     pub gateway: String,
-    /// Amount in the currency's minor unit.
-    pub amount_minor: i64,
+    /// Amount in the currency's minor unit. Optional when the V2
+    /// `amount` string is supplied instead (v0.0.9 Wave A).
+    #[serde(default)]
+    pub amount_minor: Option<i64>,
+    /// V2 compat (v0.0.9 Wave A): decimal amount as a string
+    /// (`"100.00"`) or number, in major units. Converted to minor
+    /// units (2 decimal places); `amount_minor` wins when both set.
+    #[serde(default)]
+    pub amount: Option<Value>,
     /// ISO 4217 currency code; defaults to `"BDT"`.
     #[serde(default)]
     pub currency: Option<String>,
+    /// Customer's name, when known (v0.0.9 Wave A).
+    #[serde(default)]
+    pub customer_name: Option<String>,
+    /// V2/V3 alias for `customer_name`.
+    #[serde(default)]
+    pub full_name: Option<String>,
     /// Customer's email address, when known.
     pub customer_email: Option<String>,
     /// Customer's phone number, when known.
     pub customer_phone: Option<String>,
+    /// V2 compat (v0.0.9 Wave A): email-or-mobile in one field;
+    /// mapped to email when it contains `@`, else to phone.
+    /// Explicit customer_email/customer_phone win.
+    #[serde(default)]
+    pub email_mobile: Option<String>,
     /// Caller's own reference for this charge.
     pub reference: Option<String>,
+    /// Caller metadata JSON object, size-capped (v0.0.9 Wave A).
+    #[serde(default)]
+    pub metadata: Option<Value>,
+    /// Redirect target after checkout completion (v0.0.9 Wave A).
+    #[serde(default)]
+    pub return_url: Option<String>,
+    /// V2 alias for `return_url`.
+    #[serde(default)]
+    pub redirect_url: Option<String>,
+    /// Redirect target for the checkout cancel path (v0.0.9).
+    #[serde(default)]
+    pub cancel_url: Option<String>,
+    /// Per-payment webhook URL (v0.0.9 Wave A).
+    #[serde(default)]
+    pub webhook_url: Option<String>,
+}
+
+/// Parse a V2 decimal amount (`"100.00"`, `"100"`, `100.5`) into
+/// minor units. At most 2 decimal places; no sign, no exponent,
+/// no thousands separators. `None` when malformed.
+pub fn parse_decimal_amount_minor(value: &Value) -> Option<i64> {
+    let text = match value {
+        Value::String(text) => text.trim().to_string(),
+        Value::Number(number) => number.to_string(),
+        _ => return None,
+    };
+    if text.is_empty() || text.starts_with(['-', '+']) {
+        return None;
+    }
+    let (whole, fraction) = match text.split_once('.') {
+        Some((whole, fraction)) => (whole, fraction),
+        None => (text.as_str(), ""),
+    };
+    if whole.is_empty()
+        || !whole.chars().all(|c| c.is_ascii_digit())
+        || fraction.len() > 2
+        || !fraction.chars().all(|c| c.is_ascii_digit())
+    {
+        return None;
+    }
+    let whole: i64 = whole.parse().ok()?;
+    let fraction_minor: i64 = match fraction.len() {
+        0 => 0,
+        1 => fraction.parse::<i64>().ok()? * 10,
+        _ => fraction.parse().ok()?,
+    };
+    whole.checked_mul(100)?.checked_add(fraction_minor)
 }
 
 /// Body of `POST /charges/:id/refund`.
@@ -66,16 +131,30 @@ pub struct ChargeRefundReq {
 }
 
 /// The flat charge view returned by every charges endpoint.
-fn charge_view(tx: &Transaction) -> Value {
+/// `amount_minor` is the base amount; `total_minor` is the
+/// payable (base + fee - discount). `checkout_url` is absolute
+/// when `PUBLIC_BASE_URL` is configured, else relative.
+fn charge_view(state: &AppState, tx: &Transaction) -> Value {
     json!({
         "id": tx.id,
         "status": tx.status,
-        "checkout_url": format!("/checkout/{}", tx.id),
-        "amount_minor": tx.amount.amount_minor,
+        "checkout_url": state.checkout_url(&tx.id),
+        "amount_minor": tx.effective_base_minor(),
+        "base_amount_minor": tx.effective_base_minor(),
+        "fee_minor": tx.fee_minor,
+        "discount_minor": tx.discount_minor,
+        "total_minor": tx.effective_total_minor(),
         "currency": tx.amount.currency.code(),
         "gateway": tx.gateway,
         "merchant_id": tx.merchant_id,
+        "customer_name": tx.customer_name,
+        "customer_email": tx.customer_email,
+        "customer_phone": tx.customer_phone,
         "reference": tx.reference,
+        "metadata": tx.metadata,
+        "return_url": tx.return_url,
+        "cancel_url": tx.cancel_url,
+        "webhook_url": tx.webhook_url,
         "provider_trx_id": tx.provider_trx_id,
         "created_at": tx.created_at,
     })
@@ -128,24 +207,60 @@ pub async fn create_charge(
     ApiJson(req): ApiJson<CreateChargeReq>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let auth = resolve_caller(&state, auth, &headers, ApiScope::PaymentsWrite).await?;
+    // V2 compat resolution (v0.0.9 Wave A).
+    let amount_minor = match (req.amount_minor, &req.amount) {
+        (Some(minor), _) => minor,
+        (None, Some(amount)) => parse_decimal_amount_minor(amount).ok_or_else(|| {
+            ApiError::CodedBadRequest(
+                "invalid_amount",
+                "amount must be a decimal string like \"100.00\"".to_string(),
+            )
+        })?,
+        (None, None) => {
+            return Err(ApiError::CodedBadRequest(
+                "invalid_amount",
+                "amount_minor or amount is required".to_string(),
+            ))
+        }
+    };
+    let (mut customer_email, mut customer_phone) = (req.customer_email, req.customer_phone);
+    if let Some(email_mobile) = req
+        .email_mobile
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    {
+        if email_mobile.contains('@') {
+            if customer_email.is_none() {
+                customer_email = Some(email_mobile.to_string());
+            }
+        } else if customer_phone.is_none() {
+            customer_phone = Some(email_mobile.to_string());
+        }
+    }
     let (_, body) = create_payment(
         Some(auth),
         HeaderMap::new(),
-        State(state),
+        State(state.clone()),
         ApiJson(CreatePaymentReq {
             merchant_id: req.merchant_id,
             gateway: req.gateway,
-            amount_minor: req.amount_minor,
+            amount_minor,
             currency: req.currency.unwrap_or_else(|| "BDT".to_string()),
-            customer_email: req.customer_email,
-            customer_phone: req.customer_phone,
+            customer_name: req.customer_name.or(req.full_name),
+            customer_email,
+            customer_phone,
             reference: req.reference,
+            metadata: req.metadata,
+            return_url: req.return_url.or(req.redirect_url),
+            cancel_url: req.cancel_url,
+            webhook_url: req.webhook_url,
         }),
     )
     .await?;
     let tx: Transaction = serde_json::from_value(body["transaction"].clone())
         .map_err(|error| ApiError::Internal(format!("charge transaction shape: {error}")))?;
-    Ok((StatusCode::CREATED, Json(charge_view(&tx))))
+    Ok((StatusCode::CREATED, Json(charge_view(&state, &tx))))
 }
 
 /// `GET /charges/:id` — read one of the caller's charges back,
@@ -158,7 +273,7 @@ pub async fn get_charge(
 ) -> Result<Json<Value>, ApiError> {
     let auth = resolve_caller(&state, auth, &headers, ApiScope::PaymentsRead).await?;
     let tx = load_owned_charge(&state, &auth, &id).await?;
-    Ok(Json(charge_view(&tx)))
+    Ok(Json(charge_view(&state, &tx)))
 }
 
 /// `POST /charges/:id/refund` — refund (part of) a charge through

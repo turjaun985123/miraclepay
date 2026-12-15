@@ -174,6 +174,10 @@ mod tests {
             extra: serde_json::Value::Null,
             sandbox: true,
             enabled,
+            fee_fixed_minor: None,
+            fee_percent_bps: None,
+            min_amount_minor: None,
+            max_amount_minor: None,
         }
     }
 

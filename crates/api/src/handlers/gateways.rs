@@ -74,6 +74,14 @@ pub struct GatewayConfigView {
     pub sandbox: bool,
     /// Whether this gateway is enabled for the merchant.
     pub enabled: bool,
+    /// Fixed per-gateway fee added to payable (v0.0.9 Wave A).
+    pub fee_fixed_minor: Option<i64>,
+    /// Percentage per-gateway fee in bps of base (v0.0.9 Wave A).
+    pub fee_percent_bps: Option<u32>,
+    /// Minimum base amount accepted (v0.0.9 Wave A).
+    pub min_amount_minor: Option<i64>,
+    /// Maximum base amount accepted (v0.0.9 Wave A).
+    pub max_amount_minor: Option<i64>,
     /// Whether the merchant's registry reports this gateway as
     /// configured (enabled, with the credentials it needs) and
     /// therefore able to take payments.
@@ -107,6 +115,10 @@ impl GatewayConfigView {
             extra: config.extra.clone(),
             sandbox: config.sandbox,
             enabled: config.enabled,
+            fee_fixed_minor: config.fee_fixed_minor,
+            fee_percent_bps: config.fee_percent_bps,
+            min_amount_minor: config.min_amount_minor,
+            max_amount_minor: config.max_amount_minor,
             configured,
         }
     }
@@ -211,6 +223,9 @@ pub async fn upsert_gateway_config(
     ApiJson(config): ApiJson<GatewayConfig>,
 ) -> Result<Json<GatewayConfigView>, ApiError> {
     ensure_owned_merchant(&state, &auth, &merchant_id).await?;
+    config
+        .validate_fee_limits()
+        .map_err(|message| ApiError::CodedBadRequest("invalid_gateway_fee_limits", message))?;
 
     let gateway = config.gateway;
     {

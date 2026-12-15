@@ -48,7 +48,7 @@ its own event filter, instead of relying on the single legacy
 Management takes a JWT or an API key with the `webhooks_manage`
 scope, and is owner-scoped (other merchants' endpoints are
 invisible). The URL must start with `http://` or `https://`, and
-every entry of `events` must be one of the 12 catalogue types
+every entry of `events` must be one of the 17 catalogue types
 below — anything else is a `400`.
 
 **Fan-out rule:** when an event occurs, one delivery is created
@@ -94,8 +94,13 @@ ids and headline fields of the affected resource.
 
 | Event | When | Payload highlights |
 |---|---|---|
-| `payment.created` | A payment is initiated | transaction_id, gateway, amount_minor, currency, status, reference |
-| `payment.completed` | An SMS verification settles a payment | transaction_id, amount_minor, trx_id |
+| `payment.created` | A payment is initiated | transaction_id, gateway, amount_minor (base), fee_minor, discount_minor, total_minor, currency, status, customer_name/email/phone, metadata, reference |
+| `payment.processing` | A payment enters processing (created via API/invoice, or payer submitted at checkout) | same payment payload |
+| `payment.completed` | A payment settles (SMS/provider/verify/confirm) | same payment payload |
+| `payment.failed` | A provider reports the payment failed (e.g. Stripe `payment_intent.payment_failed`, Razorpay `payment.failed`) | same payment payload + `reason` |
+| `payment.expired` | Checkout expiry sweep expires a stale payment, or provider reports expiry (Stripe `checkout.session.expired`) | same payment payload + `reason` |
+| `payment.cancelled` | Payer cancels at checkout (`POST /api/v1/checkout/{id}/cancel`) | same payment payload + `reason` |
+| `invoice.paid` | An invoice is paid via `POST /api/v1/invoices/{id}/pay` | payment payload + invoice_id, invoice_number |
 | `payment.refunded` | A transaction's refund coverage changes its status | transaction_id, refunds_cover_full_amount |
 | `refund.succeeded` | A refund is settled as succeeded | refund_id, transaction_id, amount_minor |
 | `refund.failed` | A refund is settled as failed | refund_id, transaction_id |
@@ -110,6 +115,18 @@ ids and headline fields of the affected resource.
 Events added in Wave 32: the four `subscription.*` events and
 `settlement.paid` — before this wave those actions were only
 audit-logged and never reached merchants' endpoints.
+
+**Per-payment webhook URL (v0.0.9 Wave A):** a charge/payment may
+carry `webhook_url`; that URL receives the payment's events **in
+addition to** subscribed endpoints (deduped by URL), signed the
+same way (platform-derived secret, like legacy deliveries).
+
+**Payment payload money fields (v0.0.9 Wave A):** `amount_minor`
+and `base_amount_minor` are the base amount, `fee_minor` the
+per-gateway fee added to the payable, `discount_minor` any
+discount (0 unless an invoice recorded one), and `total_minor`
+the payable total the payer actually sends
+(`total = base + fee - discount`).
 
 ## Testing
 

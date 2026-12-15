@@ -319,6 +319,16 @@ export interface CheckoutDetails {
   crypto_asset?: string | null;
   /** Receiving address of the selected crypto asset ONLY. */
   crypto_address?: string | null;
+  /** Fee breakdown (v0.0.9): amount_minor/total is payable. */
+  base_amount_minor?: number;
+  fee_minor?: number;
+  discount_minor?: number;
+  total_minor?: number;
+  has_return_url?: boolean;
+  has_cancel_url?: boolean;
+  /** Signed merchant redirect for the current terminal state. */
+  return_redirect_url?: string | null;
+  cancel_redirect_url?: string | null;
   [key: string]: unknown;
 }
 
@@ -615,6 +625,8 @@ export interface MerchantSettings {
   payout_schedule?: string | null;
   /** Day for weekly (1..=7) or monthly (1..=28) payout schedules. */
   payout_day?: number | null;
+  /** Domain whitelist for return/cancel/webhook URLs (v0.0.9). */
+  allowed_domains?: string[];
   [key: string]: unknown;
 }
 
@@ -771,6 +783,17 @@ export function submitCheckout(
  *  screenshot; the platform stores the reference, not the bytes.
  *  Public, like the other checkout calls; the transaction must
  *  still be pending or processing. */
+/** Cancel a pending/processing checkout (v0.0.9 Wave A). */
+export function cancelCheckout(
+  id: string,
+): Promise<{ status: string; cancel_redirect_url?: string | null }> {
+  return apiFetch(`/api/v1/checkout/${encodeURIComponent(id)}/cancel`, {
+    method: 'POST',
+    auth: false,
+    body: jsonBody({}),
+  });
+}
+
 export function submitProof(
   id: string,
   data: { name: string; url: string },

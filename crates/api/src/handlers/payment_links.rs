@@ -668,6 +668,46 @@ pub async fn pay_link(
     let host_merchant = crate::custom_domain::host_merchant(&state, &headers).await;
     let now = Utc::now();
 
+    // v0.0.9 Wave A: peek the link to enforce gateway limits
+    // BEFORE a use is recorded, so a limit rejection never
+    // consumes a link use. Missing/unusable links fall through
+    // to the write-lock path's existing 404.
+    {
+        let peek = {
+            let links = state.payment_links.read().await;
+            links
+                .values()
+                .find(|link| link.slug == slug)
+                .filter(|link| link.is_usable(now))
+                .and_then(|link| {
+                    let base = match link.amount {
+                        Some(fixed) => Some(fixed.amount_minor),
+                        None => req.amount_minor.filter(|v| *v > 0),
+                    }?;
+                    Some((link.merchant_id.clone(), base))
+                })
+        };
+        if let Some((peek_merchant, base_minor)) = peek {
+            if host_merchant
+                .as_deref()
+                .is_none_or(|owner| owner == peek_merchant)
+            {
+                let config = match GatewayId::from_str(&req.gateway) {
+                    Some(gateway_id) => {
+                        super::payments::gateway_config_for(&state, &peek_merchant, gateway_id)
+                            .await
+                    }
+                    None => None,
+                };
+                super::payments::check_gateway_limits(
+                    config.as_ref(),
+                    req.gateway.trim(),
+                    base_minor,
+                )?;
+            }
+        }
+    }
+
     // Resolve everything the transaction needs while holding the
     // write lock, record the use, then release the lock before
     // touching the transactions map.
@@ -706,6 +746,21 @@ pub async fn pay_link(
         (link.merchant_id.clone(), amount)
     };
 
+    // v0.0.9 Wave A: per-gateway fee at checkout creation
+    // (limits were enforced on the peek above).
+    let gateway_config = match GatewayId::from_str(&req.gateway) {
+        Some(gateway_id) => {
+            super::payments::gateway_config_for(&state, &merchant_id, gateway_id).await
+        }
+        None => None,
+    };
+    let fee_minor = gateway_config
+        .as_ref()
+        .map(|config| config.fee_for(amount.amount_minor))
+        .unwrap_or(0);
+    let base_amount_minor = amount.amount_minor;
+    let total_minor = base_amount_minor.saturating_add(fee_minor);
+    let amount = Money::new(total_minor, amount.currency);
     let id = transaction_id();
     let transaction = Transaction {
         id: id.clone(),
@@ -713,12 +768,20 @@ pub async fn pay_link(
         gateway: req.gateway.clone(),
         amount,
         status: TxStatus::Pending,
+        customer_name: None,
         customer_email: req.customer_email.clone(),
         customer_phone: req.customer_phone.clone(),
         provider_trx_id: None,
         sender_number: None,
         reference: Some(slug.clone()),
         metadata: serde_json::json!({ "payment_link_slug": slug }),
+        base_amount_minor,
+        fee_minor,
+        discount_minor: 0,
+        total_minor,
+        return_url: None,
+        cancel_url: None,
+        webhook_url: None,
         proof_files: Vec::new(),
         proof_submitted_at: None,
         created_at: now,
@@ -739,17 +802,10 @@ pub async fn pay_link(
             id: miraclepay_domain::ids::webhook_event_id(),
             merchant_id: transaction.merchant_id.clone(),
             event_type: "payment.created".to_string(),
-            payload: serde_json::json!({
-                "transaction_id": transaction.id,
-                "merchant_id": transaction.merchant_id,
-                "gateway": transaction.gateway,
-                "amount_minor": transaction.amount.amount_minor,
-                "currency": transaction.amount.currency.code(),
-                "status": transaction.status,
-                "provider_trx_id": transaction.provider_trx_id,
-                "reference": transaction.reference,
-                "via": "payment_link",
-            }),
+            payload: AppState::tx_webhook_payload(
+                &transaction,
+                serde_json::json!({ "via": "payment_link" }),
+            ),
             created_at: Utc::now(),
         })
         .await;

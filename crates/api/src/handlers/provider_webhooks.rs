@@ -173,13 +173,7 @@ pub async fn settle_by_reference(
         state,
         &settled.merchant_id,
         "payment.completed",
-        json!({
-            "transaction_id": settled.id,
-            "amount_minor": settled.amount.amount_minor,
-            "currency": settled.amount.currency.to_string(),
-            "reference": settled.reference,
-            "provider_trx_id": settled.provider_trx_id,
-        }),
+        crate::state::AppState::tx_webhook_payload(&settled, json!({})),
     )
     .await;
     let event_id = miraclepay_domain::ids::webhook_event_id();
@@ -221,6 +215,30 @@ pub async fn stripe_webhook(
     let event: Value = serde_json::from_str(&body)
         .map_err(|_| ApiError::BadRequest("stripe webhook: invalid JSON".to_string()))?;
     let mut settled = None;
+    // v0.0.9 Wave A: provider failure/expiry signals transition
+    // the payment and emit payment.failed / payment.expired.
+    match event["type"].as_str() {
+        Some("payment_intent.payment_failed") | Some("checkout.session.expired") => {
+            let object = &event["data"]["object"];
+            let reference = object["client_reference_id"]
+                .as_str()
+                .or_else(|| object["metadata"]["reference"].as_str())
+                .or_else(|| object["id"].as_str());
+            if let Some(reference) = reference {
+                let to = if event["type"] == "checkout.session.expired" {
+                    TxStatus::Expired
+                } else {
+                    TxStatus::Failed
+                };
+                if let Some(tx_id) = find_open_by_reference(&state, reference).await {
+                    state
+                        .transition_payment_terminal(&tx_id, to, "provider_reported")
+                        .await;
+                }
+            }
+        }
+        _ => {}
+    }
     if event["type"] == "checkout.session.completed" {
         let object = &event["data"]["object"];
         let reference = object["client_reference_id"]
@@ -327,12 +345,45 @@ pub async fn razorpay_webhook(
                 .await;
             }
         }
+        Some("payment.failed") => {
+            // v0.0.9 Wave A: provider-reported failure.
+            let entity = &event["payload"]["payment"]["entity"];
+            let reference = entity["notes"]["reference"]
+                .as_str()
+                .or_else(|| entity["order_id"].as_str())
+                .or_else(|| entity["id"].as_str());
+            if let Some(reference) = reference {
+                if let Some(tx_id) = find_open_by_reference(&state, reference).await {
+                    state
+                        .transition_payment_terminal(&tx_id, TxStatus::Failed, "provider_reported")
+                        .await;
+                }
+            }
+        }
         _ => {}
     }
     Ok((
         StatusCode::OK,
         Json(json!({"received": true, "settled": settled})),
     ))
+}
+
+/// Find an open (Pending/Processing) transaction id by reference /
+/// id / provider trx id — the lookup half of `settle_by_reference`
+/// for failure-class transitions (v0.0.9 Wave A).
+pub async fn find_open_by_reference(state: &AppState, reference: &str) -> Option<String> {
+    state
+        .transactions
+        .read()
+        .await
+        .values()
+        .find(|tx| {
+            (tx.reference.as_deref() == Some(reference)
+                || tx.id == reference
+                || tx.provider_trx_id.as_deref() == Some(reference))
+                && matches!(tx.status, TxStatus::Pending | TxStatus::Processing)
+        })
+        .map(|tx| tx.id.clone())
 }
 
 /// Parse an `application/x-www-form-urlencoded` body into
@@ -1564,12 +1615,20 @@ mod tests {
                 miraclepay_domain::money::Currency::USD,
             ),
             status: TxStatus::Processing,
+            customer_name: None,
             customer_email: None,
             customer_phone: None,
             sender_number: None,
             provider_trx_id: None,
             reference: Some("ref-42".to_string()),
             metadata: serde_json::Value::Null,
+            base_amount_minor: 0,
+            fee_minor: 0,
+            discount_minor: 0,
+            total_minor: 0,
+            return_url: None,
+            cancel_url: None,
+            webhook_url: None,
             proof_files: Vec::new(),
             proof_submitted_at: None,
             created_at: Utc::now(),

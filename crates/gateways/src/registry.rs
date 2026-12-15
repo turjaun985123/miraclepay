@@ -45,6 +45,16 @@ impl GatewayRegistry {
         self.gateways.insert(gw.id(), gw);
     }
 
+    /// Consume the registry into its adapters (canonical order),
+    /// for overlaying one registry onto another (v0.0.9 W8-F1).
+    pub fn into_gateways(self) -> Vec<Arc<dyn PaymentGateway>> {
+        let mut gateways = self.gateways;
+        GatewayId::all()
+            .iter()
+            .filter_map(|id| gateways.remove(id))
+            .collect()
+    }
+
     /// Look up the gateway registered under `id`, if any.
     pub fn get(&self, id: GatewayId) -> Option<Arc<dyn PaymentGateway>> {
         self.gateways.get(&id).cloned()
@@ -253,6 +263,10 @@ mod tests {
             extra: serde_json::Value::Null,
             sandbox: false,
             enabled: true,
+            fee_fixed_minor: None,
+            fee_percent_bps: None,
+            min_amount_minor: None,
+            max_amount_minor: None,
         }
     }
 

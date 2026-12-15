@@ -27,6 +27,27 @@ const ROUTES: &[(&str, &[&str], &str, &str, bool)] = &[
         false,
     ),
     (
+        "/health/live",
+        &["get"],
+        "Liveness probe (process up)",
+        "System",
+        false,
+    ),
+    (
+        "/health/ready",
+        &["get"],
+        "Readiness probe (dependencies reachable; 503 when not)",
+        "System",
+        false,
+    ),
+    (
+        "/openapi.json",
+        &["get"],
+        "This OpenAPI document",
+        "System",
+        false,
+    ),
+    (
         "/metrics",
         &["get"],
         "Prometheus metrics exposition",
@@ -254,6 +275,13 @@ const ROUTES: &[(&str, &[&str], &str, &str, bool)] = &[
         "/api/v1/checkout/{id}/proof",
         &["post"],
         "Attach a payment-proof file reference to a checkout (public, pending/processing only)",
+        "Payments",
+        false,
+    ),
+    (
+        "/api/v1/checkout/{id}/cancel",
+        &["post"],
+        "Cancel a checkout payment (public, pending/processing only; signed cancel redirect)",
         "Payments",
         false,
     ),
@@ -693,6 +721,27 @@ const ROUTES: &[(&str, &[&str], &str, &str, bool)] = &[
         false,
     ),
     (
+        "/api/v1/webhooks/razorpay",
+        &["post"],
+        "Razorpay webhook receiver (HMAC signature-verified)",
+        "Provider webhooks",
+        false,
+    ),
+    (
+        "/api/v1/webhooks/sslcommerz",
+        &["post"],
+        "SSLCommerz IPN receiver (re-validated server-to-server before settling)",
+        "Provider webhooks",
+        false,
+    ),
+    (
+        "/api/v1/sms/recent",
+        &["get"],
+        "Caller's recent SMS ingest log + last parsed balance per gateway",
+        "SMS",
+        true,
+    ),
+    (
         "/api/v1/callbacks/bkash",
         &["post"],
         "bKash tokenized callback (execute-verified)",
@@ -1122,7 +1171,7 @@ mod tests {
         // PUT /merchants/{id}/custom-domain.
         // If you add a route, add it to ROUTES above and update
         // this number.
-        assert_eq!(operation_count(), 142);
+        assert_eq!(operation_count(), 149);
     }
 
     #[test]
