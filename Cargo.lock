@@ -1533,10 +1533,12 @@ version = "0.0.8"
 dependencies = [
  "async-trait",
  "chrono",
+ "hmac",
  "miraclepay-domain",
  "reqwest",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "thiserror 2.0.21",
  "tokio",
 ]

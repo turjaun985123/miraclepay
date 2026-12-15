@@ -293,6 +293,9 @@ async fn expired_link_is_not_payable_and_past_expiry_is_rejected() {
         uses: 0,
         active: true,
         expires_at: Some(Utc::now() - Duration::minutes(5)),
+        recurrence: None,
+        cycles_completed: 0,
+        next_due_at: None,
         created_at: Utc::now() - Duration::days(2),
     };
     state

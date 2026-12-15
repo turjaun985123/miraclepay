@@ -10,6 +10,7 @@
 pub mod aamarpay;
 pub mod bd_banks;
 pub mod bd_wallets;
+pub mod binance_pay;
 pub mod bkash;
 pub mod bkash_tokenized;
 pub mod crypto;

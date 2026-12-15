@@ -3,11 +3,13 @@
 **Version:** 0.0.8 (API crate version; the in-app update check in
 Challenge Wave 8 compares this version against the latest GitHub
 release)
-**Operations:** 149 OpenAPI operations, counted from
+**Operations:** 166 OpenAPI operations, counted from
 `operation_count()` in `crates/api/src/openapi.rs` (v0.0.9 Wave A
-documented the six previously-undocumented routed operations —
-health probes, `/openapi.json`, SMS recent, Razorpay/SSLCommerz
-receivers — and added `POST /api/v1/checkout/{id}/cancel`).
+documented the six previously-undocumented routed operations and
+added `POST /api/v1/checkout/{id}/cancel`; Wave B added thirteen
+team/inbox/SMTP/scheduler/recovery operations; Wave C added the
+Binance Pay receiver, the tokenised invoice pay link and
+recurring-link instances).
 The canonical, always-current catalogue is the OpenAPI document
 itself, served at `GET /openapi.json`; this document describes the
 conventions (auth, money, errors, versioning) around it.
@@ -232,7 +234,7 @@ at it for management tasks; use the default host for those.
 
 ### 4.4 Gateways
 
-Gateway IDs are lowercase strings: `bkash`, `nagad`, `rocket`, `upay`, `surecash`, `cellfin`, `tap`, `okwallet` (BD wallets); `ibbl`, `dbblbank`, `bracbank`, `agrani` (BD banks); `sslcommerz`, `aamarpay` (BD aggregators); `upi`, `paytm`, `phonepe`, `razorpay` (IN); `easypaisa`, `jazzcash` (PK); `stripe`, `paypal`, `crypto`, `manual` (GLOBAL) — 24 gateways in total. Note: bare `dbbl` is **not** a gateway ID — it is the Rocket SMS sender alias; the DBBL bank-transfer gateway is `dbblbank`.
+Gateway IDs are lowercase strings: `bkash`, `nagad`, `rocket`, `upay`, `surecash`, `cellfin`, `tap`, `okwallet` (BD wallets); `ibbl`, `dbblbank`, `bracbank`, `agrani`, `bankasia`, `ebl`, `standardchartered`, `citybank` (BD banks, manual transfer); `sslcommerz`, `aamarpay` (BD aggregators); `upi`, `paytm`, `phonepe`, `razorpay` (IN); `easypaisa`, `jazzcash` (PK); `stripe`, `paypal`, `binancepay`, `crypto`, `manual` (GLOBAL) — 29 gateways in total. Note: bare `dbbl` is **not** a gateway ID — it is the Rocket SMS sender alias; the DBBL bank-transfer gateway is `dbblbank`.
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
@@ -266,7 +268,8 @@ The PipraPay-style flow: create a charge, redirect the payer to its `checkout_ur
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| POST | `/api/v1/payment-links` | JWT | Create a payment link for a merchant the caller owns. **Required body fields:** `merchant_id`, `title`, `currency`, `collect_phone` (boolean), `collect_email` (boolean); `amount_minor` fixes the amount (omit for an open-amount link), `description`, `max_uses`, `expires_at`/`expires_in_hours` are optional. The title is slugified into the public slug. |
+| POST | `/api/v1/payment-links` | JWT | Create a payment link for a merchant the caller owns. **Required body fields:** `merchant_id`, `title`, `currency`, `collect_phone` (boolean), `collect_email` (boolean); `amount_minor` fixes the amount (omit for an open-amount link), `description`, `max_uses`, `expires_at`/`expires_in_hours` are optional. The title is slugified into the public slug. **Recurring links (v0.0.9 Wave C):** `recurrence_interval_days` (1–366) + optional `recurrence_max_cycles` make the link recurring — requires a fixed `amount_minor`; each payment settles one cycle and the next payable instance falls due one interval later (paying early keeps the schedule, paying late re-anchors); the link exhausts at the cycle cap. The public view carries `recurring`, `recurrence_interval_days`, `next_due_at`. |
+| GET | `/api/v1/payment-links/{id}/instances` | JWT | Derived payable instances of a recurring link (v0.0.9 Wave C): `[{cycle, due_at, status}]` with status `paid` / `due` / `upcoming`; empty for a one-off link. Owner-scoped. |
 | GET | `/api/v1/payment-links` | JWT | List payment links; optional `merchant_id` filter. |
 | GET | `/api/v1/payment-links/{id}` | JWT | Get one payment link. |
 | POST | `/api/v1/payment-links/{id}/deactivate` | JWT | Deactivate a payment link so its public page no longer accepts payment. |
@@ -310,6 +313,8 @@ Invoice statuses: `draft`, `sent`, `paid`, `overdue`, `cancelled`, `void`.
 | POST | `/api/v1/invoices/{id}/send` | JWT or API key (`invoices_write`) | Mark an invoice as sent to the customer. |
 | POST | `/api/v1/invoices/{id}/pay` | Public (or API key `invoices_write` / JWT when a credential is presented) | Pay an invoice. Body: `{gateway, sender_number?}` — for example `gateway: "bkash"`. Returns `{transaction_id, invoice_id}`. Stays public with no credential because the payer is the merchant's customer; a presented credential must be valid and carry `invoices_write`. |
 | POST | `/api/v1/invoices/{id}/cancel` | JWT or API key (`invoices_write`) | Cancel an invoice (rejected with `409` if it is already paid). |
+| GET | `/api/v1/invoices/public/{token}` | Public | Tokenised invoice pay link (v0.0.9 Wave C): payer-safe view (number, merchant name, line items, totals, `payable`, offered gateway ids — no invoice/merchant id, customer email, or token). Every invoice mints an unguessable `pay_token` at creation (responses carry `pay_url_path`); the send email and the PDF embed the absolute pay URL. Draft invoices and unknown tokens are the same `404`. |
+| POST | `/api/v1/invoices/public/{token}/pay` | Public | Pay through the tokenised pay link; body and semantics exactly as `POST /api/v1/invoices/{id}/pay`. |
 
 ### 4.8 Transactions & Refunds
 

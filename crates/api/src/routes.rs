@@ -237,6 +237,11 @@ pub fn build_router(state: AppState) -> Router {
             post(payment_links::create_link).get(payment_links::list_links),
         )
         .route("/api/v1/payment-links/:id", get(payment_links::get_link))
+        // v0.0.9 Wave C: derived instances of a recurring link.
+        .route(
+            "/api/v1/payment-links/:id/instances",
+            get(payment_links::link_instances),
+        )
         .route(
             "/api/v1/payment-links/:id/deactivate",
             post(payment_links::deactivate_link),
@@ -276,6 +281,16 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/invoices/:id/pdf", get(invoices::get_invoice_pdf))
         .route("/api/v1/invoices/:id/send", post(invoices::send_invoice))
         .route("/api/v1/invoices/:id/pay", post(invoices::pay_invoice))
+        // v0.0.9 Wave C: tokenised public invoice pay link. The
+        // token is the capability; draft invoices stay invisible.
+        .route(
+            "/api/v1/invoices/public/:token",
+            get(invoices::public_invoice),
+        )
+        .route(
+            "/api/v1/invoices/public/:token/pay",
+            post(invoices::pay_public_invoice),
+        )
         .route(
             "/api/v1/invoices/:id/cancel",
             post(invoices::cancel_invoice),
@@ -471,6 +486,12 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/webhooks/phonepe",
             post(provider_webhooks::phonepe_webhook),
+        )
+        // v0.0.9 Wave C receiver: Binance Pay (HMAC-SHA512-signed
+        // webhook + server-to-server order-query re-validation).
+        .route(
+            "/api/v1/webhooks/binancepay",
+            post(provider_webhooks::binance_pay_webhook),
         )
         .route("/api/v1/sms/recent", get(sms::recent_sms))
         .route(

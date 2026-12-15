@@ -1,4 +1,4 @@
-# Gateway setup — all 24 gateways
+# Gateway setup — all 29 gateways
 
 Every gateway is configured in the same place —
 **Dashboard → Gateways**, click the gateway's card — and every
@@ -116,6 +116,27 @@ instruction template is bank-specific.
 - **Fields:** `merchant_number` = account number.
 - **Verification:** Manual only; no distinct native SMS marker.
 
+### Bank Asia (`bankasia`)
+- **Fields:** `merchant_number` = account number.
+- **Verification:** Manual only (v0.0.9 Wave C); no distinct
+  native SMS marker — the payer submits the transfer reference /
+  proof at checkout and the merchant confirms.
+
+### EBL (`ebl`) — Eastern Bank
+- **Fields:** `merchant_number` = account number.
+- **Verification:** Manual only (v0.0.9 Wave C), same pattern
+  as Bank Asia.
+
+### Standard Chartered (`standardchartered`)
+- **Fields:** `merchant_number` = account number.
+- **Verification:** Manual only (v0.0.9 Wave C), same pattern
+  as Bank Asia.
+
+### City Bank (`citybank`)
+- **Fields:** `merchant_number` = account number.
+- **Verification:** Manual only (v0.0.9 Wave C), same pattern
+  as Bank Asia.
+
 ### SSLCommerz (`sslcommerz`)
 - **Fields:** `api_key` = store id, `api_secret` = store password,
   `sandbox` picks the sandbox vs live host.
@@ -220,6 +241,30 @@ rejected by the adapter.
 - **Sandbox:** tick Sandbox (default host
   `api-m.sandbox.paypal.com`) with sandbox-app credentials;
   untick for live.
+
+### Binance Pay (`binancepay`) — hosted crypto checkout
+- **Fields:** `api_key` = Binance Pay API key, `api_secret` =
+  Binance Pay API secret. Both required; optional
+  `extra.api_base` overrides the API base URL (otherwise
+  `bpay.binanceapi.com`). The secret only signs requests /
+  verifies webhooks — it is never sent to Binance or shown to
+  payers.
+- **Verification:** API — order creation redirects the payer to
+  Binance's hosted checkout; the webhook
+  (`POST /api/v1/webhooks/binancepay`) must carry a valid
+  `BinancePay-Signature` (HMAC-SHA512) AND the order is
+  re-queried server-to-server, settling only on `PAID` with
+  matching trade number and amount. Without credentials the
+  gateway is honestly not configured and the webhook answers
+  503 — nothing ever fakes success. Refunds are manual
+  (Binance merchant panel).
+- **Custody note:** funds settled through Binance Pay sit with
+  Binance until you withdraw them — unlike the manual `crypto`
+  rail below, where payers send directly to your own addresses.
+  Choosing Binance Pay is a provider-account/custody decision.
+- **Sandbox:** Binance Pay has no public sandbox host in this
+  integration; test with a small live amount or point
+  `extra.api_base` at a mock.
 
 ### Crypto (`crypto`) — manual BTC / USDT
 - **Fields:** per-asset receiving addresses, stored as

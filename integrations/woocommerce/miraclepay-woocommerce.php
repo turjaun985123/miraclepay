@@ -11,6 +11,13 @@ declare(strict_types=1);
  * License:           AGPL-3.0
  * Requires PHP:      8.1
  * WC requires at least: 7.0
+ * WC tested up to:   9.0
+ *
+ * HPOS (custom order tables) and Cart/Checkout Blocks
+ * compatibility are declared on `before_woocommerce_init`
+ * (v0.0.9 Wave C), and the block checkout gets a registered
+ * payment method (`assets/js/blocks.js`) driving the same
+ * hosted-redirect flow as the classic checkout.
  *
  * Clean-room module written from the public WooCommerce payment
  * gateway conventions and MiraclePay's own API contract
@@ -533,4 +540,122 @@ function miraclepay_wc_init(): void
 
 if (function_exists('add_action')) {
     add_action('plugins_loaded', 'miraclepay_wc_init');
+}
+
+// ---------------------------------------------------------------------------
+// HPOS + Cart/Checkout Blocks compatibility (v0.0.9 Wave C)
+// ---------------------------------------------------------------------------
+
+/**
+ * Declare compatibility with WooCommerce's HPOS custom order
+ * tables and the Cart/Checkout Blocks. The gateway only touches
+ * orders through the WooCommerce CRUD API (`wc_get_order`,
+ * `WC_Order_Query`, order meta via `update_meta_data`/`get_meta`),
+ * never post meta directly, so HPOS storage is safe; the block
+ * checkout is served by the payment-method registration below.
+ *
+ * Runs on `before_woocommerce_init`, the documented point for
+ * `FeaturesUtil::declare_compatibility()`. Guarded so older
+ * WooCommerce versions without FeaturesUtil simply skip it.
+ */
+function miraclepay_wc_declare_compatibility(): void
+{
+    $featuresUtil = 'Automattic\WooCommerce\Utilities\FeaturesUtil';
+    if (!class_exists($featuresUtil)) {
+        return;
+    }
+    $featuresUtil::declare_compatibility('custom_order_tables', __FILE__, true);
+    $featuresUtil::declare_compatibility('cart_checkout_blocks', __FILE__, true);
+}
+
+if (function_exists('add_action')) {
+    add_action('before_woocommerce_init', 'miraclepay_wc_declare_compatibility');
+}
+
+// ---------------------------------------------------------------------------
+// Checkout Blocks payment method (v0.0.9 Wave C)
+// ---------------------------------------------------------------------------
+
+if (class_exists('Automattic\WooCommerce\Blocks\Payments\Integrations\AbstractPaymentMethodType')) {
+
+    /**
+     * Block-checkout payment method for MiraclePay. It collects
+     * no fields in the block: placing the order runs the classic
+     * gateway's `process_payment()`, which creates the charge and
+     * redirects to the hosted pay page; the signed webhook
+     * settles the order. Settings are read from the classic
+     * gateway's option row so both checkouts share one config.
+     */
+    class WC_MiraclePay_Blocks_Payment_Method extends \Automattic\WooCommerce\Blocks\Payments\Integrations\AbstractPaymentMethodType
+    {
+        /** @var string Payment method name (matches the classic gateway id). */
+        protected $name = 'miraclepay';
+
+        /** Load the classic gateway settings row. */
+        public function initialize(): void
+        {
+            $this->settings = get_option('woocommerce_miraclepay_settings', []);
+            if (!is_array($this->settings)) {
+                $this->settings = [];
+            }
+        }
+
+        /** Active only when enabled AND fully configured — the
+         *  same rule as the classic gateway's `is_available()`. */
+        public function is_active(): bool
+        {
+            return ($this->settings['enabled'] ?? 'no') === 'yes'
+                && (string) ($this->settings['api_base_url'] ?? '') !== ''
+                && (string) ($this->settings['api_key'] ?? '') !== ''
+                && (string) ($this->settings['merchant_id'] ?? '') !== ''
+                && (string) ($this->settings['webhook_secret'] ?? '') !== '';
+        }
+
+        /**
+         * Register + return the block script handle.
+         *
+         * @return string[]
+         */
+        public function get_payment_method_script_handles(): array
+        {
+            wp_register_script(
+                'miraclepay-blocks',
+                plugins_url('assets/js/blocks.js', __FILE__),
+                ['wc-blocks-registry', 'wc-settings', 'wp-element'],
+                '0.0.8-w3',
+                true
+            );
+            return ['miraclepay-blocks'];
+        }
+
+        /**
+         * Data exposed to the block script. Title/description/
+         * supports only — credentials never cross to the browser.
+         *
+         * @return array<string, mixed>
+         */
+        public function get_payment_method_data(): array
+        {
+            return [
+                'title' => (string) ($this->settings['title'] ?? 'MiraclePay'),
+                'description' => (string) ($this->settings['description'] ?? 'Pay securely with MiraclePay.'),
+                'supports' => ['products'],
+            ];
+        }
+    }
+}
+
+/** Register the block payment method with WooCommerce Blocks. */
+function miraclepay_wc_register_blocks_payment_method($registry): void
+{
+    if (class_exists('WC_MiraclePay_Blocks_Payment_Method')) {
+        $registry->register(new WC_MiraclePay_Blocks_Payment_Method());
+    }
+}
+
+if (function_exists('add_action')) {
+    add_action(
+        'woocommerce_blocks_payment_method_type_registration',
+        'miraclepay_wc_register_blocks_payment_method'
+    );
 }

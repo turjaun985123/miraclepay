@@ -685,6 +685,12 @@ async fn public_payment_link_flow_settles_via_sms() {
         // merchant's own payer-facing instruction text.
         "support_email",
         "gateway_instructions",
+        // v0.0.9 Wave C: recurring-link schedule flags — the payer
+        // must know the link recurs and when the next cycle is
+        // due; no internal ids/counts cross (see payment_links.rs).
+        "recurring",
+        "recurrence_interval_days",
+        "next_due_at",
     ];
     for key in object.keys() {
         assert!(

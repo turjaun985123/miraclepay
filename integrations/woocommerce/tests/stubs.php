@@ -240,3 +240,31 @@ class WC_Payment_Gateway
         return 'https://store.test/checkout/order-received/' . ($order ? $order->get_id() : '');
     }
 }
+
+// ---------------------------------------------------------------------------
+// HPOS / Blocks stubs (v0.0.9 Wave C)
+// ---------------------------------------------------------------------------
+
+$GLOBALS['wc_compatibility_declarations'] = []; // [feature, file, compatible]
+$GLOBALS['wp_options'] = [];                    // option name => value
+$GLOBALS['wp_registered_scripts'] = [];         // handle => [src, deps, version]
+
+function get_option(string $name, $default = false)
+{
+    return $GLOBALS['wp_options'][$name] ?? $default;
+}
+
+function plugins_url(string $path, string $file): string
+{
+    return 'https://store.test/wp-content/plugins/miraclepay-woocommerce/' . $path;
+}
+
+function wp_register_script(string $handle, string $src, array $deps = [], $version = false, bool $inFooter = false): void
+{
+    $GLOBALS['wp_registered_scripts'][$handle] = [
+        'src' => $src,
+        'deps' => $deps,
+        'version' => $version,
+        'in_footer' => $inFooter,
+    ];
+}

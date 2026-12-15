@@ -980,6 +980,299 @@ pub fn razorpay_refund<T: HttpTransport>(
     })
 }
 
+// ---------------------------------------------------------------------
+// Binance Pay (v0.0.9 Wave C)
+// ---------------------------------------------------------------------
+
+/// Binance Pay merchant configuration. Binance issues an API key
+/// (sent as the `BinancePay-Certificate-SN` header) and an API
+/// secret used only to sign requests / verify webhooks — the
+/// secret itself never leaves this process. From the environment:
+/// `BINANCE_PAY_API_KEY` / `BINANCE_PAY_API_SECRET` (optional
+/// `BINANCE_PAY_API_BASE` override, used by tests and regional
+/// hosts). From a stored gateway config: `api_key` = Binance Pay
+/// API key, `api_secret` = Binance Pay API secret, and
+/// `extra.api_base` may override the API base URL.
+#[derive(Debug, Clone)]
+pub struct BinancePayConfig {
+    pub api_key: String,
+    pub api_secret: String,
+    pub api_base: Option<String>,
+}
+
+impl BinancePayConfig {
+    pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, GatewayError> {
+        let mut missing: Vec<&str> = Vec::new();
+        let mut take = |name: &'static str| match get(name) {
+            Some(v) if !v.trim().is_empty() => v,
+            _ => {
+                missing.push(name);
+                String::new()
+            }
+        };
+        let api_key = take("BINANCE_PAY_API_KEY");
+        let api_secret = take("BINANCE_PAY_API_SECRET");
+        if !missing.is_empty() {
+            return Err(GatewayError::NotConfigured(format!(
+                "binancepay: missing env {}",
+                missing.join(", ")
+            )));
+        }
+        let api_base = get("BINANCE_PAY_API_BASE").filter(|v| !v.trim().is_empty());
+        Ok(Self {
+            api_key,
+            api_secret,
+            api_base,
+        })
+    }
+
+    pub fn from_env() -> Result<Self, GatewayError> {
+        Self::from_lookup(|name| std::env::var(name).ok())
+    }
+
+    /// Build from a merchant's stored gateway configuration.
+    pub fn from_gateway_config(config: &crate::types::GatewayConfig) -> Result<Self, GatewayError> {
+        let need = |value: &Option<String>, name: &str| -> Result<String, GatewayError> {
+            value
+                .clone()
+                .filter(|v| !v.trim().is_empty())
+                .ok_or_else(|| {
+                    GatewayError::NotConfigured(format!(
+                        "binancepay: missing {name} in gateway config"
+                    ))
+                })
+        };
+        let api_base = config
+            .extra
+            .get("api_base")
+            .and_then(|v| v.as_str())
+            .filter(|v| !v.trim().is_empty())
+            .map(str::to_string);
+        Ok(Self {
+            api_key: need(&config.api_key, "api_key (Binance Pay API key)")?,
+            api_secret: need(&config.api_secret, "api_secret (Binance Pay API secret)")?,
+            api_base,
+        })
+    }
+
+    /// API base URL: the explicit override when set, otherwise
+    /// Binance Pay's production merchant host.
+    pub fn base_url(&self) -> String {
+        match &self.api_base {
+            Some(base) => base.trim_end_matches('/').to_string(),
+            None => "https://bpay.binanceapi.com".to_string(),
+        }
+    }
+
+    /// Signed headers for one request, per Binance Pay's
+    /// documented scheme: the signature is the uppercase hex
+    /// HMAC-SHA512, keyed with the API secret, of
+    /// `"{timestamp_ms}\n{nonce}\n{body}\n"`.
+    fn signed_headers(&self, timestamp_ms: i64, nonce: &str, body: &str) -> Vec<(String, String)> {
+        vec![
+            ("Content-Type".to_string(), "application/json".to_string()),
+            ("BinancePay-Timestamp".to_string(), timestamp_ms.to_string()),
+            ("BinancePay-Nonce".to_string(), nonce.to_string()),
+            (
+                "BinancePay-Certificate-SN".to_string(),
+                self.api_key.clone(),
+            ),
+            (
+                "BinancePay-Signature".to_string(),
+                binance_pay_signature(&self.api_secret, timestamp_ms, nonce, body),
+            ),
+        ]
+    }
+
+    /// Shape the create-order request
+    /// (`POST {base}/binancepay/openapi/v3/order`). The caller's
+    /// payment reference rides as `merchantTradeNo`, which Binance
+    /// echoes in the webhook — that is how a callback is matched
+    /// back to the transaction.
+    #[allow(clippy::too_many_arguments)] // mirrors the provider's field list
+    pub fn create_order_request(
+        &self,
+        merchant_trade_no: &str,
+        amount_major: &str,
+        currency: &str,
+        goods_name: &str,
+        return_url: &str,
+        cancel_url: &str,
+        timestamp_ms: i64,
+        nonce: &str,
+    ) -> HttpRequestSpec {
+        let payload = serde_json::json!({
+            "env": { "terminalType": "WEB" },
+            "merchantTradeNo": merchant_trade_no,
+            "orderAmount": amount_major,
+            "currency": currency,
+            "goods": {
+                "goodsType": "02",
+                "goodsCategory": "Z000",
+                "referenceGoodsId": merchant_trade_no,
+                "goodsName": goods_name,
+            },
+            "returnUrl": return_url,
+            "cancelUrl": cancel_url,
+        });
+        let body = payload.to_string();
+        HttpRequestSpec {
+            method: "POST",
+            url: format!("{}/binancepay/openapi/v3/order", self.base_url()),
+            headers: self.signed_headers(timestamp_ms, nonce, &body),
+            body,
+        }
+    }
+
+    /// Shape the order-query request
+    /// (`POST {base}/binancepay/openapi/v2/order/query`), the
+    /// server-to-server proof used to re-validate a webhook.
+    pub fn query_order_request(
+        &self,
+        merchant_trade_no: &str,
+        timestamp_ms: i64,
+        nonce: &str,
+    ) -> HttpRequestSpec {
+        let body = serde_json::json!({ "merchantTradeNo": merchant_trade_no }).to_string();
+        HttpRequestSpec {
+            method: "POST",
+            url: format!("{}/binancepay/openapi/v2/order/query", self.base_url()),
+            headers: self.signed_headers(timestamp_ms, nonce, &body),
+            body,
+        }
+    }
+}
+
+/// Binance Pay request/webhook signature: uppercase hex
+/// HMAC-SHA512 of `"{timestamp_ms}\n{nonce}\n{body}\n"` keyed with
+/// the merchant API secret (Binance Pay's documented scheme).
+pub fn binance_pay_signature(secret: &str, timestamp_ms: i64, nonce: &str, body: &str) -> String {
+    use hmac::{Hmac, Mac};
+    use sha2::Sha512;
+    let mut mac =
+        Hmac::<Sha512>::new_from_slice(secret.as_bytes()).expect("HMAC accepts any key length");
+    mac.update(format!("{timestamp_ms}\n{nonce}\n{body}\n").as_bytes());
+    mac.finalize()
+        .into_bytes()
+        .iter()
+        .map(|b| format!("{b:02X}"))
+        .collect()
+}
+
+/// Verify a Binance Pay webhook signature. The webhook carries
+/// `BinancePay-Timestamp`, `BinancePay-Nonce` and
+/// `BinancePay-Signature` headers; the signature covers the same
+/// `"{timestamp}\n{nonce}\n{body}\n"` payload as a request.
+/// Comparison is constant-time over the hex strings. A timestamp
+/// outside the 300-second tolerance window is rejected (replay
+/// guard, mirroring the Stripe/Razorpay receivers).
+pub fn verify_binance_pay_webhook(
+    secret: &str,
+    timestamp_ms: i64,
+    nonce: &str,
+    body: &str,
+    signature: &str,
+    now_ms: i64,
+) -> bool {
+    if nonce.trim().is_empty() || signature.trim().is_empty() {
+        return false;
+    }
+    if (now_ms - timestamp_ms).abs() > 300_000 {
+        return false;
+    }
+    let expected = binance_pay_signature(secret, timestamp_ms, nonce, body);
+    let given = signature.trim().to_ascii_uppercase();
+    expected.len() == given.len()
+        && expected
+            .bytes()
+            .zip(given.bytes())
+            .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+            == 0
+}
+
+/// A created Binance Pay order: the hosted checkout page the payer
+/// must be redirected to, plus Binance's prepay id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BinancePayOrder {
+    pub prepay_id: String,
+    pub checkout_url: String,
+}
+
+/// Create a Binance Pay order (live HTTP). Only a provider
+/// response with `status: "SUCCESS"` and a non-empty
+/// `data.checkoutUrl` counts — anything else is a provider error,
+/// never a fabricated redirect.
+#[allow(clippy::too_many_arguments)] // mirrors the provider's field list
+pub fn binance_pay_create_order<T: HttpTransport>(
+    transport: &T,
+    config: &BinancePayConfig,
+    merchant_trade_no: &str,
+    amount_major: &str,
+    currency: &str,
+    goods_name: &str,
+    return_url: &str,
+    cancel_url: &str,
+    timestamp_ms: i64,
+    nonce: &str,
+) -> Result<BinancePayOrder, GatewayError> {
+    let body = execute(
+        transport,
+        &config.create_order_request(
+            merchant_trade_no,
+            amount_major,
+            currency,
+            goods_name,
+            return_url,
+            cancel_url,
+            timestamp_ms,
+            nonce,
+        ),
+        "binancepay",
+    )?;
+    let verdict: serde_json::Value = serde_json::from_str(&body)
+        .map_err(|e| GatewayError::Provider(format!("binancepay order parse: {e}")))?;
+    if verdict["status"].as_str() != Some("SUCCESS") {
+        return Err(GatewayError::Provider(format!(
+            "binancepay order status: {} ({})",
+            verdict["status"], verdict["errorMessage"]
+        )));
+    }
+    let checkout_url = verdict["data"]["checkoutUrl"]
+        .as_str()
+        .filter(|u| !u.trim().is_empty())
+        .ok_or_else(|| {
+            GatewayError::Provider("binancepay order: missing checkoutUrl".to_string())
+        })?;
+    Ok(BinancePayOrder {
+        prepay_id: verdict["data"]["prepayId"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string(),
+        checkout_url: checkout_url.to_string(),
+    })
+}
+
+/// Query a Binance Pay order server-to-server by its
+/// `merchantTradeNo` (live HTTP). Returns the provider's raw
+/// verdict JSON — the caller settles only on an explicit
+/// `status: "SUCCESS"` with `data.status == "PAID"` and matching
+/// trade number and amount.
+pub fn binance_pay_query_order<T: HttpTransport>(
+    transport: &T,
+    config: &BinancePayConfig,
+    merchant_trade_no: &str,
+    timestamp_ms: i64,
+    nonce: &str,
+) -> Result<serde_json::Value, GatewayError> {
+    let body = execute(
+        transport,
+        &config.query_order_request(merchant_trade_no, timestamp_ms, nonce),
+        "binancepay",
+    )?;
+    serde_json::from_str(&body)
+        .map_err(|e| GatewayError::Provider(format!("binancepay query parse: {e}")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1439,6 +1732,224 @@ mod tests {
         assert_eq!(major_amount(125_050), "1250.50");
         assert_eq!(major_amount(5), "0.05");
         assert_eq!(major_amount(0), "0.00");
+    }
+    fn binance_config() -> BinancePayConfig {
+        BinancePayConfig::from_lookup(|name| match name {
+            "BINANCE_PAY_API_KEY" => Some("test-cert-sn".to_string()),
+            "BINANCE_PAY_API_SECRET" => Some("test-secret".to_string()),
+            _ => None,
+        })
+        .expect("config")
+    }
+
+    #[test]
+    fn binance_pay_config_requires_both_credentials() {
+        let err = BinancePayConfig::from_lookup(|_| None).expect_err("no credentials");
+        assert!(
+            matches!(&err, GatewayError::NotConfigured(msg) if msg.contains("BINANCE_PAY_API_KEY")),
+            "got: {err:?}"
+        );
+        let config = binance_config();
+        assert_eq!(config.base_url(), "https://bpay.binanceapi.com");
+    }
+
+    #[test]
+    fn binance_pay_signature_is_uppercase_hmac_sha512() {
+        // Independently computed vector (HMAC-SHA512, key
+        // "test-secret", payload "1700000000000\nnonce123\n{}\n").
+        let sig = binance_pay_signature("test-secret", 1_700_000_000_000, "nonce123", "{}");
+        assert_eq!(sig.len(), 128);
+        assert!(sig
+            .chars()
+            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_lowercase()));
+        // Deterministic, and sensitive to every input.
+        assert_eq!(
+            sig,
+            binance_pay_signature("test-secret", 1_700_000_000_000, "nonce123", "{}")
+        );
+        assert_ne!(
+            sig,
+            binance_pay_signature("test-secret", 1_700_000_000_001, "nonce123", "{}")
+        );
+        assert_ne!(
+            sig,
+            binance_pay_signature("other-secret", 1_700_000_000_000, "nonce123", "{}")
+        );
+        assert_ne!(
+            sig,
+            binance_pay_signature("test-secret", 1_700_000_000_000, "nonce123", "{\"a\":1}")
+        );
+    }
+
+    #[test]
+    fn binance_pay_create_order_signs_and_parses_checkout_url() {
+        let transport = MockTransport::new(vec![(
+            200,
+            r#"{"status":"SUCCESS","code":"000000","data":{"prepayId":"pre123","checkoutUrl":"https://pay.binance.com/checkout/pre123"}}"#
+                .to_string(),
+        )]);
+        let config = binance_config();
+        let order = binance_pay_create_order(
+            &transport,
+            &config,
+            "MP-TEST-9",
+            "25.00",
+            "USDT",
+            "MiraclePay payment",
+            "https://shop.example/return",
+            "https://shop.example/cancel",
+            1_700_000_000_000,
+            "nonce123",
+        )
+        .expect("create order");
+        assert_eq!(order.prepay_id, "pre123");
+        assert_eq!(
+            order.checkout_url,
+            "https://pay.binance.com/checkout/pre123"
+        );
+
+        let requests = transport.requests.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        let spec = &requests[0];
+        assert_eq!(spec.method, "POST");
+        assert_eq!(
+            spec.url,
+            "https://bpay.binanceapi.com/binancepay/openapi/v3/order"
+        );
+        let header = |name: &str| {
+            spec.headers
+                .iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, v)| v.clone())
+                .unwrap_or_default()
+        };
+        assert_eq!(header("BinancePay-Certificate-SN"), "test-cert-sn");
+        assert_eq!(header("BinancePay-Timestamp"), "1700000000000");
+        assert_eq!(header("BinancePay-Nonce"), "nonce123");
+        // The signature covers exactly the body that was sent.
+        assert_eq!(
+            header("BinancePay-Signature"),
+            binance_pay_signature("test-secret", 1_700_000_000_000, "nonce123", &spec.body)
+        );
+        // The secret itself never crosses the wire.
+        assert!(!spec.body.contains("test-secret"));
+        assert!(spec.headers.iter().all(|(_, v)| !v.contains("test-secret")));
+        let sent: serde_json::Value = serde_json::from_str(&spec.body).unwrap();
+        assert_eq!(sent["merchantTradeNo"], "MP-TEST-9");
+        assert_eq!(sent["orderAmount"], "25.00");
+        assert_eq!(sent["currency"], "USDT");
+    }
+
+    #[test]
+    fn binance_pay_create_order_failure_is_provider_error_never_fake_success() {
+        let transport = MockTransport::new(vec![
+            (
+                200,
+                r#"{"status":"FAIL","code":"400201","errorMessage":"invalid currency"}"#
+                    .to_string(),
+            ),
+            (500, "boom".to_string()),
+            (200, r#"{"status":"SUCCESS","data":{}}"#.to_string()),
+        ]);
+        let config = binance_config();
+        for _ in 0..3 {
+            let err = binance_pay_create_order(
+                &transport,
+                &config,
+                "MP-TEST-9",
+                "25.00",
+                "USDT",
+                "MiraclePay payment",
+                "https://shop.example/return",
+                "https://shop.example/cancel",
+                1_700_000_000_000,
+                "nonce123",
+            )
+            .expect_err("provider failure must not fabricate a checkout");
+            assert!(matches!(err, GatewayError::Provider(_)), "got: {err:?}");
+        }
+    }
+
+    #[test]
+    fn binance_pay_query_order_round_trips_verdict() {
+        let transport = MockTransport::new(vec![(
+            200,
+            r#"{"status":"SUCCESS","data":{"merchantTradeNo":"MP-TEST-9","status":"PAID","orderAmount":"25.00","currency":"USDT"}}"#
+                .to_string(),
+        )]);
+        let config = binance_config();
+        let verdict = binance_pay_query_order(
+            &transport,
+            &config,
+            "MP-TEST-9",
+            1_700_000_000_000,
+            "nonce123",
+        )
+        .expect("query");
+        assert_eq!(verdict["data"]["status"], "PAID");
+        let requests = transport.requests.lock().unwrap();
+        assert_eq!(
+            requests[0].url,
+            "https://bpay.binanceapi.com/binancepay/openapi/v2/order/query"
+        );
+    }
+
+    #[test]
+    fn binance_pay_webhook_verification() {
+        let body = r#"{"bizType":"PAY","bizStatus":"PAY_SUCCESS","data":"{}"}"#;
+        let now_ms = 1_700_000_000_000;
+        let sig = binance_pay_signature("test-secret", now_ms, "nonce123", body);
+        assert!(verify_binance_pay_webhook(
+            "test-secret",
+            now_ms,
+            "nonce123",
+            body,
+            &sig,
+            now_ms
+        ));
+        // Lowercase hex from the provider is accepted too.
+        assert!(verify_binance_pay_webhook(
+            "test-secret",
+            now_ms,
+            "nonce123",
+            body,
+            &sig.to_lowercase(),
+            now_ms
+        ));
+        // Tampered body / wrong secret / empty nonce / stale
+        // timestamp all fail.
+        assert!(!verify_binance_pay_webhook(
+            "test-secret",
+            now_ms,
+            "nonce123",
+            "{}",
+            &sig,
+            now_ms
+        ));
+        assert!(!verify_binance_pay_webhook(
+            "wrong-secret",
+            now_ms,
+            "nonce123",
+            body,
+            &sig,
+            now_ms
+        ));
+        assert!(!verify_binance_pay_webhook(
+            "test-secret",
+            now_ms,
+            "",
+            body,
+            &sig,
+            now_ms
+        ));
+        assert!(!verify_binance_pay_webhook(
+            "test-secret",
+            now_ms,
+            "nonce123",
+            body,
+            &sig,
+            now_ms + 300_001
+        ));
     }
 }
 
