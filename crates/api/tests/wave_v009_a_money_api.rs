@@ -659,5 +659,6 @@ async fn invoice_paid_event_and_openapi_completeness() {
         .values()
         .map(|v| v.as_object().unwrap().len())
         .sum();
-    assert_eq!(ops, 149);
+    // 149 after Wave A; Waves B (+13) and C (+4) merged on top.
+    assert_eq!(ops, 166);
 }
