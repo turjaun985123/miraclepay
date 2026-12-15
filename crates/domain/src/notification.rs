@@ -38,6 +38,10 @@ pub enum NotificationStatus {
     Sent,
     /// Delivery was attempted and failed.
     Failed,
+    /// No transport exists for this channel (e.g. SMS — MiraclePay
+    /// ships no SMS sender), so the message can never be delivered.
+    /// Terminal and honest: never reported as sent.
+    Undeliverable,
 }
 
 impl NotificationStatus {
@@ -46,7 +50,10 @@ impl NotificationStatus {
     /// `Sent` and `Failed` are terminal; a `Queued` notification can
     /// still move to either of them.
     pub fn is_terminal(self) -> bool {
-        matches!(self, NotificationStatus::Sent | NotificationStatus::Failed)
+        matches!(
+            self,
+            NotificationStatus::Sent | NotificationStatus::Failed | NotificationStatus::Undeliverable
+        )
     }
 }
 
@@ -75,6 +82,23 @@ pub struct Notification {
     pub status: NotificationStatus,
     /// When this notification record was created.
     pub created_at: DateTime<Utc>,
+    /// In-app inbox owner (v0.0.9 Wave B): the user whose dashboard
+    /// inbox shows this notification, when it is addressed to a
+    /// platform user. `None` for customer/platform mail.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_id: Option<String>,
+    /// Machine kind, e.g. `payment.completed`, `payment.refunded`,
+    /// `invoice.sent`, `team.invite` (v0.0.9 Wave B).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// When the inbox owner marked it read (in-app only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_at: Option<DateTime<Utc>>,
+    /// Honest delivery note: why a message is still queued
+    /// (`smtp_not_configured`) or undeliverable
+    /// (`no_sms_sender_configured`), or the last send error.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delivery_note: Option<String>,
 }
 
 impl Notification {
@@ -97,7 +121,22 @@ impl Notification {
             body: body.into(),
             status: NotificationStatus::Queued,
             created_at: Utc::now(),
+            user_id: None,
+            kind: None,
+            read_at: None,
+            delivery_note: None,
         }
+    }
+
+    /// Whether `channel` has a real transport in this build.
+    /// Email (SMTP) and InApp (dashboard inbox) do; Sms and
+    /// Webhook-as-notification do not — webhook *events* are a
+    /// separate signed-delivery pipeline, and no SMS sender ships.
+    pub fn channel_deliverable(channel: NotificationChannel) -> bool {
+        matches!(
+            channel,
+            NotificationChannel::Email | NotificationChannel::InApp
+        )
     }
 }
 
@@ -152,6 +191,10 @@ mod tests {
             body: payment_received_body("BDT 1,500.00", "TRX-9001"),
             status: NotificationStatus::Queued,
             created_at: DateTime::<Utc>::from_timestamp(1_700_000_000, 0).unwrap(),
+            user_id: None,
+            kind: None,
+            read_at: None,
+            delivery_note: None,
         }
     }
 

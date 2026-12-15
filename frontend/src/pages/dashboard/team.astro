@@ -1,0 +1,239 @@
+---
+// MiraclePay — Team management (v0.0.9 Wave B).
+// Invite by email + role (viewer read-only, staff operate, admin
+// manage), change roles, remove members, and accept an invite
+// token issued to your email address.
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import DashboardNav from '../../components/DashboardNav.astro';
+---
+
+<BaseLayout title="Team">
+  <DashboardNav active="team" />
+  <main id="main" class="container stack">
+    <div class="row u-row-between">
+      <div>
+        <h1>Team</h1>
+        <p class="muted u-m0">
+          Viewers can read, staff can operate, admins can manage settings and the team.
+        </p>
+      </div>
+      <div id="merchant-switcher" class="row" hidden>
+        <label class="label u-m0" for="merchant-select">Merchant</label>
+        <select id="merchant-select" class="input u-w-auto u-minw"></select>
+      </div>
+    </div>
+
+    <p id="page-error" class="alert alert-error" role="alert" hidden></p>
+    <p id="page-loading" class="muted">Loading team…</p>
+
+    <section class="card stack" aria-labelledby="members-heading">
+      <h2 id="members-heading" class="u-m0">Members</h2>
+      <div id="members" class="stack"></div>
+      <p id="members-empty" class="muted" hidden>No team members yet — invite someone below.</p>
+    </section>
+
+    <form id="invite-form" class="card stack" novalidate>
+      <h2 class="u-m0">Invite a team member</h2>
+      <div class="field">
+        <label class="label" for="invite-email">Email</label>
+        <input id="invite-email" class="input" type="email" required />
+      </div>
+      <div class="field">
+        <label class="label" for="invite-role">Role</label>
+        <select id="invite-role" class="input u-w-auto">
+          <option value="viewer">Viewer (read-only)</option>
+          <option value="staff">Staff (operate)</option>
+          <option value="admin">Admin (manage)</option>
+        </select>
+      </div>
+      <p id="invite-result" class="alert alert-success" role="status" hidden></p>
+      <div class="row">
+        <button class="btn" type="submit">Send invite</button>
+      </div>
+    </form>
+
+    <form id="accept-form" class="card stack" novalidate>
+      <h2 class="u-m0">Accept an invite</h2>
+      <p class="muted u-m0">
+        Paste an invite token that was issued to your email address to join that merchant.
+      </p>
+      <div class="field">
+        <label class="label" for="accept-token">Invite token</label>
+        <input id="accept-token" class="input mono" type="text" required />
+      </div>
+      <p id="accept-result" class="alert alert-success" role="status" hidden></p>
+      <div class="row">
+        <button class="btn" type="submit">Accept invite</button>
+      </div>
+    </form>
+  </main>
+</BaseLayout>
+
+<script>
+  import { apiFetch, getToken, listMerchants } from '../../lib/api';
+
+  interface Member {
+    id: string;
+    email: string;
+    role: string;
+    status: string;
+  }
+
+  const $ = <T extends HTMLElement>(id: string) =>
+    document.getElementById(id) as T | null;
+  const errorEl = $('page-error');
+  const loadingEl = $('page-loading');
+  const membersEl = $('members');
+  const emptyEl = $('members-empty');
+  const merchantSelect = $<HTMLSelectElement>('merchant-select');
+  let merchantId: string | null = null;
+
+  function showError(message: string): void {
+    if (!errorEl) return;
+    errorEl.textContent = message;
+    errorEl.hidden = false;
+  }
+
+  async function loadMembers(): Promise<void> {
+    if (!merchantId) return;
+    try {
+      const res = await apiFetch<{ members: Member[] }>(
+        `/api/v1/merchants/${encodeURIComponent(merchantId)}/team`,
+      );
+      if (loadingEl) loadingEl.hidden = true;
+      if (emptyEl) emptyEl.hidden = res.members.length > 0;
+      if (!membersEl) return;
+      membersEl.replaceChildren();
+      for (const member of res.members) {
+        const row = document.createElement('div');
+        row.className = 'row u-row-between';
+        const label = document.createElement('span');
+        label.textContent = `${member.email} — ${member.role} (${member.status})`;
+        const controls = document.createElement('span');
+        controls.className = 'row';
+        const roleSelect = document.createElement('select');
+        roleSelect.className = 'input u-w-auto';
+        roleSelect.setAttribute('aria-label', `Role for ${member.email}`);
+        for (const role of ['viewer', 'staff', 'admin']) {
+          const opt = document.createElement('option');
+          opt.value = role;
+          opt.textContent = role;
+          opt.selected = role === member.role;
+          roleSelect.append(opt);
+        }
+        roleSelect.addEventListener('change', async () => {
+          try {
+            await apiFetch(
+              `/api/v1/merchants/${encodeURIComponent(merchantId!)}/team/${encodeURIComponent(member.id)}`,
+              { method: 'PATCH', body: JSON.stringify({ role: roleSelect.value }) },
+            );
+            await loadMembers();
+          } catch (error) {
+            showError(error instanceof Error ? error.message : 'Role change failed.');
+          }
+        });
+        const remove = document.createElement('button');
+        remove.className = 'btn btn-ghost btn-sm';
+        remove.type = 'button';
+        remove.textContent = 'Remove';
+        remove.addEventListener('click', async () => {
+          try {
+            await apiFetch(
+              `/api/v1/merchants/${encodeURIComponent(merchantId!)}/team/${encodeURIComponent(member.id)}`,
+              { method: 'DELETE' },
+            );
+            await loadMembers();
+          } catch (error) {
+            showError(error instanceof Error ? error.message : 'Remove failed.');
+          }
+        });
+        controls.append(roleSelect, remove);
+        row.append(label, controls);
+        membersEl.append(row);
+      }
+    } catch (error) {
+      if (loadingEl) loadingEl.hidden = true;
+      showError(error instanceof Error ? error.message : 'Could not load the team.');
+    }
+  }
+
+  $('invite-form')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!merchantId) return;
+    const email = $<HTMLInputElement>('invite-email')?.value.trim() ?? '';
+    const role = $<HTMLSelectElement>('invite-role')?.value ?? 'viewer';
+    try {
+      const res = await apiFetch<{ invite_token: string }>(
+        `/api/v1/merchants/${encodeURIComponent(merchantId)}/team`,
+        { method: 'POST', body: JSON.stringify({ email, role }) },
+      );
+      const result = $('invite-result');
+      if (result) {
+        result.textContent = `Invite created and emailed to ${email}. Token (shown once): ${res.invite_token}`;
+        result.hidden = false;
+      }
+      await loadMembers();
+    } catch (error) {
+      showError(error instanceof Error ? error.message : 'Invite failed.');
+    }
+  });
+
+  $('accept-form')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const token = $<HTMLInputElement>('accept-token')?.value.trim() ?? '';
+    try {
+      const res = await apiFetch<{ role: string }>('/api/v1/team/invites/accept', {
+        method: 'POST',
+        body: JSON.stringify({ token }),
+      });
+      const result = $('accept-result');
+      if (result) {
+        result.textContent = `Invite accepted — you joined as ${res.role}.`;
+        result.hidden = false;
+      }
+      window.location.reload();
+    } catch (error) {
+      showError(error instanceof Error ? error.message : 'Accept failed.');
+    }
+  });
+
+  async function init(): Promise<void> {
+    if (!getToken()) {
+      window.location.href = '/login';
+      return;
+    }
+    try {
+      const merchants = await listMerchants();
+      if (!merchants.length) {
+        if (loadingEl) loadingEl.textContent = 'No merchant yet — accept an invite below, or create a merchant from the dashboard.';
+        return;
+      }
+      const saved = localStorage.getItem('mp_merchant');
+      merchantId =
+        saved && merchants.some((m) => m.id === saved) ? saved : merchants[0].id;
+      if (merchantSelect) {
+        merchantSelect.replaceChildren();
+        for (const m of merchants) {
+          const opt = document.createElement('option');
+          opt.value = m.id;
+          opt.textContent = (m as { business_name?: string }).business_name ?? m.name ?? m.id;
+          merchantSelect.append(opt);
+        }
+        merchantSelect.value = merchantId;
+        const switcher = $('merchant-switcher');
+        if (switcher) switcher.hidden = false;
+        merchantSelect.addEventListener('change', () => {
+          merchantId = merchantSelect.value;
+          localStorage.setItem('mp_merchant', merchantId);
+          void loadMembers();
+        });
+      }
+      await loadMembers();
+    } catch (error) {
+      if (loadingEl) loadingEl.hidden = true;
+      showError(error instanceof Error ? error.message : 'Could not load merchants.');
+    }
+  }
+
+  void init();
+</script>

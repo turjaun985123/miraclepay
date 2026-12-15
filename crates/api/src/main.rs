@@ -70,6 +70,10 @@ async fn main() {
     // v0.0.7: webhook delivery runs in the API process (the worker
     // binary is only a job-engine shell; see docs/webhooks.md).
     miraclepay_api::webhook_executor::spawn_webhook_executor(state.clone());
+    // v0.0.9 Wave B: periodic scheduler (subscription billing,
+    // settlement auto-run, payment expiry, notification dispatch).
+    // SCHEDULER_INTERVAL_SECS / SCHEDULER_DISABLED configure it.
+    miraclepay_api::scheduler::spawn_scheduler(state.clone());
     let port: u16 = std::env::var("PORT")
         .ok()
         .and_then(|p| p.parse().ok())

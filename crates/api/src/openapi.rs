@@ -139,6 +139,41 @@ const ROUTES: &[(&str, &[&str], &str, &str, bool)] = &[
         true,
     ),
     (
+        "/api/v1/auth/2fa/recovery-codes/regenerate",
+        &["post"],
+        "Regenerate TOTP recovery codes (shown once)",
+        "Auth",
+        true,
+    ),
+    (
+        "/api/v1/notifications",
+        &["get"],
+        "In-app notification inbox with unread count",
+        "Notifications",
+        true,
+    ),
+    (
+        "/api/v1/notifications/read-all",
+        &["post"],
+        "Mark all inbox notifications read",
+        "Notifications",
+        true,
+    ),
+    (
+        "/api/v1/notifications/{id}/read",
+        &["post"],
+        "Mark one inbox notification read",
+        "Notifications",
+        true,
+    ),
+    (
+        "/api/v1/team/invites/accept",
+        &["post"],
+        "Accept a merchant team invite (links the account)",
+        "Merchants",
+        true,
+    ),
+    (
         "/api/v1/merchants",
         &["post", "get"],
         "Create / list my merchants",
@@ -575,8 +610,22 @@ const ROUTES: &[(&str, &[&str], &str, &str, bool)] = &[
     ),
     (
         "/api/v1/merchants/{id}/team/{member_id}",
-        &["delete"],
-        "Remove a team member",
+        &["delete", "patch"],
+        "Remove a team member / change their role",
+        "Merchants",
+        true,
+    ),
+    (
+        "/api/v1/merchants/{id}/smtp",
+        &["get", "put"],
+        "Merchant SMTP settings (password write-only)",
+        "Merchants",
+        true,
+    ),
+    (
+        "/api/v1/merchants/{id}/smtp/test",
+        &["post"],
+        "Send an SMTP test email for this merchant",
         "Merchants",
         true,
     ),
@@ -801,6 +850,27 @@ const ROUTES: &[(&str, &[&str], &str, &str, bool)] = &[
         "/api/v1/admin/notifications/dispatch",
         &["post"],
         "Dispatch queued notifications via SMTP (admin)",
+        "Admin",
+        true,
+    ),
+    (
+        "/api/v1/admin/scheduler/run",
+        &["post"],
+        "Run one scheduler tick now (admin)",
+        "Admin",
+        true,
+    ),
+    (
+        "/api/v1/admin/smtp",
+        &["get", "put"],
+        "Platform SMTP settings (admin, password write-only)",
+        "Admin",
+        true,
+    ),
+    (
+        "/api/v1/admin/smtp/test",
+        &["post"],
+        "Send a platform SMTP test email (admin)",
         "Admin",
         true,
     ),
@@ -1119,10 +1189,13 @@ mod tests {
         // Challenge Wave 8 added GET /admin/update-check (1).
         // v0.0.8 W1 added three provider receivers (aamarPay IPN,
         // Paytm and PhonePe callbacks). v0.0.8 W5 added one:
-        // PUT /merchants/{id}/custom-domain.
+        // PUT /merchants/{id}/custom-domain. v0.0.9 Wave B added
+        // thirteen: recovery-code regenerate, inbox (3), team
+        // invite accept, team role PATCH, merchant SMTP (3),
+        // admin scheduler run, admin SMTP (3).
         // If you add a route, add it to ROUTES above and update
         // this number.
-        assert_eq!(operation_count(), 142);
+        assert_eq!(operation_count(), 155);
     }
 
     #[test]

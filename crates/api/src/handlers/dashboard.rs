@@ -54,26 +54,19 @@ async fn scoped_merchant_ids(
     auth: &AuthUser,
     requested: Option<&str>,
 ) -> Result<Vec<String>, ApiError> {
-    let merchants = state.merchants.read().await;
     if let Some(merchant_id) = requested {
-        let owned = auth.is_admin()
-            || auth.merchant_id.as_deref() == Some(merchant_id)
-            || merchants
-                .get(merchant_id)
-                .map(|merchant| merchant.owner_user_id == auth.user_id)
-                .unwrap_or(false);
-        if !owned {
+        if !crate::access::has_access(state, auth, merchant_id, crate::access::VIEWER).await {
             return Err(ApiError::Forbidden(
                 "merchant belongs to another user".to_string(),
             ));
         }
         return Ok(vec![merchant_id.to_string()]);
     }
-    let mut ids: Vec<String> = merchants
-        .values()
-        .filter(|merchant| merchant.owner_user_id == auth.user_id)
-        .map(|merchant| merchant.id.clone())
-        .collect();
+    let mut ids: Vec<String> =
+        crate::access::accessible_merchant_ids(state, auth, crate::access::VIEWER)
+            .await
+            .into_iter()
+            .collect();
     if let Some(scoped) = auth.merchant_id.as_deref() {
         if !ids.iter().any(|id| id == scoped) {
             ids.push(scoped.to_string());

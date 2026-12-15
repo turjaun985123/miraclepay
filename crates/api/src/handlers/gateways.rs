@@ -124,13 +124,23 @@ async fn ensure_owned_merchant(
     auth: &AuthUser,
     merchant_id: &str,
 ) -> Result<(), ApiError> {
-    let merchants = state.merchants.read().await;
-    let merchant = merchants
-        .get(merchant_id)
-        .ok_or_else(|| ApiError::NotFound(format!("merchant {merchant_id} not found")))?;
-    if merchant.owner_user_id != auth.user_id {
-        return Err(ApiError::Forbidden("forbidden".to_string()));
+    ensure_merchant_access(state, auth, merchant_id, crate::access::VIEWER).await
+}
+
+/// v0.0.9 Wave B: gateway reads are viewer-level, credential
+/// writes are manage-level (owner / team admin / platform admin).
+async fn ensure_merchant_access(
+    state: &AppState,
+    auth: &AuthUser,
+    merchant_id: &str,
+    min: u8,
+) -> Result<(), ApiError> {
+    if !state.merchants.read().await.contains_key(merchant_id) {
+        return Err(ApiError::NotFound(format!(
+            "merchant {merchant_id} not found"
+        )));
     }
+    crate::access::require_access(state, auth, merchant_id, min).await?;
     Ok(())
 }
 
@@ -210,7 +220,7 @@ pub async fn upsert_gateway_config(
     Path(merchant_id): Path<String>,
     ApiJson(config): ApiJson<GatewayConfig>,
 ) -> Result<Json<GatewayConfigView>, ApiError> {
-    ensure_owned_merchant(&state, &auth, &merchant_id).await?;
+    ensure_merchant_access(&state, &auth, &merchant_id, crate::access::ADMIN).await?;
 
     let gateway = config.gateway;
     {
@@ -255,7 +265,7 @@ pub async fn delete_gateway_config(
     State(state): State<AppState>,
     Path((merchant_id, gateway_str)): Path<(String, String)>,
 ) -> Result<StatusCode, ApiError> {
-    ensure_owned_merchant(&state, &auth, &merchant_id).await?;
+    ensure_merchant_access(&state, &auth, &merchant_id, crate::access::ADMIN).await?;
 
     let gateway = GatewayId::from_str(&gateway_str)
         .ok_or_else(|| ApiError::NotFound(format!("gateway {gateway_str} not configured")))?;

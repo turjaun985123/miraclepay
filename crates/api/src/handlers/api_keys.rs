@@ -200,7 +200,9 @@ async fn owned_merchant(
         .cloned()
         .ok_or_else(|| ApiError::NotFound(format!("merchant {merchant_id} not found")))?;
 
-    if merchant.owner_user_id != auth.user_id && !auth.is_admin() {
+    // Manage-level (v0.0.9 Wave B): API keys are credentials, so
+    // listing/creating/revoking needs owner or team admin.
+    if !crate::access::has_access(state, auth, merchant_id, crate::access::ADMIN).await {
         return Err(ApiError::Forbidden("not your merchant".to_string()));
     }
 

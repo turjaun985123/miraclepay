@@ -81,14 +81,7 @@ async fn settlement_view(state: &AppState, settlement: Settlement) -> Settlement
 
 /// Whether the caller may act on `merchant_id` (owner or admin).
 async fn may_access(state: &AppState, auth: &AuthUser, merchant_id: &str) -> bool {
-    if auth.is_admin() {
-        return true;
-    }
-    let merchants = state.merchants.read().await;
-    merchants
-        .get(merchant_id)
-        .map(|m| m.owner_user_id == auth.user_id)
-        .unwrap_or(false)
+    crate::access::has_access(state, auth, merchant_id, crate::access::VIEWER).await
 }
 
 /// Query for `GET /settlements`.
@@ -192,9 +185,7 @@ pub async fn run_settlements(
             "period_end must be after period_start".to_string(),
         ));
     }
-    if !may_access(&state, &auth, &req.merchant_id).await {
-        return Err(ApiError::Forbidden("forbidden".to_string()));
-    }
+    crate::access::require_access(&state, &auth, &req.merchant_id, crate::access::STAFF).await?;
     // S4 (Stream C security): a non-admin caller must not be able
     // to set the fee — a merchant passing `fee_bps: 0` would waive
     // their own platform fee. Reject it outright; omitting it

@@ -197,6 +197,8 @@ pub async fn settle_by_reference(
         crate::plugins::notification_arg("payment.completed", &event_id, &settled, None),
     )
     .await;
+    // v0.0.9 Wave B: merchant email + inbox, honouring toggles.
+    crate::notify::queue_payment_completed(state, &settled).await;
     Some(settled.id)
 }
 

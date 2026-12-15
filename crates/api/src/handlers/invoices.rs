@@ -75,14 +75,6 @@ async fn resolve_invoice_caller(
     }
 }
 
-/// Whether `auth` owns `merchant_id`: through the merchant's
-/// `owner_user_id` (JWT users) or through the merchant scope of an
-/// API key (Challenge Wave 6 — a key's `AuthUser` carries the key's
-/// merchant id, not the owner's user id).
-fn caller_owns(auth: &AuthUser, merchant: &miraclepay_domain::merchant::Merchant) -> bool {
-    merchant.owner_user_id == auth.user_id
-        || auth.merchant_id.as_deref() == Some(merchant.id.as_str())
-}
 
 // ---------------------------------------------------------------------------
 // Request / response payloads
@@ -211,11 +203,22 @@ async fn ensure_merchant_owned(
     auth: &AuthUser,
     merchant_id: &str,
 ) -> Result<(), ApiError> {
-    let merchants = state.merchants.read().await;
-    let merchant = merchants
-        .get(merchant_id)
-        .ok_or_else(|| ApiError::NotFound(format!("merchant not found: {merchant_id}")))?;
-    if !caller_owns(auth, merchant) {
+    ensure_merchant_access(state, auth, merchant_id, crate::access::VIEWER).await
+}
+
+/// v0.0.9 Wave B: viewer reads invoices, staff creates/sends/cancels.
+async fn ensure_merchant_access(
+    state: &AppState,
+    auth: &AuthUser,
+    merchant_id: &str,
+    min: u8,
+) -> Result<(), ApiError> {
+    if !state.merchants.read().await.contains_key(merchant_id) {
+        return Err(ApiError::NotFound(format!(
+            "merchant not found: {merchant_id}"
+        )));
+    }
+    if !crate::access::has_access(state, auth, merchant_id, min).await {
         return Err(ApiError::Forbidden(
             "merchant does not belong to the authenticated user".to_string(),
         ));
@@ -225,11 +228,7 @@ async fn ensure_merchant_owned(
 
 /// Whether `merchant_id` names a merchant owned by `auth`.
 async fn merchant_is_owned(state: &AppState, auth: &AuthUser, merchant_id: &str) -> bool {
-    let merchants = state.merchants.read().await;
-    merchants
-        .get(merchant_id)
-        .map(|merchant| caller_owns(auth, merchant))
-        .unwrap_or(false)
+    crate::access::has_access(state, auth, merchant_id, crate::access::VIEWER).await
 }
 
 /// Fetch the invoice `id` and check that it belongs to one of the
@@ -252,6 +251,22 @@ async fn load_owned_invoice(
     };
     if !merchant_is_owned(state, auth, &invoice.merchant_id).await {
         return Err(ApiError::NotFound(format!("invoice not found: {id}")));
+    }
+    Ok(invoice)
+}
+
+/// Like [`load_owned_invoice`] but operate-level (staff+):
+/// sending/cancelling an invoice is a write, viewers are read-only.
+async fn load_invoice_for_write(
+    state: &AppState,
+    auth: &AuthUser,
+    id: &str,
+) -> Result<Invoice, ApiError> {
+    let invoice = load_owned_invoice(state, auth, id).await?;
+    if !crate::access::has_access(state, auth, &invoice.merchant_id, crate::access::STAFF).await {
+        return Err(ApiError::Forbidden(
+            "viewers cannot modify invoices".to_string(),
+        ));
     }
     Ok(invoice)
 }
@@ -287,7 +302,7 @@ pub async fn create_invoice(
     ApiJson(req): ApiJson<CreateInvoiceRequest>,
 ) -> Result<Response, ApiError> {
     let auth = resolve_invoice_caller(&state, auth, &headers, true).await?;
-    ensure_merchant_owned(&state, &auth, &req.merchant_id).await?;
+    ensure_merchant_access(&state, &auth, &req.merchant_id, crate::access::STAFF).await?;
 
     if req.customer_name.trim().is_empty() {
         return Err(ApiError::BadRequest(
@@ -364,14 +379,11 @@ pub async fn list_invoices(
 
     // Snapshot the caller's merchant ids first, so no lock is held
     // while the invoice map is scanned.
-    let owned_merchant_ids: Vec<String> = {
-        let merchants = state.merchants.read().await;
-        merchants
-            .values()
-            .filter(|merchant| caller_owns(&auth, merchant))
-            .map(|merchant| merchant.id.clone())
-            .collect()
-    };
+    let owned_merchant_ids: Vec<String> =
+        crate::access::accessible_merchant_ids(&state, &auth, crate::access::VIEWER)
+            .await
+            .into_iter()
+            .collect();
 
     let invoices = state.invoices.read().await;
     let mut views: Vec<InvoiceView> = invoices
@@ -458,8 +470,8 @@ pub async fn send_invoice(
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
     let auth = resolve_invoice_caller(&state, auth, &headers, true).await?;
-    // Check ownership before mutating anything.
-    load_owned_invoice(&state, &auth, &id).await?;
+    // Check ownership + operate role before mutating anything.
+    load_invoice_for_write(&state, &auth, &id).await?;
 
     let sent = {
         let mut invoices = state.invoices.write().await;
@@ -476,7 +488,7 @@ pub async fn send_invoice(
         invoice.clone()
     };
 
-    let notification = Notification::new(
+    let mut notification = Notification::new(
         new_id("ntf"),
         Some(sent.merchant_id.clone()),
         NotificationChannel::Email,
@@ -484,7 +496,12 @@ pub async fn send_invoice(
         Some(format!("Invoice {}", sent.number)),
         invoice_sent_body(&sent.number, &sent.total().format_display()),
     );
+    notification.kind = Some("invoice.sent".to_string());
     state.notifications.write().await.push(notification);
+    // v0.0.9 Wave B: auto-dispatch now when SMTP is configured;
+    // otherwise the mail stays queued with an honest
+    // `smtp_not_configured` note for the scheduler.
+    crate::notify::dispatch_notifications(&state).await;
 
     Ok(Json(InvoiceView::from(&sent)).into_response())
 }
@@ -601,8 +618,7 @@ pub async fn cancel_invoice(
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
     let auth = resolve_invoice_caller(&state, auth, &headers, true).await?;
-    // Check ownership before mutating anything.
-    load_owned_invoice(&state, &auth, &id).await?;
+    load_invoice_for_write(&state, &auth, &id).await?;
 
     let cancelled = {
         let mut invoices = state.invoices.write().await;

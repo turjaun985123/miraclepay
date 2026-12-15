@@ -230,6 +230,12 @@ pub struct AppState {
     pub used_trx: Arc<RwLock<HashSet<String>>>,
     /// Platform-wide settings, replaced wholesale by administrators.
     pub settings: Arc<RwLock<settings::PlatformSettings>>,
+    /// Platform SMTP config set by an admin (v0.0.9 Wave B);
+    /// `None` falls back to the `SMTP_*` environment.
+    pub platform_smtp: Arc<RwLock<Option<crate::notify::StoredSmtp>>>,
+    /// Per-merchant SMTP overrides (v0.0.9 Wave B), keyed by
+    /// merchant id; takes precedence over platform/env config.
+    pub merchant_smtp: Arc<RwLock<HashMap<String, crate::notify::StoredSmtp>>>,
     /// Secret used to sign and verify session tokens (JWTs).
     pub jwt_secret: String,
     /// Sandbox mode (Challenge Wave 6): when true, test API keys
@@ -297,6 +303,8 @@ impl AppState {
             risk_assessments: Arc::new(RwLock::new(HashMap::new())),
             used_trx: Arc::new(RwLock::new(HashSet::new())),
             settings: Arc::new(RwLock::new(settings::PlatformSettings::default())),
+            platform_smtp: Arc::new(RwLock::new(None)),
+            merchant_smtp: Arc::new(RwLock::new(HashMap::new())),
             jwt_secret,
             sandbox_mode: false,
             update_url: DEFAULT_UPDATE_URL.to_string(),
@@ -584,6 +592,7 @@ impl AppState {
             suspended: false,
             totp_secret: None,
             totp_enabled: false,
+            totp_recovery_hashes: Vec::new(),
             created_at: Utc::now(),
         };
         users.insert(id, admin);

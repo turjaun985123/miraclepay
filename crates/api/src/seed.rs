@@ -67,6 +67,7 @@ impl AppState {
             suspended: false,
             totp_secret: None,
             totp_enabled: false,
+            totp_recovery_hashes: Vec::new(),
             created_at: now,
         };
         let owner_id = owner.id.clone();

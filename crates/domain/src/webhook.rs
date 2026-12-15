@@ -234,6 +234,7 @@ pub const EVENT_TYPES: &[&str] = &[
     "dispute.opened",
     "payment.completed",
     "payment.created",
+    "payment.expired",
     "payment.refunded",
     "refund.failed",
     "refund.succeeded",
@@ -715,7 +716,7 @@ mod tests {
 
     #[test]
     fn event_types_catalogue_has_twelve_entries_including_disputes() {
-        assert_eq!(EVENT_TYPES.len(), 12);
+        assert_eq!(EVENT_TYPES.len(), 13);
         assert!(EVENT_TYPES.contains(&"dispute.opened"));
         assert!(EVENT_TYPES.contains(&"dispute.closed"));
     }

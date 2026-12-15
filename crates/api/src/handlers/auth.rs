@@ -36,6 +36,11 @@ pub struct LoginReq {
     pub password: String,
     /// TOTP code, required when the user has 2FA enabled (Wave 26).
     pub totp_code: Option<String>,
+    /// One-time recovery code (v0.0.9 Wave B): alternative to
+    /// `totp_code` when the authenticator is lost. Each code works
+    /// exactly once.
+    #[serde(default)]
+    pub recovery_code: Option<String>,
 }
 
 /// Snake-case string form of a [`UserRole`], matching its serde
@@ -50,6 +55,43 @@ fn role_str(role: &UserRole) -> &'static str {
     }
 }
 
+/// Number of recovery codes issued per generation.
+pub const RECOVERY_CODE_COUNT: usize = 10;
+
+/// Generate a fresh set of recovery codes: returns the plaintext
+/// codes (shown once) and their SHA-256 hashes (the only form
+/// stored). Codes are `XXXX-XXXX` from a CSPRNG, unambiguous
+/// alphabet (no 0/O/1/I).
+pub fn generate_recovery_codes() -> (Vec<String>, Vec<String>) {
+    use rand_core::{OsRng, RngCore};
+    const ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let mut plain = Vec::with_capacity(RECOVERY_CODE_COUNT);
+    let mut hashes = Vec::with_capacity(RECOVERY_CODE_COUNT);
+    for _ in 0..RECOVERY_CODE_COUNT {
+        let mut bytes = [0u8; 8];
+        OsRng.fill_bytes(&mut bytes);
+        let chars: String = bytes
+            .iter()
+            .map(|b| ALPHABET[usize::from(*b) % ALPHABET.len()] as char)
+            .collect();
+        let code = format!("{}-{}", &chars[..4], &chars[4..]);
+        hashes.push(crate::refresh::hash_refresh_token(&normalise_recovery_code(
+            &code,
+        )));
+        plain.push(code);
+    }
+    (plain, hashes)
+}
+
+/// Normalise a presented recovery code for hashing: uppercase,
+/// dashes/spaces removed, so `abcd-efgh` and `ABCDEFGH` match.
+pub fn normalise_recovery_code(code: &str) -> String {
+    code.chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_uppercase())
+        .collect()
+}
+
 /// Public JSON view of a user. Built field by field so
 /// `password_hash` can never leak into a response.
 fn user_json(user: &User) -> Value {
@@ -60,6 +102,7 @@ fn user_json(user: &User) -> Value {
         "role": user.role,
         "email_verified": user.email_verified,
         "totp_enabled": user.totp_enabled,
+        "recovery_codes_remaining": user.totp_recovery_hashes.len(),
         "created_at": user.created_at,
     })
 }
@@ -101,6 +144,7 @@ pub async fn register(
         suspended: false,
         totp_secret: None,
         totp_enabled: false,
+        totp_recovery_hashes: Vec::new(),
         created_at: chrono::Utc::now(),
     };
 
@@ -174,15 +218,32 @@ pub async fn login(
     }
 
     // Wave 26: TOTP second factor, when the user enabled it.
+    // v0.0.9 Wave B: a one-time recovery code is accepted instead
+    // of the TOTP code and is consumed on use.
     if user.totp_enabled {
         let secret = user.totp_secret.as_deref().unwrap_or("");
-        match req.totp_code.as_deref() {
-            None => return Err(ApiError::TotpRequired),
-            Some(code) => {
-                let now = chrono::Utc::now().timestamp().max(0) as u64;
-                if !miraclepay_domain::totp::verify(secret, code, now) {
-                    return Err(ApiError::TotpInvalid);
+        let totp_ok = req.totp_code.as_deref().is_some_and(|code| {
+            let now = chrono::Utc::now().timestamp().max(0) as u64;
+            miraclepay_domain::totp::verify(secret, code, now)
+        });
+        if !totp_ok {
+            match req.recovery_code.as_deref() {
+                Some(code) if !code.trim().is_empty() => {
+                    let hash =
+                        crate::refresh::hash_refresh_token(&normalise_recovery_code(code));
+                    let mut users = state.users.write().await;
+                    let stored = users
+                        .get_mut(&user.id)
+                        .ok_or(ApiError::Unauthorized)?;
+                    match stored.totp_recovery_hashes.iter().position(|h| h == &hash) {
+                        Some(idx) => {
+                            stored.totp_recovery_hashes.remove(idx);
+                        }
+                        None => return Err(ApiError::TotpInvalid),
+                    }
                 }
+                _ if req.totp_code.is_none() => return Err(ApiError::TotpRequired),
+                _ => return Err(ApiError::TotpInvalid),
             }
         }
     }
@@ -324,6 +385,10 @@ pub async fn totp_enable(
         return Err(ApiError::TotpInvalid);
     }
     user.totp_enabled = true;
+    // v0.0.9 Wave B: issue recovery codes with enablement; only
+    // hashes are stored, plaintext is returned exactly once here.
+    let (recovery_codes, hashes) = generate_recovery_codes();
+    user.totp_recovery_hashes = hashes;
     drop(users);
     state.audit(
         Some(auth.user_id.clone()),
@@ -332,7 +397,41 @@ pub async fn totp_enable(
         "user",
         Some(auth.user_id.clone()),
     );
-    Ok(Json(json!({ "enabled": true })))
+    Ok(Json(json!({
+        "enabled": true,
+        "recovery_codes": recovery_codes,
+    })))
+}
+
+/// `POST /auth/2fa/recovery-codes/regenerate` (v0.0.9 Wave B) —
+/// replace the recovery-code set after proving possession with a
+/// current TOTP code. Old codes stop working immediately.
+pub async fn totp_regenerate_recovery(
+    auth: AuthUser,
+    State(state): State<AppState>,
+    ApiJson(req): ApiJson<TotpCodeReq>,
+) -> Result<Json<Value>, ApiError> {
+    let mut users = state.users.write().await;
+    let user = users.get_mut(&auth.user_id).ok_or(ApiError::Unauthorized)?;
+    if !user.totp_enabled {
+        return Err(ApiError::BadRequest("2fa is not enabled".to_string()));
+    }
+    let secret = user.totp_secret.clone().unwrap_or_default();
+    let now = chrono::Utc::now().timestamp().max(0) as u64;
+    if !miraclepay_domain::totp::verify(&secret, &req.code, now) {
+        return Err(ApiError::TotpInvalid);
+    }
+    let (recovery_codes, hashes) = generate_recovery_codes();
+    user.totp_recovery_hashes = hashes;
+    drop(users);
+    state.audit(
+        Some(auth.user_id.clone()),
+        None,
+        "auth.2fa.recovery_regenerated",
+        "user",
+        Some(auth.user_id.clone()),
+    );
+    Ok(Json(json!({ "recovery_codes": recovery_codes })))
 }
 
 /// `POST /auth/2fa/disable` (Wave 26) — turn 2FA off after proving
@@ -354,6 +453,7 @@ pub async fn totp_disable(
     }
     user.totp_enabled = false;
     user.totp_secret = None;
+    user.totp_recovery_hashes = Vec::new();
     drop(users);
     state.audit(
         Some(auth.user_id.clone()),
@@ -516,6 +616,7 @@ mod tests {
             suspended: false,
             totp_secret: None,
             totp_enabled: false,
+            totp_recovery_hashes: Vec::new(),
             created_at: chrono::Utc::now(),
         };
         let value = user_json(&user);

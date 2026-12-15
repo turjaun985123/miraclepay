@@ -178,6 +178,9 @@ const STRINGS: Record<string, { en: string; bn: string }> = {
   nav_webhooks: { en: 'Webhooks', bn: 'ওয়েবহুক' },
   nav_api_keys: { en: 'API Keys', bn: 'API কী' },
   nav_settings: { en: 'Settings', bn: 'সেটিংস' },
+  nav_notifications: { en: 'Notifications', bn: 'নোটিফিকেশন' },
+  nav_team: { en: 'Team', bn: 'টিম' },
+  nav_security: { en: 'Security', bn: 'নিরাপত্তা' },
   nav_admin: { en: 'Admin', bn: 'অ্যাডমিন' },
 
   // Auth pages (Wave 133).

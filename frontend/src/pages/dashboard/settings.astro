@@ -93,6 +93,47 @@ import DashboardNav from '../../components/DashboardNav.astro';
         </div>
       </section>
 
+      <section class="card stack" aria-labelledby="smtp-heading">
+        <h2 id="smtp-heading" class="u-m0">Email (SMTP)</h2>
+        <p class="muted u-m0" id="smtp-status">Loading SMTP settings…</p>
+        <div class="field">
+          <label class="label" for="smtp-host">SMTP host</label>
+          <input id="smtp-host" class="input" type="text" placeholder="smtp.example.com" />
+        </div>
+        <div class="field">
+          <label class="label" for="smtp-port">Port</label>
+          <input id="smtp-port" class="input" type="number" min="1" max="65535" value="587" />
+        </div>
+        <div class="field">
+          <label class="label" for="smtp-from">From address</label>
+          <input id="smtp-from" class="input" type="email" placeholder="pay@example.com" />
+        </div>
+        <div class="field">
+          <label class="label" for="smtp-user">Username</label>
+          <input id="smtp-user" class="input" type="text" autocomplete="username" />
+        </div>
+        <div class="field">
+          <label class="label" for="smtp-password">Password</label>
+          <input id="smtp-password" class="input" type="password" autocomplete="new-password"
+            placeholder="Leave blank to keep the stored password" />
+          <p class="field-hint">Write-only: the stored password is never shown again.</p>
+        </div>
+        <div class="field">
+          <label class="label" for="smtp-tls">TLS</label>
+          <select id="smtp-tls" class="input u-w-auto">
+            <option value="auto">Auto (STARTTLS when offered)</option>
+            <option value="starttls">STARTTLS required</option>
+            <option value="implicit">Implicit TLS (port 465)</option>
+            <option value="none">None (local relay only)</option>
+          </select>
+        </div>
+        <p id="smtp-result" class="alert alert-success" role="status" hidden></p>
+        <div class="row">
+          <button id="smtp-save" class="btn" type="button">Save SMTP settings</button>
+          <button id="smtp-test" class="btn btn-ghost" type="button">Send test email</button>
+        </div>
+      </section>
+
       <section class="card stack" aria-labelledby="payouts-heading">
         <h2 id="payouts-heading" class="u-m0">Payouts</h2>
 
@@ -310,6 +351,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
       );
       fillForm(loaded);
       if (form) form.hidden = false;
+      void loadSmtp();
     } catch (error) {
       showPageError(errMessage(error, 'Could not load settings.'));
     }
@@ -361,6 +403,90 @@ import DashboardNav from '../../components/DashboardNav.astro';
       showFormError(errMessage(error, 'Could not save settings.'));
     } finally {
       if (submitBtn) submitBtn.disabled = false;
+    }
+  });
+
+  // ── SMTP settings (v0.0.9 Wave B) ─────────────────────────────
+
+  interface SmtpView {
+    configured: boolean;
+    source?: string | null;
+    host?: string;
+    port?: number;
+    from?: string;
+    user?: string | null;
+    password_set?: boolean;
+    tls?: string;
+  }
+
+  async function loadSmtp(): Promise<void> {
+    if (!currentMerchantId) return;
+    const status = $('smtp-status');
+    try {
+      const view = await apiFetch<SmtpView>(
+        `/api/v1/merchants/${encodeURIComponent(currentMerchantId)}/smtp`,
+      );
+      if (status) {
+        status.textContent = view.configured
+          ? `Configured via ${view.source ?? 'settings'} (${view.host}:${view.port}, from ${view.from}).`
+          : 'Not configured — invoice and notification email stays queued until SMTP is set here, by an admin, or via SMTP_* environment variables.';
+      }
+      const host = $<HTMLInputElement>('smtp-host');
+      const port = $<HTMLInputElement>('smtp-port');
+      const from = $<HTMLInputElement>('smtp-from');
+      const user = $<HTMLInputElement>('smtp-user');
+      const tls = $<HTMLSelectElement>('smtp-tls');
+      if (host && view.host) host.value = view.host;
+      if (port && view.port) port.value = String(view.port);
+      if (from && view.from) from.value = view.from;
+      if (user && view.user) user.value = view.user;
+      if (tls && view.tls) tls.value = view.tls;
+    } catch {
+      if (status) status.textContent = 'SMTP settings could not be loaded (admin role required).';
+    }
+  }
+
+  $('smtp-save')?.addEventListener('click', async () => {
+    if (!currentMerchantId) return;
+    const result = $('smtp-result');
+    try {
+      await apiFetch(`/api/v1/merchants/${encodeURIComponent(currentMerchantId)}/smtp`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          host: $<HTMLInputElement>('smtp-host')?.value.trim() ?? '',
+          port: Number($<HTMLInputElement>('smtp-port')?.value ?? '587'),
+          from: $<HTMLInputElement>('smtp-from')?.value.trim() ?? '',
+          user: $<HTMLInputElement>('smtp-user')?.value.trim() || null,
+          password: $<HTMLInputElement>('smtp-password')?.value || null,
+          tls: $<HTMLSelectElement>('smtp-tls')?.value ?? 'auto',
+        }),
+      });
+      const password = $<HTMLInputElement>('smtp-password');
+      if (password) password.value = '';
+      if (result) {
+        result.textContent = 'SMTP settings saved.';
+        result.hidden = false;
+      }
+      await loadSmtp();
+    } catch (error) {
+      showFormError(errMessage(error, 'Could not save SMTP settings.'));
+    }
+  });
+
+  $('smtp-test')?.addEventListener('click', async () => {
+    if (!currentMerchantId) return;
+    const result = $('smtp-result');
+    try {
+      const res = await apiFetch<{ sent_to: string }>(
+        `/api/v1/merchants/${encodeURIComponent(currentMerchantId)}/smtp/test`,
+        { method: 'POST', body: JSON.stringify({}) },
+      );
+      if (result) {
+        result.textContent = `Test email sent to ${res.sent_to}.`;
+        result.hidden = false;
+      }
+    } catch (error) {
+      showFormError(errMessage(error, 'SMTP test failed.'));
     }
   });
 
