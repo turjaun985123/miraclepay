@@ -34,7 +34,7 @@ use std::collections::HashSet;
 
 use chrono::{DateTime, Datelike, Duration, Utc};
 use miraclepay_domain::ids;
-use miraclepay_domain::invoice::{Invoice, InvoiceItem, InvoiceStatus};
+use miraclepay_domain::invoice::{new_pay_token, Invoice, InvoiceItem, InvoiceStatus};
 use miraclepay_domain::notification::invoice_sent_body;
 use miraclepay_domain::settlement::SettlementStatus;
 use miraclepay_domain::subscription::{Plan, Subscription};
@@ -133,6 +133,7 @@ async fn run_subscription_billing(
             status: InvoiceStatus::Sent,
             due_at: Some(now + Duration::days(7)),
             paid_transaction_id: None,
+            pay_token: new_pay_token(),
             created_at: now,
         };
         let total = invoice.total().format_display();
