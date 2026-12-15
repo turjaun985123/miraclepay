@@ -352,6 +352,7 @@ async fn receive_sms_inner(
                 crate::plugins::notification_arg("payment.completed", &event_id, &completed, None),
             )
             .await;
+            crate::notify::queue_payment_completed(&state, &completed).await;
 
             Ok((
                 StatusCode::OK,
@@ -500,6 +501,7 @@ async fn plugin_settle_attempt(
         crate::plugins::notification_arg("payment.completed", &event_id, &completed, None),
     )
     .await;
+    crate::notify::queue_payment_completed(state, &completed).await;
     Some(Ok((
         StatusCode::OK,
         Json(json!({

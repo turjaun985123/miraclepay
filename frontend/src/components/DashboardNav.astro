@@ -25,6 +25,9 @@ const links: NavLink[] = [
   { key: "webhooks", label: "Webhooks", href: "/dashboard/webhooks", group: "Configure" },
   { key: "api-keys", label: "API Keys", href: "/dashboard/api-keys", group: "Configure" },
   { key: "plugins", label: "Plugins", href: "/admin/plugins", group: "Configure" },
+  { key: "notifications", label: "Notifications", href: "/dashboard/notifications", group: "Operate" },
+  { key: "team", label: "Team", href: "/dashboard/team", group: "Configure" },
+  { key: "security", label: "Security", href: "/dashboard/security", group: "Configure" },
   { key: "settings", label: "Settings", href: "/dashboard/settings", group: "Configure" },
   { key: "admin", label: "Admin", href: "/admin", group: "Admin", adminOnly: true },
 ];
@@ -42,6 +45,7 @@ const current = active ?? derivedActive;
   <div class="shell-bar container">
     <a class="wordmark" href="/dashboard"><img src="/favicon.svg" alt="" width="28" height="28" /> MiraclePay</a>
     <div class="shell-account">
+      <a id="mp-bell" class="btn btn-ghost btn-sm" href="/dashboard/notifications" aria-label="Notifications">Notifications <span id="mp-bell-count" class="muted small" hidden></span></a>
       <span id="mp-user-email" class="muted small"></span>
       <button class="btn btn-ghost btn-sm" type="button" data-theme-toggle aria-label="Toggle dark mode">Theme</button>
       <button id="mp-lang-toggle" class="btn btn-ghost btn-sm" type="button" aria-label="Switch language / ভাষা বদলান">বাংলা</button>
@@ -76,7 +80,19 @@ const current = active ?? derivedActive;
   toggle?.addEventListener("click", () => { setLang(otherLang(getLang())); syncToggle(); });
 
   // Account context + admin visibility + logout (Wave 169).
-  import { me, logout, getToken } from "../lib/api";
+  import { apiFetch, me, logout, getToken } from "../lib/api";
+  // Unread inbox count on the bell (v0.0.9 Wave B).
+  if (getToken()) {
+    apiFetch<{ unread: number }>("/api/v1/notifications?limit=1")
+      .then((res) => {
+        const badge = document.getElementById("mp-bell-count");
+        if (badge && res.unread > 0) {
+          badge.textContent = `(${res.unread} unread)`;
+          badge.hidden = false;
+        }
+      })
+      .catch(() => { /* bell stays plain without a count */ });
+  }
   const emailEl = document.getElementById("mp-user-email");
   const logoutBtn = document.getElementById("mp-logout");
   if (!getToken()) {

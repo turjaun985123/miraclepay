@@ -180,7 +180,8 @@ Auth key: **JWT** = §2.1 · **API key / JWT** = see §2.2 note · **Device key*
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | POST | `/api/v1/auth/register` | Public | Register a user account. Body: `{name, email, password}`. |
-| POST | `/api/v1/auth/login` | Public | Log in. Body: `{email, password}`; returns a JWT (24 h, see §2.1). |
+| POST | `/api/v1/auth/login` | Public | Log in. Body: `{email, password, totp_code?, recovery_code?}`; returns a JWT (24 h, see §2.1). With 2FA enabled, either a current TOTP code or a one-time recovery code is required (v0.0.9 Wave B). |
+| POST | `/api/v1/auth/2fa/recovery-codes/regenerate` | JWT | Replace all TOTP recovery codes (body `{code}` = current TOTP code). Returns the new codes once. Enabling 2FA also returns 10 recovery codes once; only hashes are stored and each code works once at login. |
 | GET | `/api/v1/auth/me` | JWT | Return the authenticated caller's own profile. |
 
 ### 4.3 Merchants
@@ -188,7 +189,7 @@ Auth key: **JWT** = §2.1 · **API key / JWT** = see §2.2 note · **Device key*
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | POST | `/api/v1/merchants` | JWT | Create a merchant owned by the caller. |
-| GET | `/api/v1/merchants` | JWT | List the caller's own merchants. |
+| GET | `/api/v1/merchants` | JWT | List merchants the caller owns or is an active team member of (v0.0.9 Wave B). |
 | GET | `/api/v1/merchants/{id}` | JWT | Get one merchant (owner or admin). |
 | PATCH | `/api/v1/merchants/{id}` | JWT | Update a merchant; all fields optional: `{business_name, phone, webhook_url}`. |
 | GET | `/api/v1/merchants/{id}/balance` | JWT | Get the merchant's balance. |
@@ -384,6 +385,56 @@ Every endpoint in this group requires a JWT with role `admin`; any other authent
 | GET | `/api/v1/admin/settings` | Admin | Get the platform settings. |
 | PUT | `/api/v1/admin/settings` | Admin | Replace the platform settings with the JSON body. |
 | POST | `/api/v1/admin/plugins/install` | Admin | Install a plugin from a zip archive (Challenge Wave 6). Body: `{filename, content_base64}` — the platform's JSON-file pattern, no multipart. Entries with absolute paths, `..` components, or symlinks are rejected (`400`) before anything is written; the archive's `plugin.toml` is parsed with the plugin SPI's own parser and must be API-compatible. The plugin is extracted under `PLUGINS_DIR/<id>/` and hot-loaded **disabled by default**; the response is `{installed, id, name, version, kind, enabled, hot_loaded, restart_required, load_error}`. |
+
+### 4.13 Scheduler, notifications, SMTP, team (v0.0.9 Wave B)
+
+**Scheduler.** The API process runs a periodic scheduler
+(`SCHEDULER_INTERVAL_SECS`, default 60, minimum 5, `0` or
+`SCHEDULER_DISABLED=1` disables): subscription billing (due
+subscriptions get a `Sent` invoice by email and their period
+advances; cancel-at-period-end subscriptions expire instead),
+settlement auto-run (honouring merchant `auto_settle` +
+`settle_threshold_minor` and `payout_schedule`/`payout_day`),
+payment expiry sweep (pending payments older than the platform
+`checkout_session_minutes` become `expired` and emit
+`payment.expired`), and notification dispatch. The worker binary
+can drive the same jobs externally via
+`POST /api/v1/admin/scheduler/run` (admin; returns per-job counts).
+Manual trigger endpoints remain available.
+
+**Notifications.** When merchant settings `notify_on_payment` /
+`notify_on_refund` are on (default), a completed payment / succeeded
+refund queues an email to the merchant owner plus an in-app inbox
+entry. `GET /api/v1/notifications` lists the caller's inbox
+(`{notifications, unread}`), `POST /api/v1/notifications/{id}/read`
+marks one read, `POST /api/v1/notifications/read-all` marks all.
+Email dispatch uses stored SMTP (below) or the `SMTP_*` env
+fallback; with neither configured, email stays `queued` with
+`delivery_note: "smtp_not_configured"` — never faked as sent.
+The `sms` notification channel has no sender in MiraclePay: such
+notifications are marked `undeliverable` with an explanatory
+`delivery_note`. Invoice send (`POST /api/v1/invoices/{id}/send`)
+dispatches immediately when SMTP is configured.
+
+**SMTP settings.** `GET|PUT /api/v1/admin/smtp` (platform) and
+`GET|PUT /api/v1/merchants/{id}/smtp` (merchant admin/owner) store
+`{host, port, from, user, password, tls}`. The password is
+write-only: responses carry `password_set` only, and a blank
+password on PUT keeps the stored one. Resolution order: merchant
+override → platform config → `SMTP_*` env. `POST …/smtp/test`
+sends a test email (body `{to?}`, default the caller's email).
+
+**Team / RBAC.** `POST /api/v1/merchants/{id}/team` (admin+) invites
+`{email, role}` and returns a one-time `invite_token` (also emailed;
+only its hash is stored, 7-day expiry). The invited account accepts
+with `POST /api/v1/team/invites/accept` `{token}` — the account
+email must match the invite; new accounts register first, then
+accept. Roles on merchant-scoped routes: `viewer` read-only,
+`staff` operate (payments, links, invoices, refunds, disputes),
+`admin` manage (settings, gateways, API keys, team, SMTP, KYC),
+owner/platform-admin always full access. Unaccepted invites grant
+nothing. `PATCH /api/v1/merchants/{id}/team/{member_id}` changes a
+role; `DELETE` removes the member.
 
 ---
 

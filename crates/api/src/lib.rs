@@ -7,6 +7,7 @@
 
 //! MiraclePay API — Axum HTTP layer. Thin handlers over the domain,
 //! gateways and sms-verify crates; one operation = one endpoint.
+pub mod access;
 pub mod auth_middleware;
 pub mod auth_tokens;
 pub mod config;
@@ -16,6 +17,7 @@ pub mod dto;
 pub mod handlers;
 pub mod key_auth;
 pub mod metrics;
+pub mod notify;
 pub mod openapi;
 pub mod pagination;
 pub mod persist;
@@ -23,6 +25,7 @@ pub mod plugins;
 pub mod rate_limit;
 pub mod refresh;
 pub mod routes;
+pub mod scheduler;
 pub mod security;
 pub mod seed;
 pub mod state;

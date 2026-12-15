@@ -100,14 +100,7 @@ fn is_admin(auth: &AuthUser) -> bool {
 
 /// Ids of every merchant owned by the caller.
 async fn owned_merchant_ids(state: &AppState, auth: &AuthUser) -> HashSet<String> {
-    state
-        .merchants
-        .read()
-        .await
-        .values()
-        .filter(|merchant| merchant.owner_user_id == auth.user_id)
-        .map(|merchant| merchant.id.clone())
-        .collect()
+    crate::access::accessible_merchant_ids(state, auth, crate::access::VIEWER).await
 }
 
 /// Whether the caller may see content belonging to `merchant_id`:
@@ -252,9 +245,9 @@ pub async fn redeliver(
         .cloned()
         .ok_or_else(|| ApiError::NotFound(format!("merchant {} not found", event.merchant_id)))?;
 
-    if !is_admin(&auth) && merchant.owner_user_id != auth.user_id {
+    if !crate::access::has_access(&state, &auth, &merchant.id, crate::access::STAFF).await {
         return Err(ApiError::Forbidden(
-            "webhook event belongs to a merchant you do not own".to_string(),
+            "webhook event belongs to a merchant you cannot operate".to_string(),
         ));
     }
 
@@ -298,7 +291,7 @@ pub struct EndpointReq {
     /// Destination URL; must start with `http://` or `https://`.
     pub url: Option<String>,
     /// Subscribed event types; empty (or omitted) = all events.
-    /// Every entry must be in the 12-type catalogue
+    /// Every entry must be in the 13-type catalogue
     /// ([`EVENT_TYPES`]).
     #[serde(default)]
     pub events: Option<Vec<String>>,
@@ -333,7 +326,7 @@ fn validate_endpoint_url(raw: &str) -> Result<String, ApiError> {
     Ok(url.to_string())
 }
 
-/// Validate an event-type filter against the 12-type catalogue.
+/// Validate an event-type filter against the 13-type catalogue.
 fn validate_endpoint_events(raw: &[String]) -> Result<Vec<String>, ApiError> {
     for event in raw {
         if !EVENT_TYPES.contains(&event.as_str()) {
@@ -406,7 +399,9 @@ pub async fn create_endpoint(
             "merchant not found: {merchant_id}"
         )));
     }
-    if !may_manage(&auth, &owned, &merchant_id) {
+    if !may_manage(&auth, &owned, &merchant_id)
+        || !crate::access::has_access(&state, &auth, &merchant_id, crate::access::STAFF).await
+    {
         return Err(ApiError::Forbidden(
             "merchant does not belong to the caller".to_string(),
         ));
@@ -455,7 +450,10 @@ async fn load_managed_endpoint(
         .cloned()
         .ok_or_else(|| ApiError::NotFound(format!("webhook endpoint not found: {id}")))?;
     let owned = owned_merchant_ids(state, auth).await;
-    if !may_manage(auth, &owned, &endpoint.merchant_id) {
+    if !may_manage(auth, &owned, &endpoint.merchant_id)
+        || !crate::access::has_access(state, auth, &endpoint.merchant_id, crate::access::STAFF)
+            .await
+    {
         return Err(ApiError::NotFound(format!(
             "webhook endpoint not found: {id}"
         )));

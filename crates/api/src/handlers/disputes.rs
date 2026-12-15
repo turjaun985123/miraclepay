@@ -91,14 +91,7 @@ pub(crate) async fn dispute_view(state: &AppState, dispute: Dispute) -> DisputeV
 
 /// Whether `auth` may see disputes of `merchant_id`.
 async fn may_access(state: &AppState, auth: &AuthUser, merchant_id: &str) -> bool {
-    if auth.is_admin() {
-        return true;
-    }
-    let merchants = state.merchants.read().await;
-    merchants
-        .get(merchant_id)
-        .map(|merchant| merchant.owner_user_id == auth.user_id)
-        .unwrap_or(false)
+    crate::access::has_access(state, auth, merchant_id, crate::access::VIEWER).await
 }
 
 /// Request body for [`open_dispute`].
@@ -127,7 +120,7 @@ pub async fn open_dispute(
                 ApiError::NotFound(format!("transaction {} not found", body.transaction_id))
             })?
     };
-    if !may_access(&state, &auth, &tx.merchant_id).await {
+    if !crate::access::has_access(&state, &auth, &tx.merchant_id, crate::access::STAFF).await {
         return Err(ApiError::NotFound(format!(
             "transaction {} not found",
             body.transaction_id
@@ -308,7 +301,9 @@ pub async fn add_evidence(
             "evidence note must be 1..=2000 characters".to_string(),
         ));
     }
-    load_visible(&state, &auth, &id).await?;
+    let visible = load_visible(&state, &auth, &id).await?;
+    crate::access::require_access(&state, &auth, &visible.merchant_id, crate::access::STAFF)
+        .await?;
     let mut disputes = state.disputes.write().await;
     let dispute = disputes
         .get_mut(&id)
@@ -351,7 +346,9 @@ pub async fn add_evidence_file(
             "evidence file url must be an https URL of at most 2000 characters".to_string(),
         ));
     }
-    load_visible(&state, &auth, &id).await?;
+    let visible = load_visible(&state, &auth, &id).await?;
+    crate::access::require_access(&state, &auth, &visible.merchant_id, crate::access::STAFF)
+        .await?;
     let mut disputes = state.disputes.write().await;
     let dispute = disputes
         .get_mut(&id)

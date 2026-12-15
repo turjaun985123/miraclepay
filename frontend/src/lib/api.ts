@@ -525,11 +525,12 @@ export async function login(
   email: string,
   password: string,
   totpCode?: string,
+  recoveryCode?: string,
 ): Promise<AuthResponse> {
   const result = await apiFetch<AuthResponse>('/api/v1/auth/login', {
     method: 'POST',
     auth: false,
-    body: jsonBody({ email, password, totp_code: totpCode }),
+    body: jsonBody({ email, password, totp_code: totpCode, recovery_code: recoveryCode }),
   });
   // Store the pair centrally (Wave 25); pages may still call
   // setToken themselves — it writes the same value.
@@ -705,8 +706,11 @@ export function totpSetup(): Promise<{ secret: string; otpauth_uri: string; enab
   return apiFetch('/api/v1/auth/2fa/setup', { method: 'POST', body: jsonBody({}) });
 }
 
-/** Enable TOTP by proving possession with a current code. */
-export function totpEnable(code: string): Promise<{ enabled: boolean }> {
+/** Enable TOTP by proving possession with a current code.
+ * Returns the one-time recovery codes (shown once, v0.0.9 Wave B). */
+export function totpEnable(
+  code: string,
+): Promise<{ enabled: boolean; recovery_codes?: string[] }> {
   return apiFetch('/api/v1/auth/2fa/enable', { method: 'POST', body: jsonBody({ code }) });
 }
 

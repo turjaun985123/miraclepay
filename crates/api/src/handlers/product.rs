@@ -25,17 +25,11 @@ use crate::auth_middleware::AuthUser;
 use crate::dto::{ApiError, ApiJson, ApiQuery};
 use crate::state::AppState;
 
+/// Read access (owner / platform admin / any active team member).
+/// v0.0.9 Wave B: team roles are enforced via `crate::access`;
+/// write paths below require staff/admin explicitly.
 async fn merchant_owned(state: &AppState, auth: &AuthUser, merchant_id: &str) -> bool {
-    if auth.role == "admin" || auth.merchant_id.as_deref() == Some(merchant_id) {
-        return true;
-    }
-    state
-        .merchants
-        .read()
-        .await
-        .get(merchant_id)
-        .map(|m| m.owner_user_id == auth.user_id)
-        .unwrap_or(false)
+    crate::access::has_access(state, auth, merchant_id, crate::access::VIEWER).await
 }
 
 fn require_admin(auth: &AuthUser) -> Result<(), ApiError> {
@@ -171,7 +165,8 @@ pub async fn onboarding(
 // Wave 102 — team members
 // ---------------------------------------------------------------------
 
-/// A merchant team membership (Wave 102).
+/// A merchant team membership (Wave 102; invite lifecycle and
+/// account linking added v0.0.9 Wave B).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TeamMember {
     pub id: String,
@@ -181,6 +176,35 @@ pub struct TeamMember {
     pub role: String,
     pub invited_by: String,
     pub created_at: chrono::DateTime<chrono::Utc>,
+    /// Linked platform account, set when the invite is accepted.
+    /// Legacy roster rows have none and match by email instead.
+    #[serde(default)]
+    pub user_id: Option<String>,
+    /// "invited" (no access yet) | "active". Legacy rows written
+    /// before invites existed default to "active": they were added
+    /// as members outright.
+    #[serde(default = "default_member_status")]
+    pub status: String,
+    /// SHA-256 hash of the invite token (raw token shown once to
+    /// the inviter and emailed to the invitee; never stored raw).
+    #[serde(default)]
+    pub invite_token_hash: Option<String>,
+    /// Invite expiry (7 days from creation).
+    #[serde(default)]
+    pub invite_expires_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+fn default_member_status() -> String {
+    "active".to_string()
+}
+
+fn member_json(m: &TeamMember) -> Value {
+    json!({
+        "id": m.id, "email": m.email, "role": m.role,
+        "status": m.status, "user_id": m.user_id,
+        "created_at": m.created_at,
+        "invite_expires_at": m.invite_expires_at,
+    })
 }
 
 #[derive(Debug, Deserialize)]
@@ -198,27 +222,38 @@ pub async fn list_team(
     if !merchant_owned(&state, &auth, &merchant_id).await {
         return Err(ApiError::Forbidden("forbidden".to_string()));
     }
-    let members: Vec<Value> = state
+    let mut members: Vec<Value> = state
         .merchant_members
         .read()
         .await
         .values()
         .filter(|m| m.merchant_id == merchant_id)
-        .map(|m| json!({"id": m.id, "email": m.email, "role": m.role, "created_at": m.created_at}))
+        .map(member_json)
         .collect();
-    Ok(Json(json!({"members": members})))
+    members.sort_by(|a, b| a["email"].as_str().cmp(&b["email"].as_str()));
+    let owner = state
+        .merchants
+        .read()
+        .await
+        .get(&merchant_id)
+        .map(|m| m.owner_user_id.clone());
+    Ok(Json(json!({"members": members, "owner_user_id": owner})))
 }
 
-/// `POST /merchants/:id/team` — invite by email + role.
+/// `POST /merchants/:id/team` — invite by email + role
+/// (v0.0.9 Wave B). Creates an `invited` membership with a
+/// single-use token (7-day expiry): the raw token is returned
+/// once to the inviter and queued as an email to the invitee.
+/// The invite grants no access until accepted via
+/// `POST /team/invites/accept`. Team management requires the
+/// owner or a team `admin`.
 pub async fn invite_team_member(
     auth: AuthUser,
     State(state): State<AppState>,
     Path(merchant_id): Path<String>,
     ApiJson(req): ApiJson<InviteReq>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
-    if !merchant_owned(&state, &auth, &merchant_id).await {
-        return Err(ApiError::Forbidden("forbidden".to_string()));
-    }
+    crate::access::require_access(&state, &auth, &merchant_id, crate::access::ADMIN).await?;
     if !matches!(req.role.as_str(), "admin" | "staff" | "viewer") {
         return Err(ApiError::BadRequest(
             "role must be admin, staff or viewer".to_string(),
@@ -228,6 +263,27 @@ pub async fn invite_team_member(
     if !email.contains('@') {
         return Err(ApiError::BadRequest("invalid email".to_string()));
     }
+    // The owner cannot be invited to their own merchant.
+    {
+        let merchants = state.merchants.read().await;
+        let users = state.users.read().await;
+        if let Some(merchant) = merchants.get(&merchant_id) {
+            if let Some(owner) = users.get(&merchant.owner_user_id) {
+                if owner.email.eq_ignore_ascii_case(&email) {
+                    return Err(ApiError::Conflict(
+                        "the merchant owner already has full access".to_string(),
+                    ));
+                }
+            }
+        }
+    }
+    let raw_token = {
+        use rand_core::{OsRng, RngCore};
+        let mut bytes = [0u8; 32];
+        OsRng.fill_bytes(&mut bytes);
+        let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        format!("mpinv_{hex}")
+    };
     let member = TeamMember {
         id: miraclepay_domain::ids::new_id("tmb"),
         merchant_id: merchant_id.clone(),
@@ -235,19 +291,156 @@ pub async fn invite_team_member(
         role: req.role.clone(),
         invited_by: auth.user_id.clone(),
         created_at: chrono::Utc::now(),
+        user_id: None,
+        status: "invited".to_string(),
+        invite_token_hash: Some(crate::refresh::hash_refresh_token(&raw_token)),
+        invite_expires_at: Some(chrono::Utc::now() + chrono::Duration::days(7)),
     };
-    let mut members = state.merchant_members.write().await;
-    if members
-        .values()
-        .any(|m| m.merchant_id == merchant_id && m.email == email)
     {
-        return Err(ApiError::Conflict("already a team member".to_string()));
+        let mut members = state.merchant_members.write().await;
+        if members
+            .values()
+            .any(|m| m.merchant_id == merchant_id && m.email == email)
+        {
+            return Err(ApiError::Conflict("already a team member".to_string()));
+        }
+        members.insert(member.id.clone(), member.clone());
     }
-    members.insert(member.id.clone(), member.clone());
+    let business = state
+        .merchants
+        .read()
+        .await
+        .get(&merchant_id)
+        .map(|m| m.business_name.clone())
+        .unwrap_or_else(|| merchant_id.clone());
+    crate::notify::queue_email(
+        &state,
+        Some(merchant_id.clone()),
+        None,
+        "team.invite",
+        &email,
+        &format!("You were invited to {business} on MiraclePay"),
+        format!(
+            "You were invited to join {business} as {} on MiraclePay.\n\
+             Accept the invite with this token (valid 7 days): {raw_token}\n\
+             Invite: {}",
+            member.role, member.id
+        ),
+        &member.id,
+    )
+    .await;
+    state.audit(
+        Some(auth.user_id.clone()),
+        Some(merchant_id.clone()),
+        "team.invite",
+        "team_member",
+        Some(member.id.clone()),
+    );
     Ok((
         StatusCode::CREATED,
-        Json(json!({"id": member.id, "email": member.email, "role": member.role})),
+        Json(json!({
+            "id": member.id, "email": member.email, "role": member.role,
+            "status": member.status,
+            // Shown once to the inviter (also emailed); only the
+            // hash is stored.
+            "invite_token": raw_token,
+            "invite_expires_at": member.invite_expires_at,
+        })),
     ))
+}
+
+/// Body of `POST /team/invites/accept`.
+#[derive(Debug, Deserialize)]
+pub struct AcceptInviteReq {
+    pub token: String,
+}
+
+/// `POST /team/invites/accept` (v0.0.9 Wave B) — the signed-in
+/// user accepts an invite, linking their account to the
+/// membership. Works for an existing account or one just
+/// registered with the invited email; the account email must
+/// match the invite email.
+pub async fn accept_team_invite(
+    auth: AuthUser,
+    State(state): State<AppState>,
+    ApiJson(req): ApiJson<AcceptInviteReq>,
+) -> Result<Json<Value>, ApiError> {
+    let hash = crate::refresh::hash_refresh_token(req.token.trim());
+    let user_email = state
+        .users
+        .read()
+        .await
+        .get(&auth.user_id)
+        .map(|u| u.email.clone())
+        .ok_or(ApiError::Unauthorized)?;
+    let accepted = {
+        let mut members = state.merchant_members.write().await;
+        let member = members
+            .values_mut()
+            .find(|m| m.invite_token_hash.as_deref() == Some(hash.as_str()))
+            .ok_or_else(|| ApiError::NotFound("invite".to_string()))?;
+        if member.status != "invited" {
+            return Err(ApiError::Conflict("invite already accepted".to_string()));
+        }
+        if member
+            .invite_expires_at
+            .is_some_and(|exp| exp <= chrono::Utc::now())
+        {
+            return Err(ApiError::Conflict("invite expired".to_string()));
+        }
+        if !member.email.eq_ignore_ascii_case(&user_email) {
+            return Err(ApiError::Forbidden(
+                "this invite was issued to a different email address".to_string(),
+            ));
+        }
+        member.status = "active".to_string();
+        member.user_id = Some(auth.user_id.clone());
+        member.invite_token_hash = None;
+        member.invite_expires_at = None;
+        member.clone()
+    };
+    state.audit(
+        Some(auth.user_id.clone()),
+        Some(accepted.merchant_id.clone()),
+        "team.invite_accepted",
+        "team_member",
+        Some(accepted.id.clone()),
+    );
+    Ok(Json(json!({
+        "ok": true,
+        "merchant_id": accepted.merchant_id,
+        "role": accepted.role,
+        "status": accepted.status,
+    })))
+}
+
+/// Body of `PATCH /merchants/:id/team/:member_id`.
+#[derive(Debug, Deserialize)]
+pub struct UpdateTeamRoleReq {
+    pub role: String,
+}
+
+/// `PATCH /merchants/:id/team/:member_id` — change a member's
+/// role (owner / team admin only).
+pub async fn update_team_member_role(
+    auth: AuthUser,
+    State(state): State<AppState>,
+    Path((merchant_id, member_id)): Path<(String, String)>,
+    ApiJson(req): ApiJson<UpdateTeamRoleReq>,
+) -> Result<Json<Value>, ApiError> {
+    crate::access::require_access(&state, &auth, &merchant_id, crate::access::ADMIN).await?;
+    if !matches!(req.role.as_str(), "admin" | "staff" | "viewer") {
+        return Err(ApiError::BadRequest(
+            "role must be admin, staff or viewer".to_string(),
+        ));
+    }
+    let mut members = state.merchant_members.write().await;
+    let member = members
+        .get_mut(&member_id)
+        .filter(|m| m.merchant_id == merchant_id)
+        .ok_or_else(|| ApiError::NotFound("team member".to_string()))?;
+    member.role = req.role.clone();
+    Ok(Json(member_json(member)))
 }
 
 /// `DELETE /merchants/:id/team/:member_id`
@@ -256,9 +449,7 @@ pub async fn remove_team_member(
     State(state): State<AppState>,
     Path((merchant_id, member_id)): Path<(String, String)>,
 ) -> Result<Json<Value>, ApiError> {
-    if !merchant_owned(&state, &auth, &merchant_id).await {
-        return Err(ApiError::Forbidden("forbidden".to_string()));
-    }
+    crate::access::require_access(&state, &auth, &merchant_id, crate::access::ADMIN).await?;
     let mut members = state.merchant_members.write().await;
     match members.get(&member_id) {
         Some(m) if m.merchant_id == merchant_id => {
@@ -295,10 +486,12 @@ async fn default_merchant_id(
     if let Some(scoped) = auth.merchant_id.clone() {
         return Some(scoped);
     }
+    let accessible =
+        crate::access::accessible_merchant_ids(state, auth, crate::access::VIEWER).await;
     let merchants = state.merchants.read().await;
     let mut owned: Vec<&miraclepay_domain::merchant::Merchant> = merchants
         .values()
-        .filter(|merchant| merchant.owner_user_id == auth.user_id)
+        .filter(|merchant| accessible.contains(&merchant.id))
         .collect();
     owned.sort_by_key(|merchant| merchant.created_at);
     owned.first().map(|merchant| merchant.id.clone())
@@ -463,9 +656,7 @@ pub async fn test_gateway(
     Path(provider): Path<String>,
     ApiJson(req): ApiJson<TestGatewayReq>,
 ) -> Result<Json<Value>, ApiError> {
-    if !merchant_owned(&state, &auth, &req.merchant_id).await {
-        return Err(ApiError::Forbidden("forbidden".to_string()));
-    }
+    crate::access::require_access(&state, &auth, &req.merchant_id, crate::access::STAFF).await?;
     let configs = state
         .gateway_configs
         .read()

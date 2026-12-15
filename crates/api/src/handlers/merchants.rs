@@ -65,12 +65,6 @@ pub struct UpdateReq {
     pub webhook_url: Option<String>,
 }
 
-/// Whether `auth` may view the merchant owned by `owner_user_id`:
-/// the owner themselves, or any platform admin.
-fn can_view(auth: &AuthUser, owner_user_id: &str) -> bool {
-    auth.user_id == owner_user_id || auth.is_admin()
-}
-
 /// `POST /merchants` — create a merchant owned by the caller.
 ///
 /// The owner is forced to the authenticated user, whatever the body
@@ -121,11 +115,17 @@ pub async fn list_my_merchants(
     auth: AuthUser,
     State(state): State<AppState>,
 ) -> Result<Json<Vec<Merchant>>, ApiError> {
+    // v0.0.9 Wave B: merchants the caller owns OR is an active
+    // team member of (so staff/viewers can open the dashboard).
+    let accessible =
+        crate::access::accessible_merchant_ids(&state, &auth, crate::access::VIEWER).await;
     let merchants = state.merchants.read().await;
 
     let mut mine: Vec<Merchant> = merchants
         .values()
-        .filter(|merchant| merchant.owner_user_id == auth.user_id)
+        .filter(|merchant| {
+            merchant.owner_user_id == auth.user_id || accessible.contains(&merchant.id)
+        })
         .cloned()
         .collect();
     mine.sort_by_key(|merchant| merchant.created_at);
@@ -142,11 +142,12 @@ pub async fn get_merchant(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<Merchant>, ApiError> {
+    if !crate::access::has_access(&state, &auth, &id, crate::access::VIEWER).await {
+        return Err(ApiError::NotFound(format!("merchant {id} not found")));
+    }
     let merchants = state.merchants.read().await;
-
     let merchant = merchants
         .get(&id)
-        .filter(|merchant| can_view(&auth, &merchant.owner_user_id))
         .cloned()
         .ok_or_else(|| ApiError::NotFound(format!("merchant {id} not found")))?;
 
@@ -188,11 +189,14 @@ pub async fn update_merchant(
         }
     }
 
+    // Manage-level: owner, platform admin or team admin.
+    if !crate::access::has_access(&state, &auth, &id, crate::access::ADMIN).await {
+        return Err(ApiError::NotFound(format!("merchant {id} not found")));
+    }
     let mut merchants = state.merchants.write().await;
 
     let merchant = merchants
         .get_mut(&id)
-        .filter(|merchant| merchant.owner_user_id == auth.user_id)
         .ok_or_else(|| ApiError::NotFound(format!("merchant {id} not found")))?;
 
     if let Some(business_name) = update.business_name {
@@ -224,12 +228,8 @@ pub async fn merchant_balance(
     // Existence + access check first, so an unauthorized caller
     // cannot distinguish "no such merchant" from "not yours", and
     // cannot learn a balance for a merchant that does not exist.
-    {
-        let merchants = state.merchants.read().await;
-        merchants
-            .get(&id)
-            .filter(|merchant| can_view(&auth, &merchant.owner_user_id))
-            .ok_or_else(|| ApiError::NotFound(format!("merchant {id} not found")))?;
+    if !crate::access::has_access(&state, &auth, &id, crate::access::VIEWER).await {
+        return Err(ApiError::NotFound(format!("merchant {id} not found")));
     }
 
     // Snapshot the three ledgers, then let the domain do the maths.
@@ -281,6 +281,9 @@ pub async fn set_custom_domain(
         ),
     };
 
+    if !crate::access::has_access(&state, &auth, &id, crate::access::ADMIN).await {
+        return Err(ApiError::NotFound(format!("merchant {id} not found")));
+    }
     let mut merchants = state.merchants.write().await;
 
     if let Some(domain) = normalised.as_deref() {
@@ -296,7 +299,6 @@ pub async fn set_custom_domain(
 
     let merchant = merchants
         .get_mut(&id)
-        .filter(|merchant| merchant.owner_user_id == auth.user_id)
         .ok_or_else(|| ApiError::NotFound(format!("merchant {id} not found")))?;
     merchant.custom_domain = normalised;
     let updated = merchant.clone();
@@ -343,12 +345,9 @@ pub async fn get_merchant_settings(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<settings::MerchantSettings>, ApiError> {
-    let merchants = state.merchants.read().await;
-    merchants
-        .get(&id)
-        .filter(|merchant| can_view(&auth, &merchant.owner_user_id))
-        .ok_or_else(|| ApiError::NotFound(format!("merchant {id} not found")))?;
-    drop(merchants);
+    if !crate::access::has_access(&state, &auth, &id, crate::access::VIEWER).await {
+        return Err(ApiError::NotFound(format!("merchant {id} not found")));
+    }
     let stored = state.merchant_settings.read().await;
     Ok(Json(
         stored
@@ -368,13 +367,12 @@ pub async fn update_merchant_settings(
     Json(mut body): Json<settings::MerchantSettings>,
 ) -> Result<Json<settings::MerchantSettings>, ApiError> {
     {
-        let merchants = state.merchants.read().await;
-        let merchant = merchants
-            .get(&id)
-            .ok_or_else(|| ApiError::NotFound(format!("merchant {id} not found")))?;
-        if merchant.owner_user_id != auth.user_id {
+        if !state.merchants.read().await.contains_key(&id) {
+            return Err(ApiError::NotFound(format!("merchant {id} not found")));
+        }
+        if !crate::access::has_access(&state, &auth, &id, crate::access::ADMIN).await {
             return Err(ApiError::Forbidden(
-                "only the merchant owner can change settings".to_string(),
+                "only the merchant owner or a team admin can change settings".to_string(),
             ));
         }
     }
@@ -452,12 +450,8 @@ pub async fn merchant_analytics(
     Path(id): Path<String>,
     axum::extract::Query(query): axum::extract::Query<MerchantAnalyticsQuery>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    {
-        let merchants = state.merchants.read().await;
-        merchants
-            .get(&id)
-            .filter(|merchant| can_view(&auth, &merchant.owner_user_id))
-            .ok_or_else(|| ApiError::NotFound(format!("merchant {id} not found")))?;
+    if !crate::access::has_access(&state, &auth, &id, crate::access::VIEWER).await {
+        return Err(ApiError::NotFound(format!("merchant {id} not found")));
     }
     let days = query.days.unwrap_or(14).clamp(1, 90);
     let transactions = state.transactions.read().await;

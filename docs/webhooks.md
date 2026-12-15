@@ -102,6 +102,7 @@ ids and headline fields of the affected resource.
 | `payment.cancelled` | Payer cancels at checkout (`POST /api/v1/checkout/{id}/cancel`) | same payment payload + `reason` |
 | `invoice.paid` | An invoice is paid via `POST /api/v1/invoices/{id}/pay` | payment payload + invoice_id, invoice_number |
 | `payment.refunded` | A transaction's refund coverage changes its status | transaction_id, refunds_cover_full_amount |
+| `payment.expired` | The scheduler's expiry sweep expires a stale pending payment (v0.0.9 Wave B) | transaction_id, merchant_id, gateway, amount_minor, currency, status, reference |
 | `refund.succeeded` | A refund is settled as succeeded | refund_id, transaction_id, amount_minor |
 | `refund.failed` | A refund is settled as failed | refund_id, transaction_id |
 | `subscription.created` | A subscription starts | subscription_id, plan_id, status, customer_email |

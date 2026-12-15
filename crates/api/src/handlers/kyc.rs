@@ -31,13 +31,12 @@ async fn load_owned_merchant(
     auth: &AuthUser,
     merchant_id: &str,
 ) -> Result<(), ApiError> {
-    let merchants = state.merchants.read().await;
-    let merchant = merchants
-        .get(merchant_id)
-        .ok_or_else(|| ApiError::NotFound(format!("merchant {merchant_id} not found")))?;
-    if merchant.owner_user_id != auth.user_id {
-        return Err(ApiError::Forbidden("forbidden".to_string()));
+    if !state.merchants.read().await.contains_key(merchant_id) {
+        return Err(ApiError::NotFound(format!(
+            "merchant {merchant_id} not found"
+        )));
     }
+    crate::access::require_access(state, auth, merchant_id, crate::access::ADMIN).await?;
     Ok(())
 }
 
@@ -104,14 +103,14 @@ pub async fn get_kyc(
     Path(merchant_id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
     // Owner or admin may read.
-    let merchants = state.merchants.read().await;
-    let merchant = merchants
-        .get(&merchant_id)
-        .ok_or_else(|| ApiError::NotFound(format!("merchant {merchant_id} not found")))?;
-    if merchant.owner_user_id != auth.user_id && !auth.is_admin() {
+    if !state.merchants.read().await.contains_key(&merchant_id) {
+        return Err(ApiError::NotFound(format!(
+            "merchant {merchant_id} not found"
+        )));
+    }
+    if !crate::access::has_access(&state, &auth, &merchant_id, crate::access::VIEWER).await {
         return Err(ApiError::Forbidden("forbidden".to_string()));
     }
-    drop(merchants);
     let profiles = state.kyc_profiles.read().await;
     match profiles.get(&merchant_id) {
         Some(profile) => Ok(Json(json!(profile))),

@@ -351,17 +351,7 @@ fn is_admin(auth: &AuthUser) -> bool {
 /// Whether `auth` owns `merchant_id`: directly, through the
 /// merchant's `owner_user_id`, or by being an admin.
 async fn owns_merchant(state: &AppState, auth: &AuthUser, merchant_id: &str) -> bool {
-    if is_admin(auth) {
-        return true;
-    }
-    if auth.merchant_id.as_deref() == Some(merchant_id) {
-        return true;
-    }
-    let merchants = state.merchants.read().await;
-    merchants
-        .get(merchant_id)
-        .map(|merchant| merchant.owner_user_id == auth.user_id)
-        .unwrap_or(false)
+    crate::access::has_access(state, auth, merchant_id, crate::access::VIEWER).await
 }
 
 /// Gateway ids a merchant offers payers, computed with the SAME
@@ -577,8 +567,9 @@ pub async fn create_payment(
             )));
         }
     }
-    // … and belong to the caller (admins excepted).
-    if !owns_merchant(&state, &auth, &req.merchant_id).await {
+    // … and the caller must operate it (owner/staff/admin;
+    // viewers are read-only).
+    if !crate::access::has_access(&state, &auth, &req.merchant_id, crate::access::STAFF).await {
         return Err(ApiError::Forbidden(
             "merchant does not belong to the caller".to_string(),
         ));
@@ -805,12 +796,11 @@ pub async fn list_payments(
     let visible_merchants: Option<Vec<String>> = if is_admin(&auth) {
         None
     } else {
-        let merchants = state.merchants.read().await;
-        let mut ids: Vec<String> = merchants
-            .values()
-            .filter(|merchant| merchant.owner_user_id == auth.user_id)
-            .map(|merchant| merchant.id.clone())
-            .collect();
+        let mut ids: Vec<String> =
+            crate::access::accessible_merchant_ids(&state, &auth, crate::access::VIEWER)
+                .await
+                .into_iter()
+                .collect();
         if let Some(own) = auth.merchant_id.clone() {
             if !ids.contains(&own) {
                 ids.push(own);

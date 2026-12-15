@@ -131,28 +131,36 @@ fn ensure_merchant_owned(
     auth: &AuthUser,
     merchant_id: &str,
 ) -> Result<(), ApiError> {
+    ensure_merchant_access(state, auth, merchant_id, crate::access::VIEWER)
+}
+
+/// v0.0.9 Wave B: role-aware variant (viewer reads, staff writes).
+fn ensure_merchant_access(
+    state: &AppState,
+    auth: &AuthUser,
+    merchant_id: &str,
+    min: u8,
+) -> Result<(), ApiError> {
     let merchants = state.merchants.try_read().map_err(|_| lock_error())?;
-    let merchant = merchants
-        .get(merchant_id)
-        .ok_or_else(|| ApiError::NotFound(format!("merchant {merchant_id} not found")))?;
-    if merchant.owner_user_id != auth.user_id {
-        return Err(ApiError::Forbidden(
-            "merchant belongs to another user".to_string(),
-        ));
+    if !merchants.contains_key(merchant_id) {
+        return Err(ApiError::NotFound(format!(
+            "merchant {merchant_id} not found"
+        )));
     }
-    Ok(())
+    drop(merchants);
+    match crate::access::merchant_access_sync(state, auth, merchant_id) {
+        Some(level) if level >= min => Ok(()),
+        _ => Err(ApiError::Forbidden(
+            "merchant belongs to another user".to_string(),
+        )),
+    }
 }
 
 /// Whether `merchant_id` names a merchant owned by `auth`
 /// (a merchant missing from the map is treated as not owned).
 fn merchant_owned(state: &AppState, auth: &AuthUser, merchant_id: &str) -> bool {
-    match state.merchants.try_read() {
-        Ok(merchants) => merchants
-            .get(merchant_id)
-            .map(|merchant| merchant.owner_user_id == auth.user_id)
-            .unwrap_or(false),
-        Err(_) => false,
-    }
+    crate::access::merchant_access_sync(state, auth, merchant_id)
+        .is_some_and(|level| level >= crate::access::VIEWER)
 }
 
 /// Parse a `status` query value into a [`SubscriptionStatus`].
@@ -183,7 +191,7 @@ async fn load_owned_subscription(
             .cloned()
             .ok_or_else(|| ApiError::NotFound(format!("subscription {id} not found")))?
     };
-    ensure_merchant_owned(state, auth, &subscription.merchant_id)?;
+    ensure_merchant_access(state, auth, &subscription.merchant_id, crate::access::STAFF)?;
     Ok(subscription)
 }
 
@@ -214,7 +222,7 @@ pub async fn create_plan(
             ));
         }
     }
-    ensure_merchant_owned(&state, &auth, &req.merchant_id)?;
+    ensure_merchant_access(&state, &auth, &req.merchant_id, crate::access::STAFF)?;
 
     let id = new_id("pln");
     let plan = Plan::new(
@@ -310,7 +318,7 @@ pub async fn update_plan(
             .map(|plan| plan.merchant_id.clone())
             .ok_or_else(|| ApiError::NotFound(format!("plan {id} not found")))?
     };
-    ensure_merchant_owned(&state, &auth, &merchant_id)?;
+    ensure_merchant_access(&state, &auth, &merchant_id, crate::access::STAFF)?;
 
     let plan = {
         let mut plans = state.plans.write().await;

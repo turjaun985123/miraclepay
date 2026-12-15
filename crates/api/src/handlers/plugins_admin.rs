@@ -762,6 +762,7 @@ async fn settle_completed(
             plugins::notification_arg("payment.completed", &event_id, &completed, None),
         )
         .await;
+        crate::notify::queue_payment_completed(state, &completed).await;
         state.audit(
             Some(auth.user_id.clone()),
             Some(completed.merchant_id.clone()),

@@ -163,17 +163,13 @@ fn charge_view(state: &AppState, tx: &Transaction) -> Value {
 /// Whether the caller may act on a charge of `merchant_id`:
 /// admins, the merchant's owner (JWT), or an API key scoped to
 /// that merchant.
-async fn owns_charge_merchant(state: &AppState, auth: &AuthUser, merchant_id: &str) -> bool {
-    if auth.is_admin() || auth.merchant_id.as_deref() == Some(merchant_id) {
-        return true;
-    }
-    state
-        .merchants
-        .read()
-        .await
-        .get(merchant_id)
-        .map(|merchant| merchant.owner_user_id == auth.user_id)
-        .unwrap_or(false)
+async fn owns_charge_merchant(
+    state: &AppState,
+    auth: &AuthUser,
+    merchant_id: &str,
+    min: u8,
+) -> bool {
+    crate::access::has_access(state, auth, merchant_id, min).await
 }
 
 /// Load a transaction and enforce charge ownership (404 when the
@@ -183,6 +179,15 @@ async fn load_owned_charge(
     auth: &AuthUser,
     id: &str,
 ) -> Result<Transaction, ApiError> {
+    load_charge_at(state, auth, id, crate::access::VIEWER).await
+}
+
+async fn load_charge_at(
+    state: &AppState,
+    auth: &AuthUser,
+    id: &str,
+    min: u8,
+) -> Result<Transaction, ApiError> {
     let tx = state
         .transactions
         .read()
@@ -190,7 +195,7 @@ async fn load_owned_charge(
         .get(id)
         .cloned()
         .ok_or_else(|| ApiError::NotFound(format!("charge not found: {id}")))?;
-    if !owns_charge_merchant(state, auth, &tx.merchant_id).await {
+    if !owns_charge_merchant(state, auth, &tx.merchant_id, min).await {
         return Err(ApiError::Forbidden(
             "charge does not belong to the caller".to_string(),
         ));
@@ -288,7 +293,7 @@ pub async fn refund_charge(
     ApiJson(req): ApiJson<ChargeRefundReq>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let auth = resolve_caller(&state, auth, &headers, ApiScope::RefundsWrite).await?;
-    let tx = load_owned_charge(&state, &auth, &id).await?;
+    let tx = load_charge_at(&state, &auth, &id, crate::access::STAFF).await?;
     // Delegate with the caller re-scoped to the charge's merchant,
     // so the refund handler's merchant-scope ownership rule applies
     // to the ownership verdict already reached above (JWT owners
