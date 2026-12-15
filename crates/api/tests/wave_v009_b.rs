@@ -98,7 +98,12 @@ async fn create_merchant(app: &Router, token: &str) -> String {
     body["id"].as_str().expect("merchant id").to_string()
 }
 
-fn tx(id: &str, merchant_id: &str, status: TxStatus, created_at: chrono::DateTime<Utc>) -> Transaction {
+fn tx(
+    id: &str,
+    merchant_id: &str,
+    status: TxStatus,
+    created_at: chrono::DateTime<Utc>,
+) -> Transaction {
     Transaction {
         id: id.to_string(),
         merchant_id: merchant_id.to_string(),
@@ -152,7 +157,11 @@ async fn team_invite_accept_and_role_enforcement() {
         ),
     )
     .await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "unaccepted invite grants nothing");
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "unaccepted invite grants nothing"
+    );
 
     // Wrong-email account cannot accept.
     let stranger = register_and_login(&app, "stranger@example.com").await;
@@ -199,7 +208,11 @@ async fn team_invite_accept_and_role_enforcement() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body.as_array().map(|a| a.len()), Some(1), "team merchant listed: {body}");
+    assert_eq!(
+        body.as_array().map(|a| a.len()),
+        Some(1),
+        "team merchant listed: {body}"
+    );
 
     // Viewer cannot create a payment link (operate) or invite (manage).
     let (status, _) = send(
@@ -208,7 +221,9 @@ async fn team_invite_accept_and_role_enforcement() {
             Method::POST,
             "/api/v1/payment-links",
             Some(&viewer),
-            Some(json!({"merchant_id":merchant_id,"title":"X","amount_minor":1000,"currency":"BDT"})),
+            Some(
+                json!({"merchant_id":merchant_id,"title":"X","amount_minor":1000,"currency":"BDT"}),
+            ),
         ),
     )
     .await;
@@ -265,7 +280,11 @@ async fn team_invite_accept_and_role_enforcement() {
         ),
     )
     .await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "staff cannot manage settings");
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "staff cannot manage settings"
+    );
 
     // Owner behaviour unchanged.
     let (status, _) = send(
@@ -319,11 +338,21 @@ async fn scheduler_bills_subscriptions_expires_payments_and_settles() {
     // completed payment for the auto-settlement.
     state.transactions.write().await.insert(
         "txn_stale".into(),
-        tx("txn_stale", &merchant_id, TxStatus::Pending, now - Duration::hours(2)),
+        tx(
+            "txn_stale",
+            &merchant_id,
+            TxStatus::Pending,
+            now - Duration::hours(2),
+        ),
     );
     state.transactions.write().await.insert(
         "txn_done".into(),
-        tx("txn_done", &merchant_id, TxStatus::Completed, now - Duration::hours(1)),
+        tx(
+            "txn_done",
+            &merchant_id,
+            TxStatus::Completed,
+            now - Duration::hours(1),
+        ),
     );
     state.merchant_settings.write().await.insert(
         merchant_id.clone(),
@@ -352,7 +381,13 @@ async fn scheduler_bills_subscriptions_expires_payments_and_settles() {
     // Invoice email queued, no SMTP in test env: honest queue note.
     assert_eq!(report.notifications.queued_no_smtp, 1, "{report:?}");
 
-    let sub = state.subscriptions.read().await.get("sub_1").cloned().unwrap();
+    let sub = state
+        .subscriptions
+        .read()
+        .await
+        .get("sub_1")
+        .cloned()
+        .unwrap();
     assert!(sub.current_period_end > now, "period advanced");
     let invoices: Vec<_> = state.invoices.read().await.values().cloned().collect();
     assert_eq!(invoices.len(), 1);
@@ -538,7 +573,12 @@ async fn totp_recovery_codes_single_use_and_regenerate() {
 
     let (status, body) = send(
         &app,
-        request(Method::POST, "/api/v1/auth/2fa/setup", Some(&token), Some(json!({}))),
+        request(
+            Method::POST,
+            "/api/v1/auth/2fa/setup",
+            Some(&token),
+            Some(json!({})),
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -592,7 +632,11 @@ async fn totp_recovery_codes_single_use_and_regenerate() {
         ),
     )
     .await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED, "recovery code is single-use");
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "recovery code is single-use"
+    );
 
     // Regenerate invalidates the old set.
     let token = login(&app, "secure@example.com", Some(&code_now(&secret)), None).await;

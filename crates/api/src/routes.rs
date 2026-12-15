@@ -27,8 +27,8 @@ use axum::{
 };
 
 use crate::handlers::{
-    admin, api_keys, auth, auth_flows, charges, dashboard, disputes, fx, gateways, inbox,
-    invoices, kyc, merchants, payment_links, payments, plugins_admin, product, provider_webhooks,
+    admin, api_keys, auth, auth_flows, charges, dashboard, disputes, fx, gateways, inbox, invoices,
+    kyc, merchants, payment_links, payments, plugins_admin, product, provider_webhooks,
     settlements, sms, subscriptions, transactions, webhooks,
 };
 use crate::state::AppState;

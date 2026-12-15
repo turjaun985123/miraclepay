@@ -346,9 +346,7 @@ pub async fn dispatch_notifications(state: &AppState) -> DispatchReport {
             NotificationChannel::InApp => (NotificationStatus::Sent, None),
             NotificationChannel::Sms => (
                 NotificationStatus::Undeliverable,
-                Some(
-                    "no_sms_sender_configured: MiraclePay ships no SMS sender".to_string(),
-                ),
+                Some("no_sms_sender_configured: MiraclePay ships no SMS sender".to_string()),
             ),
             NotificationChannel::Webhook => (
                 NotificationStatus::Undeliverable,

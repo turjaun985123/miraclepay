@@ -34,9 +34,7 @@ fn parse_http_url(url: &str) -> Option<(String, u16)> {
         return None;
     }
     match authority.rsplit_once(':') {
-        Some((host, port)) if !host.is_empty() => {
-            Some((host.to_string(), port.parse().ok()?))
-        }
+        Some((host, port)) if !host.is_empty() => Some((host.to_string(), port.parse().ok()?)),
         _ => Some((authority.to_string(), 80)),
     }
 }

@@ -75,9 +75,9 @@ pub fn generate_recovery_codes() -> (Vec<String>, Vec<String>) {
             .map(|b| ALPHABET[usize::from(*b) % ALPHABET.len()] as char)
             .collect();
         let code = format!("{}-{}", &chars[..4], &chars[4..]);
-        hashes.push(crate::refresh::hash_refresh_token(&normalise_recovery_code(
-            &code,
-        )));
+        hashes.push(crate::refresh::hash_refresh_token(
+            &normalise_recovery_code(&code),
+        ));
         plain.push(code);
     }
     (plain, hashes)
@@ -229,12 +229,9 @@ pub async fn login(
         if !totp_ok {
             match req.recovery_code.as_deref() {
                 Some(code) if !code.trim().is_empty() => {
-                    let hash =
-                        crate::refresh::hash_refresh_token(&normalise_recovery_code(code));
+                    let hash = crate::refresh::hash_refresh_token(&normalise_recovery_code(code));
                     let mut users = state.users.write().await;
-                    let stored = users
-                        .get_mut(&user.id)
-                        .ok_or(ApiError::Unauthorized)?;
+                    let stored = users.get_mut(&user.id).ok_or(ApiError::Unauthorized)?;
                     match stored.totp_recovery_hashes.iter().position(|h| h == &hash) {
                         Some(idx) => {
                             stored.totp_recovery_hashes.remove(idx);

@@ -47,11 +47,7 @@ pub fn role_level(role: &str) -> Option<u8> {
 
 /// The caller's access level on `merchant_id`, or `None` when the
 /// caller has no relationship with the merchant.
-pub async fn merchant_access(
-    state: &AppState,
-    auth: &AuthUser,
-    merchant_id: &str,
-) -> Option<u8> {
+pub async fn merchant_access(state: &AppState, auth: &AuthUser, merchant_id: &str) -> Option<u8> {
     if auth.is_admin() {
         return Some(OWNER);
     }
@@ -94,11 +90,7 @@ pub async fn merchant_access(
 /// predate async access checks (payment links, subscriptions).
 /// Uses `try_read`; a contended lock resolves to `None` (the same
 /// fail-closed behaviour those helpers always had).
-pub fn merchant_access_sync(
-    state: &AppState,
-    auth: &AuthUser,
-    merchant_id: &str,
-) -> Option<u8> {
+pub fn merchant_access_sync(state: &AppState, auth: &AuthUser, merchant_id: &str) -> Option<u8> {
     if auth.is_admin() {
         return Some(OWNER);
     }

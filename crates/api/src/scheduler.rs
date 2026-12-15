@@ -74,7 +74,11 @@ impl Charger for InvoiceCharger {
 }
 
 /// Job 1: subscription billing cycle.
-async fn run_subscription_billing(state: &AppState, now: DateTime<Utc>, report: &mut SchedulerReport) {
+async fn run_subscription_billing(
+    state: &AppState,
+    now: DateTime<Utc>,
+    report: &mut SchedulerReport,
+) {
     let plans = state.plans.read().await.clone();
     let mut subs: Vec<Subscription> = state.subscriptions.read().await.values().cloned().collect();
     if subs.is_empty() {

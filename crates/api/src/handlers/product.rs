@@ -486,7 +486,8 @@ async fn default_merchant_id(
     if let Some(scoped) = auth.merchant_id.clone() {
         return Some(scoped);
     }
-    let accessible = crate::access::accessible_merchant_ids(&state, auth, crate::access::VIEWER).await;
+    let accessible =
+        crate::access::accessible_merchant_ids(&state, auth, crate::access::VIEWER).await;
     let merchants = state.merchants.read().await;
     let mut owned: Vec<&miraclepay_domain::merchant::Merchant> = merchants
         .values()

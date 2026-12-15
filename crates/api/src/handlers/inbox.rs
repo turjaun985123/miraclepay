@@ -303,12 +303,7 @@ pub async fn put_merchant_smtp(
     ApiJson(req): ApiJson<SmtpReq>,
 ) -> Result<Json<Value>, ApiError> {
     crate::access::require_access(&state, &auth, &merchant_id, crate::access::ADMIN).await?;
-    let existing = state
-        .merchant_smtp
-        .read()
-        .await
-        .get(&merchant_id)
-        .cloned();
+    let existing = state.merchant_smtp.read().await.get(&merchant_id).cloned();
     let stored = stored_from_req(req, existing.as_ref())?;
     let view = stored.view("merchant");
     state

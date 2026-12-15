@@ -52,7 +52,9 @@ impl NotificationStatus {
     pub fn is_terminal(self) -> bool {
         matches!(
             self,
-            NotificationStatus::Sent | NotificationStatus::Failed | NotificationStatus::Undeliverable
+            NotificationStatus::Sent
+                | NotificationStatus::Failed
+                | NotificationStatus::Undeliverable
         )
     }
 }
