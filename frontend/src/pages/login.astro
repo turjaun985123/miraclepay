@@ -49,7 +49,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 </BaseLayout>
 
 <script>
-  import { applyI18n, getLang, otherLang, setLang, toggleLabel } from "../lib/i18n";
+  import { applyI18n, getLang, otherLang, setLang, t, toggleLabel } from "../lib/i18n";
   applyI18n();
   const lt=document.getElementById("auth-lang-toggle"); const syncLt=()=>{if(lt)lt.textContent=toggleLabel(getLang());}; syncLt(); lt?.addEventListener("click",()=>{setLang(otherLang(getLang()));syncLt();});
   import { getToken, login, setToken } from '../lib/api';
@@ -84,14 +84,14 @@ import BaseLayout from '../layouts/BaseLayout.astro';
     const password = passwordInput?.value ?? '';
 
     if (!email || !password) {
-      showError('Please enter your email and password.');
+      showError(t('auth_login_empty'));
       (!email ? emailInput : passwordInput)?.focus();
       return;
     }
 
     if (submitButton) {
       submitButton.disabled = true;
-      submitButton.textContent = 'Logging in…';
+      submitButton.textContent = t('auth_logging_in');
     }
 
     const totpField = document.getElementById('totp-field');
@@ -130,12 +130,18 @@ import BaseLayout from '../layouts/BaseLayout.astro';
             ? 'This account has two-factor authentication enabled. Enter the 6-digit code from your authenticator app.'
             : 'That two-factor code did not verify. Please try the current code from your authenticator app.',
         );
+      } else if (
+        (error as { status?: number } | null)?.status === 401 ||
+        message === 'Unauthorized'
+      ) {
+        // Never show the raw API "Unauthorized" (Wave D1 F7).
+        showError(t('auth_login_invalid'));
       } else {
-        showError(message);
+        showError(t('auth_login_failed'));
       }
       if (submitButton) {
         submitButton.disabled = false;
-        submitButton.textContent = 'Log in';
+        submitButton.textContent = t('auth_login');
       }
     }
   });

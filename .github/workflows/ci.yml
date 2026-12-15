@@ -205,6 +205,9 @@ jobs:
       - name: i18n parity check (v0.0.9 Wave D)
         run: npm run check:i18n
 
+      - name: Merchant-brand contrast gate (Wave D1 F3)
+        run: npm run check:brand
+
       - name: Build the frontend
         run: npm run build
 

@@ -86,7 +86,7 @@ import Icon from '../../components/Icon.astro';
           <dd id="checkout-amount" class="checkout-amount">—</dd>
         </div>
         <div class="checkout-row" id="fee-row" hidden>
-          <dt>Gateway fee</dt>
+          <dt data-i18n="gateway_fee">Gateway fee</dt>
           <dd id="checkout-fee">—</dd>
         </div>
         <div class="checkout-row" id="ref-row" hidden>
@@ -94,7 +94,7 @@ import Icon from '../../components/Icon.astro';
           <dd>
             <span class="copy-field">
               <code class="copy-value" id="checkout-ref"></code>
-              <button type="button" class="btn btn-small btn-ghost" id="copy-ref">Copy</button>
+              <button type="button" class="btn btn-small btn-ghost" id="copy-ref" data-i18n="copy">Copy</button>
             </span>
           </dd>
         </div>
@@ -121,7 +121,7 @@ import Icon from '../../components/Icon.astro';
              are built by script from `gateways`, reusing the pay
              page's gateway-card pattern/classes. -->
         <fieldset class="field" id="gateway-picker" hidden>
-          <legend class="label" id="gateway-picker-label">Choose how you paid</legend>
+          <legend class="label" id="gateway-picker-label" data-i18n="co_choose_how_you_paid">Choose how you paid</legend>
           <div class="gateway-grid" id="gateway-picker-grid"></div>
         </fieldset>
 
@@ -130,7 +130,7 @@ import Icon from '../../components/Icon.astro';
              the checkout view with ?asset= so the page receives —
              and shows — ONLY that asset's receiving address. -->
         <fieldset class="field" id="crypto-picker" hidden>
-          <legend class="label" id="crypto-picker-label">Choose the asset you are paying with</legend>
+          <legend class="label" id="crypto-picker-label" data-i18n="co_choose_asset">Choose the asset you are paying with</legend>
           <div class="gateway-grid" id="crypto-picker-grid"></div>
         </fieldset>
 
@@ -151,7 +151,7 @@ import Icon from '../../components/Icon.astro';
             <p class="label" id="receiving-label"></p>
             <span class="copy-field" id="receiving-copy" hidden>
               <code class="copy-value" id="receiving-number"></code>
-              <button type="button" class="btn btn-small btn-ghost" id="copy-receiving">Copy</button>
+              <button type="button" class="btn btn-small btn-ghost" id="copy-receiving" data-i18n="copy">Copy</button>
             </span>
             <p id="receiving-note" hidden></p>
           </div>
@@ -195,7 +195,7 @@ import Icon from '../../components/Icon.astro';
 
           <p id="form-error" class="alert alert-error" role="alert" hidden></p>
 
-          <button id="submit-button" class="btn checkout-submit" type="submit">
+          <button id="submit-button" class="btn btn-merchant checkout-submit" type="submit">
             I have paid — submit details
           </button>
         </form>
@@ -236,7 +236,7 @@ import Icon from '../../components/Icon.astro';
 
       <!-- Completed -->
       <div id="completed-area" class="alert alert-success" role="status" hidden>
-        <p class="completed-check" aria-hidden="true">✓</p>
+        <p class="completed-check" aria-hidden="true"><Icon name="check" size={26} /></p>
         <h2 data-i18n="co_complete">Payment complete</h2>
         <p data-i18n="co_complete_body">Payment complete. Thank you — the merchant has been notified.</p>
       </div>
@@ -268,18 +268,23 @@ import Icon from '../../components/Icon.astro';
       <div id="trust-block" class="trust-block" hidden>
         <h2 class="instructions-heading" data-i18n="trust_heading">Need help with this payment?</h2>
         <p class="muted" data-i18n="trust_wrong_number">Paid the wrong number? Contact the merchant first with your transaction ID — if they cannot resolve it, email platform support and a dispute can be opened for the payment.</p>
-        <p class="muted">
+        <p class="muted" id="support-line" hidden>
           <span data-i18n="trust_support">Platform support</span>:
-          <a id="support-email" href="#">support@example.com</a>
-          · <a href="/#faq" data-i18n="trust_faq">Read the FAQ</a>
+          <a id="support-email" href="#"></a>
         </p>
+        <p class="muted"><a href="/#faq" data-i18n="trust_faq">Read the FAQ</a></p>
       </div>
     </section>
 
+    <div class="sticky-summary" id="sticky-summary" hidden>
+      <span class="sticky-amount" id="sticky-amount">—</span>
+      <span class="sticky-number" id="sticky-number"></span>
+      <button type="button" class="btn btn-small btn-ghost" id="sticky-copy" data-i18n="copy" hidden>Copy</button>
+    </div>
+
     <p class="trust-row">
       <Icon name="lock" size={15} />
-      <span>Secure hosted checkout by MiraclePay. Never share your wallet PIN —
-      you only need the number you paid from and its transaction ID.</span>
+      <span data-i18n="trust_secure_checkout">Secure hosted checkout by MiraclePay. Never share your wallet PIN — you only need the number you paid from and its transaction ID.</span>
     </p>
   </main>
 </BaseLayout>
@@ -406,8 +411,8 @@ import Icon from '../../components/Icon.astro';
     height: 3rem;
     margin: 0 0 0.75rem;
     border-radius: 999px;
-    background: var(--brand);
-    color: var(--p-white);
+    background: var(--color-brand);
+    color: var(--color-on-brand);
     font-size: 1.5rem;
     font-weight: 700;
     line-height: 1;
@@ -463,7 +468,7 @@ import Icon from '../../components/Icon.astro';
     type SubmitCheckoutData,
   } from '../../lib/api';
   import { applyI18n, getLang, otherLang, setLang, t, toggleLabel } from '../../lib/i18n';
-  import { brandAccent, clearFieldError, copyText, fieldError, statusBadge } from '../../lib/ui';
+  import { applyBrandAccent, brandAccent, clearFieldError, copyText, fieldError, statusBadge } from '../../lib/ui';
 
   // Bangla/English toggle (Wave 22): static strings via data-i18n.
   const langToggle = document.getElementById('lang-toggle');
@@ -1166,9 +1171,11 @@ import Icon from '../../components/Icon.astro';
       }
       if (receivingNumberEl) receivingNumberEl.textContent = number;
       if (receivingCopyEl) receivingCopyEl.hidden = false;
+      syncStickyNumber(number);
       if (receivingNoteEl) receivingNoteEl.hidden = true;
       receivingBlockEl.hidden = false;
     } else if (isManual) {
+      syncStickyNumber('');
       if (receivingLabelEl) receivingLabelEl.hidden = true;
       if (receivingCopyEl) receivingCopyEl.hidden = true;
       if (receivingNoteEl) {
@@ -1180,9 +1187,22 @@ import Icon from '../../components/Icon.astro';
       }
       receivingBlockEl.hidden = false;
     } else {
+      syncStickyNumber('');
       receivingBlockEl.hidden = true;
     }
   }
+
+  // Sticky mobile bar (F11): mirror the receiving number + copy.
+  function syncStickyNumber(number: string): void {
+    const numEl = document.getElementById('sticky-number');
+    const copyBtn = document.getElementById('sticky-copy');
+    if (numEl) numEl.textContent = number;
+    if (copyBtn) copyBtn.hidden = !number;
+  }
+  document.getElementById('sticky-copy')?.addEventListener('click', () => {
+    const v = document.getElementById('sticky-number')?.textContent;
+    if (v) void copyText(v);
+  });
 
   document.getElementById('copy-receiving')?.addEventListener('click', () => {
     if (receivingNumberEl?.textContent) void copyText(receivingNumberEl.textContent);
@@ -1285,18 +1305,11 @@ import Icon from '../../components/Icon.astro';
       brandMessageEl.textContent = brandMessage;
       brandMessageEl.hidden = false;
     }
-    // Wave 187 contrast gate: a merchant colour themes the payer
-    // surface only when white text on it keeps >= 3:1 contrast.
+    // Merchant accent (Wave D1 F3): gated at >= 4.5:1 against the
+    // computed black/white button text; sets only --merchant-*
+    // (submit button), never the platform brand tokens.
     const accent = brandAccent(branding?.brand_color ?? details.brand_color);
-    if (accent) {
-      // --color-brand drives global components; the legacy --brand
-      // aliases drive this page's local styles (instructions panel,
-      // brand line) — set both so the tint actually lands (V-02).
-      document.documentElement.style.setProperty('--color-brand', accent);
-      document.documentElement.style.setProperty('--brand', accent);
-      document.documentElement.style.setProperty('--brand-dark', accent);
-      if (submitButton) submitButton.style.background = accent;
-    }
+    if (accent) applyBrandAccent(accent);
 
     if (statusEl) {
       statusEl.innerHTML = statusBadge(status);
@@ -1307,11 +1320,15 @@ import Icon from '../../components/Icon.astro';
       descriptionEl.hidden = false;
     }
 
+    const stickyEl = document.getElementById('sticky-summary');
+    const stickyAmountEl = document.getElementById('sticky-amount');
+    if (stickyEl) stickyEl.hidden = status !== 'pending';
     if (amountEl) {
       amountEl.textContent = formatMoney(
         details.amount_minor,
         details.currency,
       );
+      if (stickyAmountEl) stickyAmountEl.textContent = amountEl.textContent;
       if (submitButton && status === 'pending') {
         submitButton.textContent = t('co_submit_amount', { amount: amountEl.textContent });
       }
@@ -1322,7 +1339,7 @@ import Icon from '../../components/Icon.astro';
       const fee = typeof details.fee_minor === 'number' ? details.fee_minor : 0;
       feeRowEl.hidden = fee <= 0;
       if (fee > 0) {
-        feeEl.textContent = `${formatMoney(details.base_amount_minor, details.currency)} + ${formatMoney(fee, details.currency)} fee`;
+        feeEl.textContent = t('fee_value', { base: formatMoney(details.base_amount_minor, details.currency), fee: formatMoney(fee, details.currency) });
       }
     }
     const cancelButtonEl = document.getElementById('cancel-button') as HTMLButtonElement | null;
@@ -1395,12 +1412,16 @@ import Icon from '../../components/Icon.astro';
     // Trust block (Wave 4): support email comes from the API.
     const trustEl = document.getElementById('trust-block');
     const supportEl = document.getElementById('support-email') as HTMLAnchorElement | null;
-    if (trustEl && typeof details.support_email === 'string' && details.support_email) {
+    const supportLineEl = document.getElementById('support-line');
+    if (trustEl) trustEl.hidden = false;
+    if (typeof details.support_email === 'string' && details.support_email) {
       if (supportEl) {
         supportEl.textContent = details.support_email;
         supportEl.href = `mailto:${details.support_email}`;
       }
-      trustEl.hidden = false;
+      if (supportLineEl) supportLineEl.hidden = false;
+    } else if (supportLineEl) {
+      supportLineEl.hidden = true;
     }
     const proofAreaEl = document.getElementById('proof-area');
     if (proofAreaEl) {
