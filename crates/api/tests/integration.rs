@@ -691,6 +691,11 @@ async fn public_payment_link_flow_settles_via_sms() {
         "recurring",
         "recurrence_interval_days",
         "next_due_at",
+        // Wave D1 F11: per-gateway payer fee schedule (two fee
+        // numbers only) so the pay page shows the same fee row
+        // checkout discloses after creation; no other config value
+        // crosses (see payment_links.rs GatewayFee).
+        "gateway_fees",
     ];
     for key in object.keys() {
         assert!(
