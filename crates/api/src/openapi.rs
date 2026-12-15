@@ -260,7 +260,7 @@ const ROUTES: &[(&str, &[&str], &str, &str, bool)] = &[
     (
         "/api/v1/payment-links",
         &["post", "get"],
-        "Create / list payment links",
+        "Create / list payment links (recurrence_interval_days + recurrence_max_cycles make a recurring link)",
         "Payment Links",
         true,
     ),
@@ -268,6 +268,13 @@ const ROUTES: &[(&str, &[&str], &str, &str, bool)] = &[
         "/api/v1/payment-links/{id}",
         &["get"],
         "Get a payment link",
+        "Payment Links",
+        true,
+    ),
+    (
+        "/api/v1/payment-links/{id}/instances",
+        &["get"],
+        "Derived payable instances of a recurring payment link (paid / due / upcoming cycles)",
         "Payment Links",
         true,
     ),
@@ -347,6 +354,20 @@ const ROUTES: &[(&str, &[&str], &str, &str, bool)] = &[
         "Pay an invoice",
         "Invoices",
         true,
+    ),
+    (
+        "/api/v1/invoices/public/{token}",
+        &["get"],
+        "Public invoice pay-link view (tokenised, payer-safe fields only)",
+        "Invoices",
+        false,
+    ),
+    (
+        "/api/v1/invoices/public/{token}/pay",
+        &["post"],
+        "Pay an invoice through its tokenised public pay link",
+        "Invoices",
+        false,
     ),
     (
         "/api/v1/invoices/{id}/cancel",
@@ -717,6 +738,13 @@ const ROUTES: &[(&str, &[&str], &str, &str, bool)] = &[
         "/api/v1/webhooks/phonepe",
         &["post"],
         "PhonePe callback receiver (X-VERIFY checksum-verified)",
+        "Provider webhooks",
+        false,
+    ),
+    (
+        "/api/v1/webhooks/binancepay",
+        &["post"],
+        "Binance Pay webhook receiver (HMAC-SHA512 signature + order-query re-validation)",
         "Provider webhooks",
         false,
     ),
@@ -1119,10 +1147,13 @@ mod tests {
         // Challenge Wave 8 added GET /admin/update-check (1).
         // v0.0.8 W1 added three provider receivers (aamarPay IPN,
         // Paytm and PhonePe callbacks). v0.0.8 W5 added one:
-        // PUT /merchants/{id}/custom-domain.
+        // PUT /merchants/{id}/custom-domain. v0.0.9 Wave C added
+        // four: Binance Pay webhook receiver, tokenised public
+        // invoice pay link (GET + POST pay) and recurring-link
+        // instances.
         // If you add a route, add it to ROUTES above and update
         // this number.
-        assert_eq!(operation_count(), 142);
+        assert_eq!(operation_count(), 146);
     }
 
     #[test]

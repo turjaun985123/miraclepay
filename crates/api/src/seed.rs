@@ -144,6 +144,9 @@ impl AppState {
             uses: 0,
             max_uses: None,
             expires_at: None,
+            recurrence: None,
+            cycles_completed: 0,
+            next_due_at: None,
             created_at: now,
         };
         self.payment_links
@@ -168,6 +171,7 @@ impl AppState {
             status: InvoiceStatus::Sent,
             due_at: Some(now + Duration::days(7)),
             paid_transaction_id: None,
+            pay_token: String::new(),
             created_at: now,
         };
         self.invoices

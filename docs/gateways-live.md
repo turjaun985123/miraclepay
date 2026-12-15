@@ -39,6 +39,7 @@ share three rules:
 | `POST /api/v1/webhooks/sslcommerz` | IPN re-validated server-to-server via the validation API (`val_id` + `SSLCOMMERZ_STORE_ID` / `SSLCOMMERZ_STORE_PASSWORD`); settles only on status `VALID`/`VALIDATED` with matching `tran_id` + amount; without credentials the IPN is recorded, answered `verified: false`, and **nothing settles** |
 | `POST /api/v1/webhooks/aamarpay` | IPN re-validated server-to-server via the transaction-check API (`AAMARPAY_STORE_ID` / `AAMARPAY_SIGNATURE_KEY`); settles only on `pay_status: Successful` with matching transaction id + amount; without credentials the IPN is recorded, answered `verified: false`, and **nothing settles**; duplicate IPNs are no-op successes |
 | `POST /api/v1/webhooks/paytm` | `CHECKSUMHASH` verified with Paytm's documented checksum scheme (SHA-256 of the key-sorted parameter values + salt, AES-128-CBC encrypted under the merchant key from the gateway config's `api_secret` / `PAYTM_MERCHANT_KEY`); unconfigured → 503, bad checksum → 400 and **nothing settles**; `TXN_SUCCESS` settles by order id + amount, idempotently |
+| `POST /api/v1/webhooks/binancepay` | `BinancePay-Signature` HMAC-SHA512 verified (secret from the gateway config's `api_secret` / `BINANCE_PAY_API_SECRET`, 300 s replay window) AND the order re-queried server-to-server; settles only on `PAID` with matching `merchantTradeNo` + amount; unconfigured → 503, bad signature → 400 and **nothing settles**; duplicates are no-op successes (v0.0.9 Wave C) |
 | `POST /api/v1/webhooks/phonepe` | `X-VERIFY` = `sha256(payload + salt)` + `###` + salt index (salt from the gateway config's `api_secret` / `PHONEPE_SALT_KEY`, index from `extra.salt_index` / `PHONEPE_SALT_INDEX`); unconfigured → 503, bad checksum → 400 and **nothing settles**; a success code settles by merchant transaction id + amount (paise), idempotently |
 
 ## Manual / SMS gateways (Challenge Wave 5)
@@ -52,6 +53,10 @@ number is the config's merchant number). Native SMS sender
 markers exist for IBBL and BRAC Bank; DBBL Bank and Agrani Bank
 have no distinct native SMS marker (the `DBBL` sender attributes
 to Rocket, DBBL's mobile wallet) and stay manual-verify.
+Bank Asia, EBL, Standard Chartered and City Bank joined them in
+v0.0.9 Wave C on the identical manual pattern (receiving account
+shown to the payer, proof/reference submission, merchant
+confirm settles; no native SMS markers).
 
 ## Adapter refunds (Challenge Wave 5)
 

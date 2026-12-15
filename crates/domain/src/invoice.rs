@@ -53,6 +53,20 @@ impl InvoiceStatus {
     }
 }
 
+/// Mint a fresh invoice pay-link token: `invpay_` + 64 hex
+/// characters from the OS CSPRNG (256 bits), mirroring the API-key
+/// secret generation in `api_key.rs`. The token is a capability —
+/// whoever holds the link can view and pay the invoice — so it is
+/// never derived from the (guessable) invoice id.
+pub fn new_pay_token() -> String {
+    use rand::rngs::OsRng;
+    use rand::RngCore;
+    let mut bytes = [0u8; 32];
+    OsRng.fill_bytes(&mut bytes);
+    let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    format!("invpay_{hex}")
+}
+
 /// A single line on an [`Invoice`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InvoiceItem {
@@ -111,6 +125,13 @@ pub struct Invoice {
     pub due_at: Option<DateTime<Utc>>,
     /// Identifier of the transaction that paid this invoice, once paid.
     pub paid_transaction_id: Option<String>,
+    /// Unguessable capability token for the public invoice pay
+    /// link (`/api/v1/invoices/public/{pay_token}`,
+    /// v0.0.9 Wave C). Minted at creation with [`new_pay_token`];
+    /// empty on records persisted before the field existed — the
+    /// send path backfills it before the link is shared.
+    #[serde(default)]
+    pub pay_token: String,
     /// When the invoice was created.
     pub created_at: DateTime<Utc>,
 }
@@ -202,6 +223,7 @@ mod tests {
             status: InvoiceStatus::Sent,
             due_at: None,
             paid_transaction_id: None,
+            pay_token: String::new(),
             created_at: at(1_000),
         }
     }
@@ -324,4 +346,33 @@ mod tests {
         inv.status = InvoiceStatus::Overdue;
         assert!(inv.is_overdue(at(1_500)));
     }
+
+    #[test]
+    fn pay_tokens_are_prefixed_unguessable_and_unique() {
+        let a = new_pay_token();
+        let b = new_pay_token();
+        assert!(a.starts_with("invpay_"), "{a}");
+        assert_eq!(a.len(), "invpay_".len() + 64);
+        assert!(a["invpay_".len()..].chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn invoice_without_pay_token_field_still_deserializes() {
+        // Records persisted before v0.0.9 Wave C have no
+        // pay_token field; they must load with an empty token
+        // (backfilled on send), never fail the snapshot restore.
+        let raw = r#"{
+            "id": "inv_old", "merchant_id": "merch_1",
+            "number": "INV-OLD-1", "customer_name": "Ayesha Rahman",
+            "customer_email": "ayesha@example.com",
+            "items": [{"description": "Service", "quantity": 1, "unit_amount_minor": 100}],
+            "currency": "BDT", "tax_bps": 0, "discount_minor": 0,
+            "status": "sent", "due_at": null, "paid_transaction_id": null,
+            "created_at": "2026-01-01T00:00:00Z"
+        }"#;
+        let inv: Invoice = serde_json::from_str(raw).expect("old record loads");
+        assert_eq!(inv.pay_token, "");
+    }
 }
+

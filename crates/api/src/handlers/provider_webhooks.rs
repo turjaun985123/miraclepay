@@ -38,6 +38,11 @@
 //!   callback, verified with the X-VERIFY style SHA-256 checksum
 //!   (`sha256(payload + salt)` + `###` + salt index); same
 //!   503 / 400 / settle / idempotent semantics.
+//! - `POST /api/v1/webhooks/binancepay` (v0.0.9 Wave C) — Binance
+//!   Pay webhook, verified with the `BinancePay-Signature`
+//!   HMAC-SHA512 scheme AND re-validated server-to-server through
+//!   the order-query API before settling; unconfigured → 503, bad
+//!   signature → 400, nothing settles.
 //!
 //! Nagad has no receiver here on purpose: Nagad exposes no
 //! provider-initiated push/IPN channel for this integration class
@@ -1340,6 +1345,265 @@ pub async fn bkash_callback(
     ))
 }
 
+// ---------------------------------------------------------------------
+// Binance Pay webhook (v0.0.9 Wave C)
+// ---------------------------------------------------------------------
+
+/// The Binance Pay settle decision: the server-to-server order
+/// query verdict must carry `status: "SUCCESS"` with
+/// `data.status == "PAID"`, the same `merchantTradeNo` as the
+/// webhook, and an `orderAmount` equal to the transaction's
+/// expected amount. Anything else settles nothing. Pure
+/// function — unit-tested.
+pub fn binance_pay_settle_decision(
+    verdict: &Value,
+    expected_trade_no: &str,
+    expected_amount_minor: i64,
+) -> bool {
+    if verdict["status"].as_str() != Some("SUCCESS") {
+        return false;
+    }
+    let data = &verdict["data"];
+    if data["status"].as_str() != Some("PAID") {
+        return false;
+    }
+    if data["merchantTradeNo"].as_str() != Some(expected_trade_no) {
+        return false;
+    }
+    let amount = data["orderAmount"].as_str().unwrap_or_default();
+    miraclepay_sms_verify::parser::parse_amount_str(amount) == Some(expected_amount_minor)
+}
+
+/// Query a Binance Pay order through the (mockable) transport and
+/// apply [`binance_pay_settle_decision`]. Split out of the HTTP
+/// handler so tests can drive every branch with a scripted
+/// transport — no network, ever.
+pub fn binance_pay_query_and_decide<T: miraclepay_gateways::transport::HttpTransport>(
+    transport: &T,
+    config: &miraclepay_gateways::transport::BinancePayConfig,
+    merchant_trade_no: &str,
+    expected_amount_minor: i64,
+    timestamp_ms: i64,
+    nonce: &str,
+) -> Result<bool, miraclepay_gateways::types::GatewayError> {
+    let verdict = miraclepay_gateways::transport::binance_pay_query_order(
+        transport,
+        config,
+        merchant_trade_no,
+        timestamp_ms,
+        nonce,
+    )?;
+    Ok(binance_pay_settle_decision(
+        &verdict,
+        merchant_trade_no,
+        expected_amount_minor,
+    ))
+}
+
+/// Extract `merchantTradeNo` from a Binance Pay webhook body:
+/// `{bizType, bizStatus, data}` where `data` is a JSON *string*
+/// carrying the order fields. Returns the trade number and the
+/// `bizStatus`. Pure function — unit-tested.
+pub fn binance_pay_webhook_fields(body: &str) -> Option<(String, String)> {
+    let value: Value = serde_json::from_str(body).ok()?;
+    let biz_status = value["bizStatus"].as_str().unwrap_or_default().to_string();
+    let data: Value = match &value["data"] {
+        Value::String(raw) => serde_json::from_str(raw).ok()?,
+        other => other.clone(),
+    };
+    let trade_no = data["merchantTradeNo"].as_str()?.trim().to_string();
+    if trade_no.is_empty() {
+        return None;
+    }
+    Some((trade_no, biz_status))
+}
+
+/// `POST /api/v1/webhooks/binancepay` (v0.0.9 Wave C) — the
+/// Binance Pay webhook receiver.
+///
+/// Two proofs are required before anything settles: (1) the
+/// `BinancePay-Signature` header must verify against the
+/// merchant's Binance Pay API secret (stored gateway config wins,
+/// `BINANCE_PAY_API_SECRET` is the deployment fallback) over the
+/// raw body, inside the replay window; (2) the order is
+/// re-queried server-to-server and
+/// [`binance_pay_settle_decision`] must approve the verdict
+/// against the open transaction's reference and amount. Without a
+/// secret the endpoint answers 503 — an unverifiable webhook must
+/// never settle money (the Stripe/Razorpay rule). A bad signature
+/// is 400. A duplicate webhook for an already-Completed
+/// transaction is a no-op success. Success answers carry
+/// Binance's expected `{"returnCode":"SUCCESS",…}` shape alongside
+/// the platform's `accepted`/`verified` fields.
+pub async fn binance_pay_webhook(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: String,
+) -> Result<impl IntoResponse, ApiError> {
+    use miraclepay_gateways::transport as gateway_transport;
+
+    let header = |name: &str| {
+        headers
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_string()
+    };
+    let timestamp_ms: i64 = header("binancepay-timestamp").trim().parse().unwrap_or(0);
+    let nonce = header("binancepay-nonce");
+    let signature = header("binancepay-signature");
+
+    let Some((trade_no, biz_status)) = binance_pay_webhook_fields(&body) else {
+        return Err(ApiError::BadRequest(
+            "binancepay webhook: missing merchantTradeNo".to_string(),
+        ));
+    };
+
+    let Some((merchant_id, expected_amount_minor, already_completed)) =
+        lookup_callback_transaction(&state, &trade_no).await
+    else {
+        return Ok((
+            StatusCode::ACCEPTED,
+            Json(json!({
+                "accepted": true, "verified": false,
+                "reason": "no transaction matches merchantTradeNo",
+            })),
+        ));
+    };
+
+    let secret = gateway_secret_for(
+        &state,
+        &merchant_id,
+        miraclepay_gateways::types::GatewayId::BinancePay,
+        None,
+        "BINANCE_PAY_API_SECRET",
+    )
+    .await;
+    let Some(secret) = secret else {
+        return Ok((
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({
+                "accepted": false, "verified": false,
+                "error": "binancepay webhook not configured (gateway config api_secret / BINANCE_PAY_API_SECRET)",
+            })),
+        ));
+    };
+
+    let now_ms = Utc::now().timestamp_millis();
+    if !gateway_transport::verify_binance_pay_webhook(
+        &secret,
+        timestamp_ms,
+        &nonce,
+        &body,
+        &signature,
+        now_ms,
+    ) {
+        return Err(ApiError::BadRequest(
+            "binancepay webhook: invalid signature".to_string(),
+        ));
+    }
+
+    if biz_status != "PAY_SUCCESS" {
+        return Ok((
+            StatusCode::OK,
+            Json(json!({
+                "returnCode": "SUCCESS", "returnMessage": null,
+                "accepted": true, "verified": false,
+                "reason": format!("bizStatus: {biz_status}"),
+            })),
+        ));
+    }
+
+    if already_completed {
+        // Idempotent duplicate: already settled, nothing re-fires.
+        let settled = settle_by_reference(&state, &trade_no, None).await;
+        return Ok((
+            StatusCode::OK,
+            Json(json!({
+                "returnCode": "SUCCESS", "returnMessage": null,
+                "accepted": true, "verified": true, "settled": settled,
+            })),
+        ));
+    }
+
+    // Re-validate server-to-server. The merchant's stored config
+    // (api_key + api_secret + optional extra.api_base) wins; the
+    // environment pair is the fallback.
+    let config = {
+        let configs = state.gateway_configs.read().await;
+        configs
+            .get(&merchant_id)
+            .and_then(|list| {
+                list.iter().rev().find(|c| {
+                    c.gateway == miraclepay_gateways::types::GatewayId::BinancePay && c.enabled
+                })
+            })
+            .and_then(|c| gateway_transport::BinancePayConfig::from_gateway_config(c).ok())
+    }
+    .or_else(|| gateway_transport::BinancePayConfig::from_env().ok());
+    let Some(config) = config else {
+        state.audit(
+            None,
+            None,
+            "payment.binancepay_webhook_unverified",
+            "transaction",
+            Some(trade_no.clone()),
+        );
+        return Ok((
+            StatusCode::ACCEPTED,
+            Json(json!({
+                "accepted": true, "verified": false,
+                "reason": "binancepay credentials not configured; not settled",
+            })),
+        ));
+    };
+
+    let query_trade_no = trade_no.clone();
+    let query_nonce = format!("{:016x}", now_ms as u64);
+    let verdict = tokio::task::spawn_blocking(move || {
+        let transport = gateway_transport::ReqwestTransport::new()?;
+        gateway_transport::binance_pay_query_order(
+            &transport,
+            &config,
+            &query_trade_no,
+            now_ms,
+            &query_nonce,
+        )
+    })
+    .await
+    .map_err(|_| ApiError::Internal("binancepay query task failed".to_string()))?
+    .map_err(|e| ApiError::BadRequest(format!("binancepay query: {e}")))?;
+
+    if binance_pay_settle_decision(&verdict, &trade_no, expected_amount_minor) {
+        let settled = settle_by_reference(
+            &state,
+            &trade_no,
+            verdict["data"]["transactionId"]
+                .as_str()
+                .map(str::to_string),
+        )
+        .await;
+        return Ok((
+            StatusCode::OK,
+            Json(json!({
+                "returnCode": "SUCCESS", "returnMessage": null,
+                "accepted": true, "verified": true, "settled": settled,
+            })),
+        ));
+    }
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(json!({
+            "accepted": true, "verified": false,
+            "reason": format!(
+                "query verdict: status {} / data.status {} / amount {}",
+                verdict["status"], verdict["data"]["status"], verdict["data"]["orderAmount"]
+            ),
+        })),
+    ))
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1592,5 +1856,48 @@ mod tests {
         drop(transactions);
         let again = settle_by_reference(&state, "ref-42", None).await;
         assert_eq!(again.as_deref(), Some("txn_1"));
+    }
+
+    #[test]
+    fn binance_pay_settle_decision_requires_paid_matching_order() {
+        let verdict = json!({
+            "status": "SUCCESS",
+            "data": {
+                "merchantTradeNo": "MP-TEST-009",
+                "status": "PAID",
+                "orderAmount": "25.00",
+                "currency": "USDT",
+            }
+        });
+        assert!(binance_pay_settle_decision(&verdict, "MP-TEST-009", 2_500));
+        // Wrong trade number, wrong amount, unpaid status and a
+        // failed envelope all settle nothing.
+        assert!(!binance_pay_settle_decision(&verdict, "MP-OTHER", 2_500));
+        assert!(!binance_pay_settle_decision(&verdict, "MP-TEST-009", 2_501));
+        let unpaid = json!({
+            "status": "SUCCESS",
+            "data": {"merchantTradeNo": "MP-TEST-009", "status": "INITIAL", "orderAmount": "25.00"}
+        });
+        assert!(!binance_pay_settle_decision(&unpaid, "MP-TEST-009", 2_500));
+        let failed = json!({
+            "status": "FAIL",
+            "data": {"merchantTradeNo": "MP-TEST-009", "status": "PAID", "orderAmount": "25.00"}
+        });
+        assert!(!binance_pay_settle_decision(&failed, "MP-TEST-009", 2_500));
+    }
+
+    #[test]
+    fn binance_pay_webhook_fields_parse_string_data() {
+        let body = r#"{"bizType":"PAY","bizStatus":"PAY_SUCCESS","data":"{\"merchantTradeNo\":\"MP-TEST-009\",\"totalFee\":\"25.00\"}"}"#;
+        assert_eq!(
+            binance_pay_webhook_fields(body),
+            Some(("MP-TEST-009".to_string(), "PAY_SUCCESS".to_string()))
+        );
+        assert_eq!(binance_pay_webhook_fields("{}"), None);
+        assert_eq!(binance_pay_webhook_fields("not json"), None);
+        assert_eq!(
+            binance_pay_webhook_fields(r#"{"bizStatus":"PAY_SUCCESS","data":"{}"}"#),
+            None
+        );
     }
 }

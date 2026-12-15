@@ -62,6 +62,56 @@ final payment = await client.createPaymentLinkPayment(
 print('${payment.transactionId}: ${payment.status}'); // pending
 ```
 
+## In-app WebView checkout (Flutter)
+
+`CheckoutSession` builds the hosted-checkout URL to load in a
+WebView and detects the outcome from the return navigation. The
+package stays pure Dart (no Flutter dependency) — the WebView
+widget lives in your app:
+
+```dart
+import 'package:miraclepay/miraclepay.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+
+const returnUrl = 'myapp://checkout/return';
+const cancelUrl = 'myapp://checkout/cancel';
+
+final charge = await client.createCharge(/* … */);
+final url = CheckoutSession.checkoutUrl(
+  'https://pay.example.com',
+  charge,
+  returnUrl: returnUrl,
+  cancelUrl: cancelUrl,
+);
+
+final controller = WebViewController()
+  ..setJavaScriptMode(JavaScriptMode.unrestricted)
+  ..setNavigationDelegate(NavigationDelegate(
+    onNavigationRequest: (request) {
+      final result = CheckoutSession.parseCheckoutResult(
+        Uri.parse(request.url),
+        returnUrl: returnUrl,
+        cancelUrl: cancelUrl,
+      );
+      if (isTerminalCheckoutResult(result)) {
+        // Close the WebView and act on `result`. Confirm a
+        // `completed` outcome server-side (getCharge / webhook)
+        // before fulfilling — a return URL alone proves nothing.
+        Navigator.of(context).pop(result);
+        return NavigationDecision.prevent;
+      }
+      return NavigationDecision.navigate;
+    },
+  ))
+  ..loadRequest(url);
+```
+
+`parseCheckoutResult` reads the `status`/`result` query
+parameter on the return navigation (`completed`, `failed`,
+`cancelled`, `pending`); reaching the cancel URL is `cancelled`,
+and a bare return with no status is `pending` (poll
+`client.getCharge(charge.id)`).
+
 ## Verifying webhooks
 
 Always verify against the **raw** request body, and prefer the v2

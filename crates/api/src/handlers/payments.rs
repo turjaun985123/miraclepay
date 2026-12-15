@@ -190,11 +190,13 @@ fn offered_gateway_ids(state: &AppState, merchant_id: &str) -> Vec<GatewayId> {
 fn receiving_number_exposed(gateway: GatewayId) -> bool {
     // v0.0.7 (audit F-2): every gateway whose configuration carries
     // a payer-destination receiving number exposes it — including
-    // Cellfin, Tap, OK Wallet and the four bank adapters (IBBL,
-    // DBBL, BRAC, Agrani), whose numbers were previously hidden on
+    // Cellfin, Tap, OK Wallet and the eight bank adapters (IBBL,
+    // DBBL, BRAC, Agrani, Bank Asia, EBL, Standard Chartered,
+    // City Bank), whose numbers were previously hidden on
     // the public surfaces, leaving those payments unpayable. Only
-    // the credential gateways (Stripe / PayPal / Razorpay) and the
-    // hosted aggregators (SSLCommerz / aamarPay) stay excluded:
+    // the credential gateways (Stripe / PayPal / Razorpay /
+    // Binance Pay) and the hosted aggregators (SSLCommerz /
+    // aamarPay) stay excluded:
     // their `merchant_number` is not a pay-to address.
     matches!(
         gateway,
@@ -210,6 +212,10 @@ fn receiving_number_exposed(gateway: GatewayId) -> bool {
             | GatewayId::DbblBank
             | GatewayId::BracBank
             | GatewayId::Agrani
+            | GatewayId::BankAsia
+            | GatewayId::Ebl
+            | GatewayId::StandardChartered
+            | GatewayId::CityBank
             | GatewayId::Upi
             | GatewayId::Paytm
             | GatewayId::Phonepe

@@ -44,6 +44,14 @@ fn text_run(x: i32, y: i32, size: u32, text: &str) -> String {
 
 /// Render `invoice` as a complete PDF document (bytes).
 pub fn render_invoice_pdf(invoice: &Invoice) -> Vec<u8> {
+    render_invoice_pdf_with_pay_url(invoice, None)
+}
+
+/// Render the invoice PDF with the tokenised public pay link
+/// printed under the totals (v0.0.9 Wave C), so a printed /
+/// forwarded PDF still carries a way to pay. `pay_url: None`
+/// renders exactly the pre-Wave-C document.
+pub fn render_invoice_pdf_with_pay_url(invoice: &Invoice, pay_url: Option<&str>) -> Vec<u8> {
     let currency = invoice.currency;
     let fmt = |minor: i64| Money::new(minor, currency).format_display();
 
@@ -117,6 +125,10 @@ pub fn render_invoice_pdf(invoice: &Invoice) -> Vec<u8> {
     content.push_str(&text_run(480, ty - 36, 11, &fmt(invoice.tax_minor())));
     content.push_str(&text_run(360, ty - 58, 13, "Total:"));
     content.push_str(&text_run(480, ty - 58, 13, &fmt(invoice.total_minor())));
+    if let Some(pay_url) = pay_url.filter(|u| !u.trim().is_empty()) {
+        content.push_str(&text_run(56, 92, 11, "Pay this invoice online:"));
+        content.push_str(&text_run(56, 76, 9, pay_url));
+    }
     content.push_str(&text_run(
         56,
         56,
@@ -221,6 +233,7 @@ mod tests {
             status: InvoiceStatus::Sent,
             due_at: None,
             paid_transaction_id: None,
+            pay_token: String::new(),
             created_at: Utc.with_ymd_and_hms(2026, 11, 26, 4, 0, 0).unwrap(),
         }
     }
@@ -244,6 +257,21 @@ mod tests {
         assert!(text.contains("Hosting"));
         // Total = 1500.00 + 3*500.00 = 3000.00 BDT.
         assert!(text.contains("3,000.00") || text.contains("3000.00"));
+    }
+
+    #[test]
+    fn pay_url_is_printed_when_supplied_and_absent_otherwise() {
+        let url = "https://pay.example.com/api/v1/invoices/public/invpay_abc123";
+        let with = String::from_utf8_lossy(&render_invoice_pdf_with_pay_url(
+            &sample_invoice(),
+            Some(url),
+        ))
+        .into_owned();
+        assert!(with.contains("Pay this invoice online:"), "{with}");
+        assert!(with.contains(url), "{with}");
+        let without = String::from_utf8_lossy(&render_invoice_pdf(&sample_invoice())).into_owned();
+        assert!(!without.contains("Pay this invoice online:"));
+        assert!(!without.contains("invpay_"));
     }
 
     #[test]

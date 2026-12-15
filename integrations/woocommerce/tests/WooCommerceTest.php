@@ -15,6 +15,7 @@ declare(strict_types=1);
  */
 
 require __DIR__ . '/stubs.php';
+require __DIR__ . '/stubs-blocks.php';
 require __DIR__ . '/../miraclepay-woocommerce.php';
 
 $failures = 0;
@@ -171,6 +172,82 @@ $v2live = 't=' . $v2now . ',v2=' . hash_hmac('sha256', $v2now . '.' . $payload, 
 $ordersByCharge['txn_1']['paid_txn'] = null;
 $r = miraclepay_wc_handle_webhook($hookSettings, $payload, ['x-miraclepay-signature-v2' => $v2live], $find, $markPaid, $markFailed);
 check('valid v2 webhook marks the order paid', $r['status'] === 200 && $r['result'] === 'paid' && count($paidCalls) === 2);
+
+// -- HPOS + Checkout Blocks (v0.0.9 Wave C) ----------------------------------------
+
+check(
+    'before_woocommerce_init hook registered',
+    !empty($GLOBALS['wp_actions']['before_woocommerce_init'])
+);
+foreach ($GLOBALS['wp_actions']['before_woocommerce_init'] ?? [] as $callback) {
+    $callback();
+}
+$declared = array_map(static fn ($d) => $d[0], $GLOBALS['wc_compatibility_declarations']);
+check('HPOS custom_order_tables declared compatible', in_array('custom_order_tables', $declared, true));
+check('cart_checkout_blocks declared compatible', in_array('cart_checkout_blocks', $declared, true));
+check(
+    'compatibility declarations are affirmative',
+    array_reduce(
+        $GLOBALS['wc_compatibility_declarations'],
+        static fn ($carry, $d) => $carry && $d[2] === true,
+        true
+    )
+);
+
+check(
+    'blocks registration hook registered',
+    !empty($GLOBALS['wp_actions']['woocommerce_blocks_payment_method_type_registration'])
+);
+$registry = new class {
+    /** @var object[] */
+    public array $methods = [];
+
+    public function register($method): void
+    {
+        $this->methods[] = $method;
+    }
+};
+foreach ($GLOBALS['wp_actions']['woocommerce_blocks_payment_method_type_registration'] ?? [] as $callback) {
+    $callback($registry);
+}
+check('blocks payment method registered', count($registry->methods) === 1);
+$blocksMethod = $registry->methods[0] ?? null;
+
+// Unconfigured settings: inactive in the block checkout too.
+$GLOBALS['wp_options']['woocommerce_miraclepay_settings'] = ['enabled' => 'yes'];
+$blocksMethod->initialize();
+check('blocks method inactive when unconfigured', $blocksMethod->is_active() === false);
+
+// Fully configured: active, script handle registered, data is
+// title/description/supports only (no credentials to browser).
+$GLOBALS['wp_options']['woocommerce_miraclepay_settings'] = [
+    'enabled' => 'yes',
+    'title' => 'MiraclePay',
+    'description' => 'Pay securely with MiraclePay.',
+    'api_base_url' => 'https://pay.example.com',
+    'api_key' => 'mp_live_secretkey',
+    'merchant_id' => 'mch_1',
+    'webhook_secret' => 'whsec_secret',
+];
+$blocksMethod->initialize();
+check('blocks method active when configured', $blocksMethod->is_active() === true);
+$handles = $blocksMethod->get_payment_method_script_handles();
+check('blocks script handle returned', $handles === ['miraclepay-blocks']);
+check(
+    'blocks script points at assets/js/blocks.js',
+    str_ends_with($GLOBALS['wp_registered_scripts']['miraclepay-blocks']['src'] ?? '', 'assets/js/blocks.js')
+);
+$data = $blocksMethod->get_payment_method_data();
+check('blocks data carries title', ($data['title'] ?? '') === 'MiraclePay');
+check(
+    'blocks data leaks no credentials',
+    !str_contains((string) json_encode($data), 'mp_live_secretkey')
+        && !str_contains((string) json_encode($data), 'whsec_secret')
+);
+check(
+    'blocks.js registers the miraclepay payment method',
+    str_contains((string) file_get_contents(__DIR__ . '/../assets/js/blocks.js'), "name: 'miraclepay'")
+);
 
 // -- Summary ----------------------------------------------------------------------
 

@@ -126,6 +126,18 @@ pub fn invoice_sent_body(number: &str, total_display: &str) -> String {
     )
 }
 
+/// Body text for the customer-facing "invoice sent" email
+/// (v0.0.9 Wave C): names the invoice and total and carries the
+/// tokenised public pay link, so the customer can pay without an
+/// account. `pay_url` is the absolute public pay URL.
+pub fn invoice_pay_link_body(number: &str, total_display: &str, pay_url: &str) -> String {
+    format!(
+        "You have received invoice {number} for {total_display}. \
+         Pay it securely here: {pay_url} — no account needed. \
+         Keep this email until the payment is confirmed."
+    )
+}
+
 /// Body text for a "settlement paid" message.
 ///
 /// `net_display` is the net payout amount as the reader should see it
@@ -178,6 +190,21 @@ mod tests {
         let body = invoice_sent_body("INV-1042", "BDT 2,300.00");
         assert!(body.contains("INV-1042"), "body was: {body}");
         assert!(body.contains("BDT 2,300.00"), "body was: {body}");
+    }
+
+    #[test]
+    fn invoice_pay_link_body_carries_number_total_and_url() {
+        let body = invoice_pay_link_body(
+            "INV-1042",
+            "BDT 2,300.00",
+            "https://pay.example.com/api/v1/invoices/public/invpay_abc",
+        );
+        assert!(body.contains("INV-1042"), "body was: {body}");
+        assert!(body.contains("BDT 2,300.00"), "body was: {body}");
+        assert!(
+            body.contains("https://pay.example.com/api/v1/invoices/public/invpay_abc"),
+            "body was: {body}"
+        );
     }
 
     #[test]
