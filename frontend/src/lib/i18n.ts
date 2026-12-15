@@ -325,8 +325,8 @@ const STRINGS: Record<string, { en: string; bn: string }> = {
   },
   landing_feat_api_title: { en: 'REST API, JS SDK + API keys', bn: 'REST API, JS SDK + API কী' },
   landing_feat_api_desc: {
-    en: 'Create and check payments from any stack over a simple REST API (140+ OpenAPI-documented operations) or with the zero-dependency JavaScript SDK (@miraclepay/sdk), authenticated with scoped API keys you can issue, rotate, and revoke from the dashboard.',
-    bn: 'সহজ REST API (140+টি OpenAPI-নথিভুক্ত অপারেশন) অথবা শূন্য-ডিপেন্ডেন্সি JavaScript SDK (@miraclepay/sdk) দিয়ে যেকোনো স্ট্যাক থেকে পেমেন্ট তৈরি ও যাচাই করুন — ড্যাশবোর্ড থেকে ইস্যু, রোটেট ও বাতিল করা যায় এমন স্কোপড API কী দিয়ে প্রমাণীকরণ।',
+    en: 'Create and check payments from any stack over a simple REST API (166 OpenAPI-documented operations) or with the zero-dependency JavaScript SDK (@miraclepay/sdk), authenticated with scoped API keys you can issue, rotate, and revoke from the dashboard.',
+    bn: 'সহজ REST API (166টি OpenAPI-নথিভুক্ত অপারেশন) অথবা শূন্য-ডিপেন্ডেন্সি JavaScript SDK (@miraclepay/sdk) দিয়ে যেকোনো স্ট্যাক থেকে পেমেন্ট তৈরি ও যাচাই করুন — ড্যাশবোর্ড থেকে ইস্যু, রোটেট ও বাতিল করা যায় এমন স্কোপড API কী দিয়ে প্রমাণীকরণ।',
   },
   landing_feat_plugins_title: { en: 'Plugins', bn: 'প্লাগইন' },
   landing_feat_plugins_desc: {
@@ -421,8 +421,8 @@ const STRINGS: Record<string, { en: string; bn: string }> = {
     bn: 'কোনো প্রশংসাপত্র বা বানানো সংখ্যা নয় — প্রমাণ হলো পাবলিক রিপোজিটরি: প্রতিটি রিলিজ, CI রান আর টেস্ট সেখানে যাচাই করার জন্য আছে।',
   },
   landing_open_line: {
-    en: '900+ Rust tests plus JS and PHP SDK tests, run in CI on every push · AGPL-3.0 · Developed in public on GitHub.',
-    bn: '900+ Rust টেস্ট, সঙ্গে JS ও PHP SDK টেস্ট — প্রতিটি push-এ CI-তে চলে · AGPL-3.0 · GitHub-এ প্রকাশ্যে তৈরি।',
+    en: '980+ Rust tests plus JS and PHP SDK tests, run in CI on every push · AGPL-3.0 · Developed in public on GitHub.',
+    bn: '980+ Rust টেস্ট, সঙ্গে JS ও PHP SDK টেস্ট — প্রতিটি push-এ CI-তে চলে · AGPL-3.0 · GitHub-এ প্রকাশ্যে তৈরি।',
   },
   landing_foot_api_docs: { en: 'API docs', bn: 'API ডকস' },
   landing_foot_docs: { en: 'Docs', bn: 'ডকস' },
