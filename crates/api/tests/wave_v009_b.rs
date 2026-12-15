@@ -222,7 +222,7 @@ async fn team_invite_accept_and_role_enforcement() {
             "/api/v1/payment-links",
             Some(&viewer),
             Some(
-                json!({"merchant_id":merchant_id,"title":"X","amount_minor":1000,"currency":"BDT"}),
+                json!({"merchant_id":merchant_id,"title":"X","amount_minor":1000,"currency":"BDT","collect_phone":false,"collect_email":false}),
             ),
         ),
     )
@@ -258,7 +258,7 @@ async fn team_invite_accept_and_role_enforcement() {
             Method::POST,
             "/api/v1/payment-links",
             Some(&viewer),
-            Some(json!({"merchant_id":merchant_id,"title":"Staff link","amount_minor":1000,"currency":"BDT"})),
+            Some(json!({"merchant_id":merchant_id,"title":"Staff link","amount_minor":1000,"currency":"BDT","collect_phone":false,"collect_email":false})),
         ),
     )
     .await;
