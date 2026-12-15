@@ -53,7 +53,7 @@
     <string name="merchant_label_label">Merchant label (optional)</string>
     <string name="merchant_label_hint">Main shop phone</string>
     <string name="server_url_helper">Starts with https://</string>
-    <string name="server_url_error">Enter a URL starting with http:// or https://</string>
+    <string name="server_url_error">Enter an https:// URL. http:// is only allowed for localhost.</string>
     <string name="allowed_senders_label">Allowed senders</string>
     <string name="allowed_senders_helper">One per line. Leave empty to forward from all senders.</string>
     <string name="allowed_senders_hint">bKash</string>
@@ -109,4 +109,76 @@
     <string name="body_copied">Message copied.</string>
     <string name="outbox_item_deleted">Removed from queue.</string>
     <string name="stats_today_summary">Today — Forwarded %1$d · Failed %2$d · Filtered %3$d</string>
+
+    <!-- Wave D: encrypted credential storage (C-15.11) -->
+    <string name="credential_storage_warning">Secure storage is unavailable on this phone, so credentials cannot be encrypted. Existing settings were left unchanged — re-enter the device key or sign in again once this is resolved.</string>
+    <string name="settings_save_storage_failed">Could not store the device key securely. Nothing was saved.</string>
+
+    <!-- Wave D: manager panel (E-A7..E-A11, C-3.21) -->
+    <string name="manager_title">Manager panel</string>
+    <string name="manager_panel">Manager panel</string>
+    <string name="manager_login_heading">Sign in to your panel</string>
+    <string name="manager_login_body">Use the same email and password as the dashboard. The session is stored encrypted on this phone.</string>
+    <string name="manager_email_label">Email</string>
+    <string name="manager_password_label">Password</string>
+    <string name="manager_code_label">Authenticator or recovery code (if enabled)</string>
+    <string name="manager_code_helper">6-digit authenticator code, or a one-time recovery code. Leave empty if two-factor sign-in is off.</string>
+    <string name="manager_login_button">Sign in</string>
+    <string name="manager_logout">Log out</string>
+    <string name="manager_logged_out">Logged out.</string>
+    <string name="manager_refresh">Refresh</string>
+    <string name="manager_signed_in">Signed in as %1$s</string>
+    <string name="manager_signed_in_as">Signed in as %1$s (%2$s)</string>
+    <string name="manager_summary_heading">Activity summary</string>
+    <plurals name="manager_summary_note">
+        <item quantity="one">Counts from the %d transaction shown below.</item>
+        <item quantity="other">Counts from the %d transactions shown below.</item>
+    </plurals>
+    <string name="manager_summary_status">%1$s: %2$d</string>
+    <string name="manager_summary_unavailable">Summary unavailable until transactions load.</string>
+    <string name="manager_transactions_heading">Transactions</string>
+    <string name="manager_users_heading">Users</string>
+    <string name="manager_users_note">Read-only. Manage users in the dashboard.</string>
+    <string name="manager_tx_empty">No transactions yet.</string>
+    <string name="manager_users_empty">No users found.</string>
+    <string name="manager_admin_required">Admin access required to see users.</string>
+    <string name="manager_session_expired">Your session expired. Sign in again.</string>
+    <string name="manager_login_failed">Sign-in failed. Check your email and password.</string>
+    <string name="manager_login_failed_reason">Sign-in failed: %1$s</string>
+    <string name="manager_login_totp_required">This account needs an authenticator or recovery code.</string>
+    <string name="manager_login_totp_invalid">That authenticator or recovery code was not accepted.</string>
+    <string name="manager_email_password_required">Enter your email and password.</string>
+    <string name="manager_token_storage_failed">Signed in, but the session could not be stored securely on this phone, so it was not kept.</string>
+    <string name="manager_network_error">Could not reach the server. Check the server URL and your connection.</string>
+    <string name="manager_load_failed">Could not load: %1$s</string>
+    <string name="manager_load_failed_http">Could not load (HTTP %1$d).</string>
+    <string name="manager_tx_detail">%1$s · %2$s</string>
+    <string name="manager_user_role_suspended">%1$s · Suspended</string>
+    <string name="manager_role_admin">Admin</string>
+    <string name="manager_role_merchant">Merchant</string>
+    <string name="manager_role_staff">Staff</string>
+    <string name="manager_role_customer">Customer</string>
+    <string name="tx_status_pending">Pending</string>
+    <string name="tx_status_processing">Processing</string>
+    <string name="tx_status_completed">Completed</string>
+    <string name="tx_status_failed">Failed</string>
+    <string name="tx_status_refunded">Refunded</string>
+    <string name="tx_status_partially_refunded">Partially refunded</string>
+    <string name="tx_status_expired">Expired</string>
+    <string name="tx_status_cancelled">Cancelled</string>
+
+    <!-- Wave D: pairing payload import (Connect Device) -->
+    <string name="pairing_heading">Pairing payload</string>
+    <string name="pairing_body">Paste the pairing payload from the dashboard Connect Device page to set the server URL and device key in one step.</string>
+    <string name="pairing_payload_label">Pairing payload</string>
+    <string name="pairing_payload_hint">{\"type\":\"miraclepay-device\",…}</string>
+    <string name="pairing_apply">Apply pairing</string>
+    <string name="pairing_success">Paired. Server URL and device key saved.</string>
+    <string name="pairing_error_empty">Paste the pairing payload first.</string>
+    <string name="pairing_error_malformed">That is not a valid pairing payload. Copy the whole payload from the dashboard and try again.</string>
+    <string name="pairing_error_wrong_type">That payload is not a MiraclePay device pairing payload.</string>
+    <string name="pairing_error_version">That pairing payload version is not supported by this app version.</string>
+    <string name="pairing_error_server_url">The pairing payload server URL must start with https:// (http:// only for localhost).</string>
+    <string name="pairing_error_device_key">The pairing payload has no device key.</string>
+    <string name="pairing_storage_failed">Could not store the device key securely. Your existing settings were left unchanged.</string>
 </resources>

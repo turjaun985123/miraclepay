@@ -12,9 +12,8 @@
 //
 // NOTE on revoke: the backend revokes via
 //   POST /api/v1/api-keys/{id}/revoke
-// while `revokeApiKey` in src/lib/api.ts still issues a DELETE against
-// /api/v1/api-keys/{id}. This page therefore calls `apiFetch` directly
-// with the POST path instead of using that helper.
+// (Wave D: lib/api.ts helpers now match the backend contract —
+// list/create under /api/v1/api-keys, not /merchants/:id/api-keys.)
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import DashboardNav from '../../components/DashboardNav.astro';
 
@@ -57,7 +56,7 @@ const scopes = [
 
   <main id="main" class="container stack">
     <header>
-      <h1>API keys</h1>
+      <h1 data-i18n="page_api_keys">API keys</h1>
       <p class="muted">
         Keys authenticate your server&rsquo;s calls to the MiraclePay REST API.
         Give each integration its own key with only the scopes it needs, and
@@ -143,7 +142,7 @@ const scopes = [
 
     <!-- Existing keys -->
     <section class="card" aria-labelledby="keys-heading">
-      <h2 id="keys-heading">Your keys</h2>
+      <h2 id="keys-heading" data-i18n="card_your_keys">Your keys</h2>
       <div class="table-wrap">
         <table class="table">
           <thead>
@@ -364,7 +363,7 @@ x-device-key: mp_live_&hellip;your key&hellip;</code></pre>
   }
 
   function isRevoked(key: ApiKeyRow): boolean {
-    return Boolean(key.revoked_at) || key.status === 'revoked';
+    return key.revoked === true || key.device_status === 'revoked';
   }
 
   function keyScopes(key: ApiKeyRow): string[] {
@@ -420,7 +419,7 @@ x-device-key: mp_live_&hellip;your key&hellip;</code></pre>
 
       const prefixCell = document.createElement('td');
       const prefixCode = document.createElement('code');
-      prefixCode.textContent = key.prefix ? `${key.prefix}…` : '—';
+      prefixCode.textContent = key.key_prefix ? `${key.key_prefix}…` : '—';
       prefixCell.appendChild(prefixCode);
       row.appendChild(prefixCell);
 
@@ -524,7 +523,6 @@ x-device-key: mp_live_&hellip;your key&hellip;</code></pre>
     button.disabled = true;
     try {
       // Backend contract: POST /api/v1/api-keys/{id}/revoke.
-      // (`revokeApiKey` in lib/api.ts uses DELETE, so call apiFetch directly.)
       await apiFetch<void>(
         `/api/v1/api-keys/${encodeURIComponent(key.id)}/revoke`,
         { method: 'POST', body: JSON.stringify({}) },

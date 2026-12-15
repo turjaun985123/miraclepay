@@ -34,6 +34,7 @@ import android.content.Context;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.TextView;
@@ -58,6 +59,9 @@ public class SettingsActivity extends AppCompatActivity {
     private Button saveButton;
     private Button testButton;
     private Button copyDeviceIdButton;
+    private EditText pairingPayloadEdit;
+    private Button pairingApplyButton;
+    private TextView credentialStorageWarning;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -85,6 +89,10 @@ public class SettingsActivity extends AppCompatActivity {
         saveButton = findViewById(R.id.saveButton);
         testButton = findViewById(R.id.testButton);
         copyDeviceIdButton = findViewById(R.id.copyDeviceIdButton);
+        pairingPayloadEdit = findViewById(R.id.pairingPayloadEdit);
+        pairingApplyButton = findViewById(R.id.pairingApplyButton);
+        credentialStorageWarning =
+                findViewById(R.id.credentialStorageWarning);
 
         // Prefill every editable field from the stored configuration so the
         // user edits what is actually in effect, not a blank form.
@@ -107,6 +115,8 @@ public class SettingsActivity extends AppCompatActivity {
         deviceIdText.setText(configStore.getDeviceId());
 
         saveButton.setOnClickListener(v -> saveSettings());
+        pairingApplyButton.setOnClickListener(v -> applyPairingPayload());
+        refreshCredentialStorageWarning();
         testButton.setOnClickListener(v -> testConnection());
 
         // Copy device ID (Waves 189-194): its whole purpose is
@@ -148,7 +158,7 @@ public class SettingsActivity extends AppCompatActivity {
      * {@link ConfigStore#save(String, String, String)}.
      *
      * <p>The server URL is the only field with a format rule: it must be an
-     * absolute {@code http://} or {@code https://} URL, otherwise nothing is
+     * {@code https://} URL (http only for loopback), otherwise nothing is
      * saved and the user is told why. The device key and merchant label are
      * stored as entered (ConfigStore trims surrounding whitespace).</p>
      */
@@ -157,7 +167,9 @@ public class SettingsActivity extends AppCompatActivity {
         String deviceKey = textOf(deviceKeyEdit);
         String merchantLabel = textOf(merchantLabelEdit);
 
-        if (!serverUrl.startsWith("http://") && !serverUrl.startsWith("https://")) {
+        // https required (http only for loopback): see
+        // PairingPayload.isValidServerUrl for why.
+        if (!PairingPayload.isValidServerUrl(serverUrl)) {
             // Field-level error (Waves 189-194), not a toast: the
             // problem is in this field, so the field says so.
             serverUrlLayout.setError(getString(R.string.server_url_error));
@@ -166,11 +178,74 @@ public class SettingsActivity extends AppCompatActivity {
         }
         serverUrlLayout.setError(null);
 
-        configStore.save(serverUrl, deviceKey, merchantLabel);
+        // Wave D: save() encrypts the device key first and stores
+        // nothing when secure storage fails — say so instead of a
+        // false "Saved".
+        if (!configStore.save(serverUrl, deviceKey, merchantLabel)) {
+            refreshCredentialStorageWarning();
+            showSnackbar(getString(R.string.settings_save_storage_failed));
+            return;
+        }
         // Wave 109: the allowed-senders field is saved separately —
         // ConfigStore.save(...) does not cover it. Empty = allow all.
         configStore.setAllowedSenders(textOf(allowedSendersEdit));
+        refreshCredentialStorageWarning();
         showSnackbar(getString(R.string.saved));
+    }
+
+    /**
+     * Wave D pairing import: parses the dashboard Connect Device
+     * payload and, only when it validates, stores server URL +
+     * device key through ConfigStore (key encrypted). A malformed
+     * payload changes nothing.
+     */
+    private void applyPairingPayload() {
+        PairingPayload.Result result = PairingPayload.parse(
+                pairingPayloadEdit.getText() == null
+                        ? "" : pairingPayloadEdit.getText().toString());
+        if (!result.ok) {
+            showSnackbar(getString(pairingErrorText(result.error)));
+            return;
+        }
+        if (!configStore.applyPairing(result.serverUrl, result.deviceKey)) {
+            refreshCredentialStorageWarning();
+            showSnackbar(getString(R.string.pairing_storage_failed));
+            return;
+        }
+        // Reflect the paired values in the form and clear the pasted
+        // payload — it contains the device key and should not linger
+        // on screen.
+        serverUrlEdit.setText(configStore.getServerUrl());
+        deviceKeyEdit.setText(configStore.getDeviceKey());
+        pairingPayloadEdit.setText("");
+        refreshCredentialStorageWarning();
+        showSnackbar(getString(R.string.pairing_success));
+    }
+
+    private static int pairingErrorText(PairingPayload.Error error) {
+        switch (error) {
+            case EMPTY:
+                return R.string.pairing_error_empty;
+            case WRONG_TYPE:
+                return R.string.pairing_error_wrong_type;
+            case UNSUPPORTED_VERSION:
+                return R.string.pairing_error_version;
+            case MISSING_SERVER_URL:
+            case INVALID_SERVER_URL:
+                return R.string.pairing_error_server_url;
+            case MISSING_DEVICE_KEY:
+                return R.string.pairing_error_device_key;
+            case MALFORMED:
+            default:
+                return R.string.pairing_error_malformed;
+        }
+    }
+
+    /** Shows the C-15.11 warning while credential storage is broken. */
+    private void refreshCredentialStorageWarning() {
+        credentialStorageWarning.setVisibility(
+                configStore.hasCredentialStorageError()
+                        ? View.VISIBLE : View.GONE);
     }
 
     /**

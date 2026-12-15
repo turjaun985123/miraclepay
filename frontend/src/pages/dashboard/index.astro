@@ -12,7 +12,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
   <main id="main" class="container stack">
     <div class="row u-row-between">
       <div>
-        <h1>Dashboard</h1>
+        <h1 data-i18n="page_dashboard">Dashboard</h1>
         <p class="muted u-m0">Overview of your merchant account.</p>
       </div>
       <div id="merchant-switcher" class="row" hidden>
@@ -39,7 +39,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
         </div>
         <div class="field">
           <label class="label" for="cm-email">Business email</label>
-          <input id="cm-email" name="email" class="input" type="email"
+          <input id="cm-email" name="email" class="input" type="email" required
             autocomplete="email" placeholder="billing@example.com" />
         </div>
         <div class="field">
@@ -103,7 +103,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
       </p>
 
       <section class="card" aria-labelledby="search-heading">
-        <h2 id="search-heading">Search</h2>
+        <h2 id="search-heading" data-i18n="card_search">Search</h2>
         <form id="search-form" class="row" novalidate>
           <input id="search-q" class="input u-search-flex" type="search" placeholder="Search transactions, payment links, invoices…"
             aria-label="Search" autocomplete="off" />
@@ -151,7 +151,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
       </section>
 
       <section class="card">
-        <h2>Create payment</h2>
+        <h2 data-i18n="card_create_payment">Create payment</h2>
         <form id="create-payment-form" novalidate>
           <div class="grid">
             <div class="field u-mb0">
@@ -220,7 +220,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
       </section>
 
       <section class="card">
-        <h2>Recent transactions</h2>
+        <h2 data-i18n="card_recent_transactions">Recent transactions</h2>
         <div class="table-wrap">
           <table class="table">
             <thead>
@@ -339,7 +339,6 @@ import DashboardNav from '../../components/DashboardNav.astro';
     } from '../../lib/api';
 
     const MERCHANT_KEY = 'mp_merchant';
-    const COUNTRY_CURRENCY = { BD: 'BDT', IN: 'INR', PK: 'PKR', US: 'USD' };
 
     const $ = (id) => document.getElementById(id);
     const els = {
@@ -948,19 +947,18 @@ import DashboardNav from '../../components/DashboardNav.astro';
       const phone = String(form.get('phone') ?? '').trim();
       const webhookUrl = String(form.get('webhook_url') ?? '').trim();
 
-      if (!name) {
-        showError(els.createError, new Error('Business name is required.'));
+      if (!name || !email) {
+        showError(els.createError, new Error('Business name and business email are required.'));
         return;
       }
 
       els.createSubmit.disabled = true;
       try {
         await createMerchant({
-          name,
-          ...(email ? { email } : {}),
+          business_name: name,
+          email,
           ...(phone ? { phone } : {}),
           country,
-          currency: COUNTRY_CURRENCY[country] ?? 'BDT',
           ...(webhookUrl ? { webhook_url: webhookUrl } : {}),
         });
         window.location.reload();

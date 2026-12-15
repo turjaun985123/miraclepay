@@ -231,18 +231,21 @@ export interface Merchant {
   logo_url?: string;
   currency?: string;
   status?: string;
+  custom_domain?: string | null;
   created_at?: string;
   updated_at?: string;
   [key: string]: unknown;
 }
 
 export interface CreateMerchantData {
-  name: string;
-  email?: string;
+  // Backend contract (crates/domain/src/merchant.rs CreateMerchant):
+  // business_name + email + country are required; there is no
+  // name/currency field on create.
+  business_name: string;
+  email: string;
+  country: string;
   phone?: string;
-  website?: string;
-  logo_url?: string;
-  currency?: string;
+  webhook_url?: string;
   [key: string]: unknown;
 }
 
@@ -459,10 +462,13 @@ export interface ApiKey {
   id: string;
   merchant_id?: string;
   name?: string;
-  prefix?: string;
+  /** Public, non-secret prefix (backend `ApiKeyView.key_prefix`). */
+  key_prefix?: string;
+  scopes?: string[];
+  test_mode?: boolean;
+  revoked?: boolean;
   last_used_at?: string | null;
   created_at?: string;
-  revoked_at?: string | null;
   /** Device presence (Wave 36): revoked | never_connected | online | idle | offline. */
   device_status?: string;
   [key: string]: unknown;
@@ -477,6 +483,7 @@ export interface ApiKeyCreated extends ApiKey {
 export interface CreateApiKeyData {
   merchant_id: string;
   name?: string;
+  scopes?: string[];
   [key: string]: unknown;
 }
 
@@ -732,6 +739,17 @@ export function createMerchant(data: CreateMerchantData): Promise<Merchant> {
     method: 'POST',
     body: jsonBody(data),
   });
+}
+
+/** Register or clear (null) the merchant's custom domain (PUT). */
+export function setCustomDomain(
+  merchantId: string,
+  customDomain: string | null,
+): Promise<Merchant> {
+  return apiFetch<Merchant>(
+    `/api/v1/merchants/${encodeURIComponent(merchantId)}/custom-domain`,
+    { method: 'PUT', body: jsonBody({ custom_domain: customDomain }) },
+  );
 }
 
 export function merchantBalance(id: string): Promise<MerchantBalance> {
@@ -1072,17 +1090,21 @@ export function upsertGateway(
 // API keys
 // ---------------------------------------------------------------------------
 
+// Backend contract (crates/api/src/handlers/api_keys.rs): keys live
+// under /api/v1/api-keys — list takes ?merchant_id=, create takes
+// {merchant_id, name, scopes} in the body. (Wave D fix: these helpers
+// previously pointed at a non-existent /merchants/:id/api-keys route.)
 export function listApiKeys(merchantId: string): Promise<ApiKey[]> {
   return apiFetch<ApiKey[]>(
-    `/api/v1/merchants/${encodeURIComponent(merchantId)}/api-keys`,
+    `/api/v1/api-keys?merchant_id=${encodeURIComponent(merchantId)}`,
   );
 }
 
 export function createApiKey(data: CreateApiKeyData): Promise<ApiKeyCreated> {
-  return apiFetch<ApiKeyCreated>(
-    `/api/v1/merchants/${encodeURIComponent(data.merchant_id)}/api-keys`,
-    { method: 'POST', body: jsonBody(data) },
-  );
+  return apiFetch<ApiKeyCreated>('/api/v1/api-keys', {
+    method: 'POST',
+    body: jsonBody(data),
+  });
 }
 
 export function revokeApiKey(id: string): Promise<void> {

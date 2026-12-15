@@ -380,6 +380,15 @@
                     android:layout_weight="1"
                     android:text="@string/history" />
             </LinearLayout>
+
+            <!-- Wave D: manager panel entry point. -->
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/managerButton"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_8"
+                android:text="@string/manager_panel" />
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

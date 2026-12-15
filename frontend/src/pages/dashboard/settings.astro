@@ -20,7 +20,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
   <main id="main" class="container stack">
     <div class="row u-row-between">
       <div>
-        <h1>Settings</h1>
+        <h1 data-i18n="page_settings">Settings</h1>
         <p class="muted u-m0">
           Checkout branding, notifications and payouts for your merchant.
         </p>
@@ -45,7 +45,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
 
     <form id="settings-form" class="stack" hidden novalidate>
       <section class="card stack" aria-labelledby="branding-heading">
-        <h2 id="branding-heading" class="u-m0">Checkout branding</h2>
+        <h2 id="branding-heading" class="u-m0" data-i18n="card_branding">Checkout branding</h2>
 
         <div class="field">
           <label class="label" for="brand-name">Brand name</label>
@@ -79,6 +79,19 @@ import DashboardNav from '../../components/DashboardNav.astro';
         </div>
       </section>
 
+      <section class="card stack" aria-labelledby="custom-domain-heading">
+        <h2 id="custom-domain-heading" class="u-m0" data-i18n="card_custom_domain">Custom domain</h2>
+        <p class="muted u-m0">Serve this merchant's checkout and payment links under your own domain (for example <code>pay.yourshop.com</code>). Point a DNS <strong>CNAME</strong> (or A/AAAA) record for that host at this MiraclePay server first, then save the domain here. Only this merchant's links resolve under it. Saving registers the host with MiraclePay — serving it over https (TLS certificate / reverse-proxy vhost for that hostname) is your server setup. Leave empty and save to clear.</p>
+        <div class="field">
+          <label class="label" for="custom-domain">Domain</label>
+          <input id="custom-domain" class="input" type="text" inputmode="url" autocomplete="off" placeholder="pay.yourshop.com" />
+          <p class="field-hint" id="custom-domain-current"></p>
+        </div>
+        <p id="custom-domain-error" class="alert alert-error" role="alert" hidden></p>
+        <p id="custom-domain-saved" class="alert alert-success" role="status" hidden>Custom domain saved.</p>
+        <div class="row"><button id="custom-domain-save" class="btn btn-ghost" type="button">Save custom domain</button></div>
+      </section>
+
       <section class="card stack" aria-labelledby="whitelist-heading">
         <h2 id="whitelist-heading" class="u-m0">Allowed domains</h2>
         <div class="field">
@@ -94,7 +107,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
       </section>
 
       <section class="card stack" aria-labelledby="notifications-heading">
-        <h2 id="notifications-heading" class="u-m0">Notifications</h2>
+        <h2 id="notifications-heading" class="u-m0" data-i18n="card_notifications">Notifications</h2>
 
         <div class="field row">
           <input id="notify-payment" type="checkbox" />
@@ -149,7 +162,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
       </section>
 
       <section class="card stack" aria-labelledby="payouts-heading">
-        <h2 id="payouts-heading" class="u-m0">Payouts</h2>
+        <h2 id="payouts-heading" class="u-m0" data-i18n="card_payouts">Payouts</h2>
 
         <div class="field">
           <label class="label" for="payout-schedule">Payout schedule</label>
@@ -191,7 +204,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
 
     <form id="password-form" class="card stack" hidden novalidate
       aria-labelledby="security-heading">
-      <h2 id="security-heading" class="u-m0">Security</h2>
+      <h2 id="security-heading" class="u-m0" data-i18n="card_security">Security</h2>
       <p class="muted u-m0">
         Change your account password. Changing it signs you out on
         every other device; this session stays signed in.
@@ -232,6 +245,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
     changePassword,
     getToken,
     listMerchants,
+    setCustomDomain,
     type MerchantSettings,
   } from '../../lib/api';
   import { clearFieldError, fieldError, toast, withBusy } from '../../lib/ui';
@@ -273,7 +287,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
   const autoSettleInput = $<HTMLInputElement>('auto-settle');
   const settleThresholdInput = $<HTMLInputElement>('settle-threshold');
 
-  let merchants: { id: string; name?: string }[] = [];
+  let merchants: { id: string; name?: string; custom_domain?: string | null }[] = [];
   let currentMerchantId: string | null = null;
   let loaded: SettingsState | null = null;
 
@@ -368,6 +382,11 @@ import DashboardNav from '../../components/DashboardNav.astro';
         `/api/v1/merchants/${encodeURIComponent(currentMerchantId)}/settings`,
       );
       fillForm(loaded);
+      const m = merchants.find((x) => x.id === currentMerchantId);
+      const cd = $<HTMLInputElement>('custom-domain');
+      if (cd) cd.value = m?.custom_domain ?? '';
+      const cur = $('custom-domain-current');
+      if (cur) cur.textContent = m?.custom_domain ? `Currently: https://${m.custom_domain}` : 'No custom domain set.';
       if (form) form.hidden = false;
       void loadSmtp();
     } catch (error) {
@@ -572,6 +591,32 @@ import DashboardNav from '../../components/DashboardNav.astro';
     }
   });
 
+  // Enter inside the domain field saves the domain, not the whole form.
+  $('custom-domain')?.addEventListener('keydown', (event) => {
+    if ((event as KeyboardEvent).key === 'Enter') {
+      event.preventDefault();
+      ($('custom-domain-save') as HTMLButtonElement | null)?.click();
+    }
+  });
+
+  $('custom-domain-save')?.addEventListener('click', async () => {
+    if (!currentMerchantId) return;
+    const err = $('custom-domain-error'); const ok = $('custom-domain-saved');
+    if (err) err.hidden = true; if (ok) ok.hidden = true;
+    const raw = ($<HTMLInputElement>('custom-domain')?.value ?? '').trim()
+      .replace(/^https?:\/\//, '').replace(/\/$/, '');
+    try {
+      const updated = await setCustomDomain(currentMerchantId, raw || null);
+      const m = merchants.find((x) => x.id === currentMerchantId);
+      if (m) m.custom_domain = updated.custom_domain ?? null;
+      const cur = $('custom-domain-current');
+      if (cur) cur.textContent = updated.custom_domain ? `Currently: https://${updated.custom_domain}` : 'No custom domain set.';
+      if (ok) ok.hidden = false;
+    } catch (error) {
+      if (err) { err.textContent = errMessage(error, 'Could not save the custom domain.'); err.hidden = false; }
+    }
+  });
+
   // ── Merchant switcher (mirrors dashboard/index.astro) ──────────
 
   function populateMerchantSelect(): void {
@@ -580,7 +625,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
     for (const m of merchants) {
       const opt = document.createElement('option');
       opt.value = m.id;
-      opt.textContent = m.name ?? m.id;
+      opt.textContent = (m as { business_name?: string }).business_name ?? m.name ?? m.id;
       merchantSelect.append(opt);
     }
     if (currentMerchantId) merchantSelect.value = currentMerchantId;
@@ -606,7 +651,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
     try {
       const res: unknown = await listMerchants();
       merchants = Array.isArray(res)
-        ? (res as { id: string; name?: string }[])
+        ? (res as { id: string; name?: string; custom_domain?: string | null }[])
         : ((res as { merchants?: { id: string; name?: string }[] })?.merchants ?? []);
     } catch (error) {
       if (loadingEl) loadingEl.hidden = true;

@@ -1,0 +1,41 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+---
+<BaseLayout title="Documentation">
+  <main id="main" class="container stack">
+    <p><a href="/">← MiraclePay</a> · <button class="btn btn-ghost btn-sm" type="button" data-theme-toggle aria-label="Toggle dark mode">Theme</button></p>
+
+    <h1>Documentation</h1>
+    <p class="muted">Guides live in the repository (<code>docs/</code>) so they version with the code. This index links each guide; the live API reference for <em>this</em> instance is at <a href="/openapi.json">/openapi.json</a> (OpenAPI 3.1).</p>
+    <section class="card stack"><h2 class="u-m0">Guides</h2><ul>
+      <li><a href="https://github.com/turjaun985123/miraclepay/blob/main/docs/getting-started.md">Getting started</a></li>
+      <li><a href="https://github.com/turjaun985123/miraclepay/blob/main/docs/gateway-setup.md">Gateway setup</a></li>
+      <li><a href="https://github.com/turjaun985123/miraclepay/blob/main/docs/API.md">API reference</a></li>
+      <li><a href="https://github.com/turjaun985123/miraclepay/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
+      <li><a href="https://github.com/turjaun985123/miraclepay/blob/main/docs/webhooks.md">Webhooks</a></li>
+      <li><a href="https://github.com/turjaun985123/miraclepay/blob/main/docs/plugins.md">Plugins</a></li>
+      <li><a href="https://github.com/turjaun985123/miraclepay/blob/main/docs/errors.md">Errors</a></li>
+      <li><a href="https://github.com/turjaun985123/miraclepay/blob/main/docs/troubleshooting.md">Troubleshooting</a></li>
+      <li><a href="https://github.com/turjaun985123/miraclepay/blob/main/docs/gateways-live.md">Gateways live</a></li>
+      <li><a href="https://github.com/turjaun985123/miraclepay/blob/main/docs/api-versioning.md">API versioning</a></li>
+      <li><a href="https://github.com/turjaun985123/miraclepay/blob/main/docs/deployment/bare-metal.md">Deployment: bare metal</a></li>
+      <li><a href="https://github.com/turjaun985123/miraclepay/blob/main/docs/deployment/docker.md">Deployment: Docker</a></li>
+      <li><a href="https://github.com/turjaun985123/miraclepay/blob/main/docs/deployment/vps-cpanel.md">Deployment: VPS / cPanel notes</a></li>
+      <li><a href="https://github.com/turjaun985123/miraclepay/blob/main/docs/operations/handbook.md">Operations: handbook</a></li>
+      <li><a href="https://github.com/turjaun985123/miraclepay/blob/main/docs/operations/runbook.md">Operations: runbook</a></li>
+      <li><a href="https://github.com/turjaun985123/miraclepay/blob/main/docs/operations/production-checklist.md">Operations: production checklist</a></li>
+      <li><a href="https://github.com/turjaun985123/miraclepay/blob/main/docs/operations/backup-restore.md">Operations: backup & restore</a></li>
+      <li><a href="https://github.com/turjaun985123/miraclepay/blob/main/docs/operations/persistence.md">Operations: persistence</a></li>
+      <li><a href="https://github.com/turjaun985123/miraclepay/blob/main/docs/operations/performance.md">Operations: performance</a></li>
+      <li><a href="https://github.com/turjaun985123/miraclepay/blob/main/docs/operations/sandbox.md">Operations: sandbox</a></li>
+      <li><a href="https://github.com/turjaun985123/miraclepay/blob/main/docs/operations/upgrade-guide.md">Operations: upgrade guide</a></li>
+      <li><a href="https://github.com/turjaun985123/miraclepay/blob/main/docs/bn/quickstart.md">বাংলা: quickstart</a></li>
+      <li><a href="https://github.com/turjaun985123/miraclepay/blob/main/docs/bn/getting-started.md">বাংলা: শুরু করা (getting started)</a></li>
+      <li><a href="https://github.com/turjaun985123/miraclepay/blob/main/docs/bn/gateway-setup.md">বাংলা: গেটওয়ে সেটআপ (সারসংক্ষেপ)</a></li>
+    </ul></section>
+    <section class="card stack"><h2 class="u-m0">First run</h2>
+    <p>New instance? Open <a href="/setup">first-run setup</a> to create your account and first merchant, then follow Getting started above.</p></section>
+
+    <footer class="muted small"><a href="/docs">Docs</a> · <a href="/support">Support</a> · <a href="/privacy">Privacy</a> · <a href="/data-deletion">Data deletion</a> · <a href="https://github.com/turjaun985123/miraclepay">GitHub</a></footer>
+  </main>
+</BaseLayout>

@@ -67,6 +67,7 @@ const stats = [
         <li><a href="#faq" data-i18n="landing_nav_faq">FAQ</a></li>
         <li><a href="/login" data-i18n="landing_nav_login">Login</a></li>
       </ul>
+      <button class="btn btn-ghost" type="button" data-theme-toggle aria-label="Toggle dark mode" data-i18n="nav_theme">Theme</button>
       <button id="lang-toggle" class="btn btn-ghost" type="button">বাংলা</button>
       <a class="btn nav-cta" href="/register" data-i18n="landing_get_started">Get started</a>
     </nav>
@@ -109,7 +110,7 @@ const stats = [
     <section class="stats container" aria-label="MiraclePay in numbers">
       <div class="grid">
         {stats.map((s) => (
-          <div class="stat"><span class="stat-value">{s.value}</span><span class="stat-hint" data-i18n={`landing_stat_${s.k}`}>{s.label}</span></div>
+          <div class="stat"><span class="stat-value" data-stat={s.k}>{s.value}</span><span class="stat-hint" data-i18n={`landing_stat_${s.k}`}>{s.label}</span></div>
         ))}
       </div>
     </section>
@@ -214,10 +215,12 @@ const stats = [
         <a href="#faq" data-i18n="landing_nav_faq">FAQ</a>
         <a href="https://github.com/turjaun985123/miraclepay">GitHub</a>
         <a href="https://github.com/turjaun985123/miraclepay/blob/main/docs/API.md" data-i18n="landing_foot_api_docs">API docs</a>
-        <a href="https://github.com/turjaun985123/miraclepay/tree/main/docs" data-i18n="landing_foot_docs">Docs</a>
+        <a href="/docs" data-i18n="landing_foot_docs">Docs</a>
         <a href="https://github.com/turjaun985123/miraclepay/releases" data-i18n="landing_foot_changelog">Changelog</a>
         <a href="https://github.com/turjaun985123/miraclepay/blob/main/LICENSE" data-i18n="landing_foot_license">License</a>
-        <a href="https://github.com/turjaun985123/miraclepay/issues" data-i18n="landing_foot_support">Support</a>
+        <a href="/support" data-i18n="landing_foot_support_page">Support page</a>
+        <a href="/privacy" data-i18n="landing_foot_privacy">Privacy</a>
+        <a href="/data-deletion" data-i18n="landing_foot_data_deletion">Data deletion</a>
         <a href="/login" data-i18n="landing_nav_login">Login</a>
         <a href="/register" data-i18n="landing_get_started">Get started</a>
       </nav>
@@ -243,6 +246,13 @@ const stats = [
     });
     applyI18n();
     syncToggle();
+    // Gateway count is API-fed when the catalogue is reachable; the
+    // hard-coded wall/stat (29, incl. crypto + Binance Pay) is the offline truth.
+    fetch('/api/v1/gateways').then((r) => (r.ok ? r.json() : null)).then((data) => {
+      const list = Array.isArray(data) ? data : data?.gateways;
+      const el = document.querySelector('[data-stat="gateways"]');
+      if (el && Array.isArray(list) && list.length > 0) el.textContent = String(list.length);
+    }).catch(() => { /* static count stands */ });
   </script>
 </BaseLayout>
 

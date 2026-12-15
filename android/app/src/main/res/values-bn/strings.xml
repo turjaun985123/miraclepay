@@ -53,7 +53,7 @@
     <string name="merchant_label_label">মার্চেন্ট লেবেল (ঐচ্ছিক)</string>
     <string name="merchant_label_hint">প্রধান দোকানের ফোন</string>
     <string name="server_url_helper">https:// দিয়ে শুরু হয়</string>
-    <string name="server_url_error">http:// বা https:// দিয়ে শুরু হওয়া একটি URL দিন</string>
+    <string name="server_url_error">https:// দিয়ে শুরু হওয়া একটি URL দিন। http:// শুধু localhost-এর জন্য অনুমোদিত।</string>
     <string name="allowed_senders_label">অনুমোদিত প্রেরক</string>
     <string name="allowed_senders_helper">প্রতি লাইনে একজন। সব প্রেরকের কাছ থেকে ফরওয়ার্ড করতে খালি রাখুন।</string>
     <string name="allowed_senders_hint">bKash</string>
@@ -109,4 +109,76 @@
     <string name="body_copied">মেসেজ কপি হয়েছে।</string>
     <string name="outbox_item_deleted">কিউ থেকে সরানো হয়েছে।</string>
     <string name="stats_today_summary">আজ — ফরওয়ার্ড হয়েছে %1$d · ব্যর্থ %2$d · বাদ পড়েছে %3$d</string>
+
+    <!-- Wave D: encrypted credential storage (C-15.11) -->
+    <string name="credential_storage_warning">এই ফোনে নিরাপদ স্টোরেজ পাওয়া যাচ্ছে না, তাই ক্রেডেনশিয়াল এনক্রিপ্ট করা যাচ্ছে না। বিদ্যমান সেটিংস অপরিবর্তিত রাখা হয়েছে — সমস্যা মিটলে ডিভাইস কী আবার দিন অথবা আবার সাইন ইন করুন।</string>
+    <string name="settings_save_storage_failed">ডিভাইস কী নিরাপদে সংরক্ষণ করা যায়নি। কিছুই সংরক্ষিত হয়নি।</string>
+
+    <!-- Wave D: manager panel (E-A7..E-A11, C-3.21) -->
+    <string name="manager_title">ম্যানেজার প্যানেল</string>
+    <string name="manager_panel">ম্যানেজার প্যানেল</string>
+    <string name="manager_login_heading">আপনার প্যানেলে সাইন ইন করুন</string>
+    <string name="manager_login_body">ড্যাশবোর্ডের একই ইমেইল ও পাসওয়ার্ড ব্যবহার করুন। সেশনটি এই ফোনে এনক্রিপ্ট করে সংরক্ষণ করা হয়।</string>
+    <string name="manager_email_label">ইমেইল</string>
+    <string name="manager_password_label">পাসওয়ার্ড</string>
+    <string name="manager_code_label">অথেনটিকেটর বা রিকভারি কোড (চালু থাকলে)</string>
+    <string name="manager_code_helper">৬-সংখ্যার অথেনটিকেটর কোড, অথবা একবার ব্যবহারযোগ্য রিকভারি কোড। টু-ফ্যাক্টর সাইন-ইন বন্ধ থাকলে খালি রাখুন।</string>
+    <string name="manager_login_button">সাইন ইন করুন</string>
+    <string name="manager_logout">লগ আউট করুন</string>
+    <string name="manager_logged_out">লগ আউট হয়েছে।</string>
+    <string name="manager_refresh">রিফ্রেশ করুন</string>
+    <string name="manager_signed_in">%1$s হিসেবে সাইন ইন করা আছে</string>
+    <string name="manager_signed_in_as">%1$s (%2$s) হিসেবে সাইন ইন করা আছে</string>
+    <string name="manager_summary_heading">কার্যকলাপের সারসংক্ষেপ</string>
+    <plurals name="manager_summary_note">
+        <item quantity="one">নিচে দেখানো %dটি লেনদেন থেকে গণনা করা হয়েছে।</item>
+        <item quantity="other">নিচে দেখানো %dটি লেনদেন থেকে গণনা করা হয়েছে।</item>
+    </plurals>
+    <string name="manager_summary_status">%1$s: %2$d</string>
+    <string name="manager_summary_unavailable">লেনদেন লোড না হওয়া পর্যন্ত সারসংক্ষেপ পাওয়া যাবে না।</string>
+    <string name="manager_transactions_heading">লেনদেন</string>
+    <string name="manager_users_heading">ব্যবহারকারী</string>
+    <string name="manager_users_note">শুধু পড়ার জন্য। ব্যবহারকারী ড্যাশবোর্ড থেকে পরিচালনা করুন।</string>
+    <string name="manager_tx_empty">এখনো কোনো লেনদেন নেই।</string>
+    <string name="manager_users_empty">কোনো ব্যবহারকারী পাওয়া যায়নি।</string>
+    <string name="manager_admin_required">ব্যবহারকারী দেখতে অ্যাডমিন অ্যাক্সেস প্রয়োজন।</string>
+    <string name="manager_session_expired">আপনার সেশনের মেয়াদ শেষ হয়েছে। আবার সাইন ইন করুন।</string>
+    <string name="manager_login_failed">সাইন-ইন ব্যর্থ হয়েছে। ইমেইল ও পাসওয়ার্ড যাচাই করুন।</string>
+    <string name="manager_login_failed_reason">সাইন-ইন ব্যর্থ: %1$s</string>
+    <string name="manager_login_totp_required">এই অ্যাকাউন্টে অথেনটিকেটর বা রিকভারি কোড প্রয়োজন।</string>
+    <string name="manager_login_totp_invalid">ওই অথেনটিকেটর বা রিকভারি কোড গ্রহণ করা হয়নি।</string>
+    <string name="manager_email_password_required">আপনার ইমেইল ও পাসওয়ার্ড দিন।</string>
+    <string name="manager_token_storage_failed">সাইন-ইন হয়েছে, কিন্তু সেশনটি এই ফোনে নিরাপদে সংরক্ষণ করা যায়নি, তাই তা রাখা হয়নি।</string>
+    <string name="manager_network_error">সার্ভারে পৌঁছানো যায়নি। সার্ভার URL ও সংযোগ যাচাই করুন।</string>
+    <string name="manager_load_failed">লোড করা যায়নি: %1$s</string>
+    <string name="manager_load_failed_http">লোড করা যায়নি (HTTP %1$d)।</string>
+    <string name="manager_tx_detail">%1$s · %2$s</string>
+    <string name="manager_user_role_suspended">%1$s · স্থগিত</string>
+    <string name="manager_role_admin">অ্যাডমিন</string>
+    <string name="manager_role_merchant">মার্চেন্ট</string>
+    <string name="manager_role_staff">স্টাফ</string>
+    <string name="manager_role_customer">গ্রাহক</string>
+    <string name="tx_status_pending">অপেক্ষমাণ</string>
+    <string name="tx_status_processing">প্রক্রিয়াধীন</string>
+    <string name="tx_status_completed">সম্পন্ন</string>
+    <string name="tx_status_failed">ব্যর্থ</string>
+    <string name="tx_status_refunded">ফেরত দেওয়া হয়েছে</string>
+    <string name="tx_status_partially_refunded">আংশিক ফেরত দেওয়া হয়েছে</string>
+    <string name="tx_status_expired">মেয়াদ শেষ</string>
+    <string name="tx_status_cancelled">বাতিল</string>
+
+    <!-- Wave D: pairing payload import (Connect Device) -->
+    <string name="pairing_heading">পেয়ারিং পেলোড</string>
+    <string name="pairing_body">সার্ভার URL ও ডিভাইস কী এক ধাপে সেট করতে ড্যাশবোর্ডের Connect Device পেজ থেকে পেয়ারিং পেলোড পেস্ট করুন।</string>
+    <string name="pairing_payload_label">পেয়ারিং পেলোড</string>
+    <string name="pairing_payload_hint">{\"type\":\"miraclepay-device\",…}</string>
+    <string name="pairing_apply">পেয়ারিং প্রয়োগ করুন</string>
+    <string name="pairing_success">পেয়ার হয়েছে। সার্ভার URL ও ডিভাইস কী সংরক্ষিত হয়েছে।</string>
+    <string name="pairing_error_empty">আগে পেয়ারিং পেলোড পেস্ট করুন।</string>
+    <string name="pairing_error_malformed">এটি বৈধ পেয়ারিং পেলোড নয়। ড্যাশবোর্ড থেকে পুরো পেলোড কপি করে আবার চেষ্টা করুন।</string>
+    <string name="pairing_error_wrong_type">এই পেলোডটি MiraclePay ডিভাইস পেয়ারিং পেলোড নয়।</string>
+    <string name="pairing_error_version">এই পেয়ারিং পেলোডের সংস্করণ এই অ্যাপ সংস্করণে সমর্থিত নয়।</string>
+    <string name="pairing_error_server_url">পেয়ারিং পেলোডের সার্ভার URL https:// দিয়ে শুরু হতে হবে (http:// শুধু localhost-এর জন্য)।</string>
+    <string name="pairing_error_device_key">পেয়ারিং পেলোডে ডিভাইস কী নেই।</string>
+    <string name="pairing_storage_failed">ডিভাইস কী নিরাপদে সংরক্ষণ করা যায়নি। আপনার বিদ্যমান সেটিংস অপরিবর্তিত রাখা হয়েছে।</string>
 </resources>

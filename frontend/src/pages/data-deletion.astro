@@ -1,0 +1,21 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+---
+<BaseLayout title="Data deletion">
+  <main id="main" class="container stack">
+    <p><a href="/">← MiraclePay</a> · <button class="btn btn-ghost btn-sm" type="button" data-theme-toggle aria-label="Toggle dark mode">Theme</button></p>
+
+    <h1>Data deletion</h1>
+    <p class="muted">How to delete your data from a MiraclePay instance and from the Android app.</p>
+    <section class="card stack"><h2 class="u-m0">Android app (on your phone)</h2>
+    <ol>
+      <li>Uninstall the app — its encrypted configuration, outbox queue and forwarding history are stored only on the device and are removed with it (the app disallows Android backup of its data). Short of uninstalling, clearing the device key in Settings stops forwarding, and logging out of the manager panel removes its session tokens.</li>
+      <li>Ask the merchant/operator to revoke that device key in Dashboard → Connect Device, so the key can never be used again.</li>
+    </ol></section>
+    <section class="card stack"><h2 class="u-m0">Server / account data</h2>
+    <p>Because each instance is self-hosted, deletion is performed by that instance's operator. Contact the operator (or, if you are the operator, delete the relevant user/merchant/transaction records from your database and purge backups on your retention schedule). Merchants can revoke API/device keys and deactivate payment links immediately from the dashboard; full account erasure is an operator action so that financial records subject to legal retention are handled correctly.</p>
+    <p>Project maintainers hold no copy of instance data and cannot delete it for you. Questions: see <a href="/support">support</a>.</p></section>
+
+    <footer class="muted small"><a href="/docs">Docs</a> · <a href="/support">Support</a> · <a href="/privacy">Privacy</a> · <a href="/data-deletion">Data deletion</a> · <a href="https://github.com/turjaun985123/miraclepay">GitHub</a></footer>
+  </main>
+</BaseLayout>

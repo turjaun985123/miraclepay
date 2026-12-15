@@ -1,0 +1,25 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+---
+<BaseLayout title="Privacy policy">
+  <main id="main" class="container stack">
+    <p><a href="/">← MiraclePay</a> · <button class="btn btn-ghost btn-sm" type="button" data-theme-toggle aria-label="Toggle dark mode">Theme</button></p>
+
+    <h1>Privacy policy</h1>
+    <p class="muted">MiraclePay is self-hosted, open-source (AGPL-3.0) software. There is no MiraclePay cloud: the operator of each instance — the merchant or their host — is the data controller for that instance. This page describes what the software itself does; an operator should adapt it with their own contact details.</p>
+    <section class="card stack"><h2 class="u-m0">What data the software processes</h2>
+    <ul>
+      <li><strong>Account data:</strong> name, email and a hashed password (Argon2id) for dashboard users; optional TOTP secret for two-factor authentication.</li>
+      <li><strong>Merchant &amp; payment data:</strong> merchant details, gateway configuration (secrets stored server-side, never shown back in full), transactions, payment links, invoices, customers' name/email/phone when supplied at checkout, disputes and audit-log entries.</li>
+      <li><strong>SMS data:</strong> the Android companion forwards payment-confirmation SMS (sender, body, received time, SIM slot) <em>only</em> to the server URL the user configures in the app. The app sends nothing to the MiraclePay developers or any third party.</li>
+      <li><strong>Device data:</strong> a device key and, if you use the manager panel, your session tokens — stored on the phone in encrypted storage (Android Keystore-backed AES-GCM). A generated device identifier and the server URL are stored unencrypted on the phone; they are not credentials. All of it is used only to talk to your own server.</li>
+    </ul></section>
+    <section class="card stack"><h2 class="u-m0">Sharing, tracking, retention</h2>
+    <p>The software contains no analytics, advertising or tracking SDKs and shares no data with third parties. Data leaves an instance only where the operator configures it: payment-gateway APIs, merchant webhook endpoints, and the operator's SMTP server for email. Records are kept in the operator's own database until the operator deletes them (see <a href="/data-deletion">data deletion</a>). Backups are the operator's responsibility.</p>
+    <p>Payments are made directly into the merchant's own wallet/gateway accounts; MiraclePay never custodies funds and is not a licensed payment service.</p></section>
+    <section class="card stack"><h2 class="u-m0">Your rights &amp; contact</h2>
+    <p>To access, correct or delete your data, contact the operator of the instance you used. For the open-source project itself, use <a href="/support">support</a> / GitHub issues — note that project maintainers cannot access data held on someone else's self-hosted instance.</p></section>
+
+    <footer class="muted small"><a href="/docs">Docs</a> · <a href="/support">Support</a> · <a href="/privacy">Privacy</a> · <a href="/data-deletion">Data deletion</a> · <a href="https://github.com/turjaun985123/miraclepay">GitHub</a></footer>
+  </main>
+</BaseLayout>

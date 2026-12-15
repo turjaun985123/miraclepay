@@ -1,0 +1,152 @@
+---
+// MiraclePay — Connect Device (v0.0.9 Wave D, matrix E-A4/A-13.5).
+// Creates a scoped device key (the same API key the Android SMS
+// forwarder sends as x-device-key) and renders a QR pairing payload
+// {server_url, device_key} client-side. The secret is shown once.
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import DashboardNav from '../../components/DashboardNav.astro';
+---
+
+<BaseLayout title="Connect Device">
+  <DashboardNav active="connect-device" />
+  <main id="main" class="container stack">
+    <header>
+      <h1 data-i18n="page_connect_device">Connect Device</h1>
+      <p class="muted">Pair the Android SMS-forwarder app with this server. Create a device key, then scan the QR code with any QR scanner and paste the payload into the app (Settings → Pairing payload), or enter server URL + key manually in app Settings.</p>
+    </header>
+    <p id="page-error" class="alert alert-error" role="alert" hidden></p>
+    <p id="http-warning" class="alert alert-error" role="alert" hidden>This dashboard is being served over plain http, so the pairing payload will contain an http:// server URL. The Android app requires https:// (except localhost) — put this instance behind TLS before pairing a phone.</p>
+
+    <section class="card stack" aria-labelledby="pair-heading">
+      <h2 id="pair-heading" class="u-m0">Create a device key</h2>
+      <div class="field">
+        <label class="label" for="merchant-select">Merchant</label>
+        <select id="merchant-select" class="input"></select>
+      </div>
+      <div class="field">
+        <label class="label" for="device-name">Device name</label>
+        <input id="device-name" class="input" type="text" placeholder="e.g. Shop phone" autocomplete="off" />
+      </div>
+      <div class="row">
+        <button id="create-device" class="btn" type="button">Create device key &amp; QR</button>
+      </div>
+      <div id="pair-result" hidden>
+        <p class="alert alert-error" role="alert"><strong>Shown once</strong> — the QR and payload contain the full device key. Anyone with it can forward SMS as this merchant; revoke it below if it leaks.</p>
+        <canvas id="pair-qr" width="264" height="264" aria-label="Device pairing QR code"></canvas>
+        <div class="field">
+          <label class="label" for="pair-payload">Pairing payload (JSON)</label>
+          <textarea id="pair-payload" class="input mono" rows="4" readonly></textarea>
+        </div>
+        <div class="row">
+          <button id="copy-payload" class="btn btn-ghost" type="button">Copy payload</button>
+          <span id="copy-note" class="muted small" role="status"></span>
+        </div>
+      </div>
+    </section>
+
+    <section class="card stack" aria-labelledby="devices-heading">
+      <h2 id="devices-heading" class="u-m0">Devices &amp; keys</h2>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th scope="col">Name</th><th scope="col">Prefix</th><th scope="col">Status</th><th scope="col">Last used</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+          <tbody id="devices-body"></tbody>
+        </table>
+      </div>
+      <p id="devices-empty" class="empty" hidden>No device keys yet for this merchant.</p>
+    </section>
+  </main>
+</BaseLayout>
+
+<script>
+  import { createApiKey, getToken, listApiKeys, listMerchants, revokeApiKey } from '../../lib/api';
+  // @ts-ignore - qrcode ships no bundled types used here
+  import QRCode from 'qrcode';
+
+  const $ = (id: string) => document.getElementById(id);
+  const err = (m: string) => { const e = $('page-error'); if (e) { e.textContent = m; e.hidden = false; } };
+  const select = $('merchant-select') as HTMLSelectElement | null;
+  let merchants: { id: string; name?: string }[] = [];
+
+  async function loadDevices(): Promise<void> {
+    if (!select?.value) return;
+    try {
+      const keys: any[] = await listApiKeys(select.value) as any[];
+      const body = $('devices-body'); if (!body) return;
+      body.replaceChildren();
+      for (const k of keys) {
+        const tr = document.createElement('tr');
+        const cells = [k.name ?? '—', k.key_prefix ?? '—', k.device_status ?? (k.revoked ? 'revoked' : 'active'), k.last_used_at ?? 'never'];
+        for (const c of cells) { const td = document.createElement('td'); td.textContent = String(c); tr.append(td); }
+        const td = document.createElement('td');
+        if (!k.revoked && k.device_status !== 'revoked') {
+          const btn = document.createElement('button');
+          btn.className = 'btn btn-ghost btn-sm'; btn.type = 'button'; btn.textContent = 'Revoke';
+          btn.addEventListener('click', async () => {
+            if (!confirm('Revoke this device key? The phone will stop forwarding immediately.')) return;
+            try { await revokeApiKey(k.id); await loadDevices(); }
+            catch (e) { err(e instanceof Error ? e.message : 'Revoke failed.'); }
+          });
+          td.append(btn);
+        }
+        tr.append(td); body.append(tr);
+      }
+      const empty = $('devices-empty'); if (empty) empty.hidden = keys.length > 0;
+    } catch (e) { err(e instanceof Error ? e.message : 'Could not load devices.'); }
+  }
+
+  $('create-device')?.addEventListener('click', async () => {
+    if (!select?.value) { err('Create a merchant first (Dashboard).'); return; }
+    const name = ($('device-name') as HTMLInputElement)?.value.trim() || 'Android phone';
+    const btn = $('create-device') as HTMLButtonElement | null;
+    if (btn) btn.disabled = true;
+    try {
+      const created: any = await createApiKey({ merchant_id: select.value, name, scopes: ['payments_write'] });
+      const key = created.key ?? created.secret;
+      if (!key) throw new Error('Server did not return the device key.');
+      const payload = JSON.stringify({
+        type: 'miraclepay-device', version: 1,
+        server_url: window.location.origin, device_key: key, merchant_id: select.value,
+      });
+      const ta = $('pair-payload') as HTMLTextAreaElement | null;
+      if (ta) ta.value = payload;
+      const result = $('pair-result'); if (result) result.hidden = false;
+      const canvas = $('pair-qr') as HTMLCanvasElement | null;
+      if (canvas) await QRCode.toCanvas(canvas, payload, { width: 264, margin: 2, errorCorrectionLevel: 'M' });
+      await loadDevices();
+    } catch (e) { err(e instanceof Error ? e.message : 'Could not create the device key.'); }
+    finally { if (btn) btn.disabled = false; }
+  });
+
+  $('copy-payload')?.addEventListener('click', async () => {
+    const ta = $('pair-payload') as HTMLTextAreaElement | null;
+    if (!ta) return;
+    try { await navigator.clipboard.writeText(ta.value); const n = $('copy-note'); if (n) n.textContent = 'Copied.'; }
+    catch { ta.select(); }
+  });
+
+  (async () => {
+    if (!getToken()) { window.location.href = '/login'; return; }
+    if (window.location.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)) {
+      const w = $('http-warning'); if (w) w.hidden = false;
+    }
+    try {
+      const res: any = await listMerchants();
+      merchants = Array.isArray(res) ? res : (res?.merchants ?? []);
+      if (select) {
+        select.replaceChildren();
+        for (const m of merchants) {
+          const opt = document.createElement('option');
+          opt.value = m.id; opt.textContent = (m as { business_name?: string }).business_name ?? m.name ?? m.id; select.append(opt);
+        }
+        select.addEventListener('change', () => {
+          // Never leave another merchant's secret QR on screen.
+          const result = $('pair-result'); if (result) result.hidden = true;
+          const ta = $('pair-payload') as HTMLTextAreaElement | null; if (ta) ta.value = '';
+          void loadDevices();
+        });
+      }
+      if (!merchants.length) err('No merchant yet — create one on the Dashboard first.');
+      await loadDevices();
+    } catch (e) { err(e instanceof Error ? e.message : 'Could not load merchants.'); }
+  })();
+</script>
