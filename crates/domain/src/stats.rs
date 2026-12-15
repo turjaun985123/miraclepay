@@ -93,7 +93,8 @@ pub fn compute_stats(
             // Processing, Refunded, and Expired transactions have no
             // dedicated counter and do not count toward gross volume;
             // they are still part of `total_transactions` below.
-            TxStatus::Processing | TxStatus::Refunded | TxStatus::Expired => {}
+            TxStatus::Processing | TxStatus::Refunded | TxStatus::Expired | TxStatus::Cancelled => {
+            }
         }
     }
 
@@ -240,12 +241,20 @@ mod tests {
             gateway: "bkash".to_string(),
             amount: Money::new(amount_minor, currency),
             status,
+            customer_name: None,
             customer_email: None,
             customer_phone: None,
             provider_trx_id: None,
             sender_number: None,
             reference: None,
             metadata: serde_json::Value::Null,
+            base_amount_minor: 0,
+            fee_minor: 0,
+            discount_minor: 0,
+            total_minor: 0,
+            return_url: None,
+            cancel_url: None,
+            webhook_url: None,
             proof_files: Vec::new(),
             proof_submitted_at: None,
             created_at: at(1_700_000_000),

@@ -535,13 +535,34 @@ pub async fn pay_invoice(
         )));
     }
 
+    // v0.0.9 Wave A: per-gateway fee/limits on the invoice total.
+    // Base is grossed up by the invoice discount so the invariant
+    // total = base + fee - discount holds with discount recorded.
+    let invoice_total = invoice.total();
+    let gateway_config = match miraclepay_gateways::types::GatewayId::from_str(&req.gateway) {
+        Some(gateway_id) => {
+            super::payments::gateway_config_for(&state, &invoice.merchant_id, gateway_id).await
+        }
+        None => None,
+    };
+    super::payments::check_gateway_limits(
+        gateway_config.as_ref(),
+        req.gateway.trim(),
+        invoice_total.amount_minor,
+    )?;
+    let fee_minor = gateway_config
+        .as_ref()
+        .map(|config| config.fee_for(invoice_total.amount_minor))
+        .unwrap_or(0);
+    let total_minor = invoice_total.amount_minor.saturating_add(fee_minor);
     let now = Utc::now();
     let transaction = Transaction {
         id: transaction_id(),
         merchant_id: invoice.merchant_id.clone(),
         gateway: req.gateway.trim().to_string(),
-        amount: invoice.total(),
+        amount: miraclepay_domain::money::Money::new(total_minor, invoice_total.currency),
         status: TxStatus::Processing,
+        customer_name: Some(invoice.customer_name.clone()),
         customer_email: Some(invoice.customer_email.clone()),
         customer_phone: None,
         provider_trx_id: None,
@@ -551,12 +572,20 @@ pub async fn pay_invoice(
             "invoice_id": invoice.id,
             "invoice_number": invoice.number,
         }),
+        base_amount_minor: invoice_total.amount_minor + invoice.discount_minor,
+        fee_minor,
+        discount_minor: invoice.discount_minor,
+        total_minor,
+        return_url: None,
+        cancel_url: None,
+        webhook_url: None,
         proof_files: Vec::new(),
         proof_submitted_at: None,
         created_at: now,
         updated_at: now,
     };
     let transaction_id = transaction.id.clone();
+    let transaction_for_event = transaction.clone();
     state
         .transactions
         .write()
@@ -580,6 +609,25 @@ pub async fn pay_invoice(
         }
         stored.status = InvoiceStatus::Paid;
         stored.paid_transaction_id = Some(transaction_id.clone());
+    }
+
+    // v0.0.9 Wave A: invoice.paid (+ payment.processing) events.
+    for event_type in ["payment.processing", "invoice.paid"] {
+        state
+            .record_webhook_event(miraclepay_domain::webhook::WebhookEvent {
+                id: miraclepay_domain::ids::webhook_event_id(),
+                merchant_id: invoice.merchant_id.clone(),
+                event_type: event_type.to_string(),
+                payload: AppState::tx_webhook_payload(
+                    &transaction_for_event,
+                    serde_json::json!({
+                        "invoice_id": invoice.id,
+                        "invoice_number": invoice.number,
+                    }),
+                ),
+                created_at: Utc::now(),
+            })
+            .await;
     }
 
     Ok(Json(PayInvoiceResponse {

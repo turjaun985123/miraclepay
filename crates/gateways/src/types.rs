@@ -283,6 +283,58 @@ pub struct GatewayConfig {
     /// gateway must not be offered at checkout or used for new
     /// payments.
     pub enabled: bool,
+    /// v0.0.9 Wave A: fixed per-gateway charge added to the payer's
+    /// payable amount, in minor units. `None`/absent = no fixed fee.
+    #[serde(default)]
+    pub fee_fixed_minor: Option<i64>,
+    /// v0.0.9 Wave A: percentage per-gateway charge in basis points
+    /// of the base amount (100 bps = 1%), added to the payable.
+    /// `None`/absent = no percentage fee.
+    #[serde(default)]
+    pub fee_percent_bps: Option<u32>,
+    /// v0.0.9 Wave A: minimum base amount (minor units) this
+    /// gateway accepts; `None` = no minimum.
+    #[serde(default)]
+    pub min_amount_minor: Option<i64>,
+    /// v0.0.9 Wave A: maximum base amount (minor units) this
+    /// gateway accepts; `None` = no maximum.
+    #[serde(default)]
+    pub max_amount_minor: Option<i64>,
+}
+
+impl GatewayConfig {
+    /// Per-gateway fee for a base amount: fixed + percentage of
+    /// base. Integer math only; the percentage part rounds half-up
+    /// to the nearest minor unit: `(base * bps + 5000) / 10000`
+    /// computed in i128 so large amounts cannot overflow.
+    pub fn fee_for(&self, base_minor: i64) -> i64 {
+        let fixed = self.fee_fixed_minor.unwrap_or(0).max(0);
+        let bps = i128::from(self.fee_percent_bps.unwrap_or(0));
+        let percent = ((i128::from(base_minor.max(0)) * bps) + 5_000) / 10_000;
+        fixed.saturating_add(i64::try_from(percent).unwrap_or(i64::MAX))
+    }
+
+    /// Validate fee/limit fields. Returns a human message on error.
+    pub fn validate_fee_limits(&self) -> Result<(), String> {
+        if self.fee_fixed_minor.is_some_and(|v| v < 0) {
+            return Err("fee_fixed_minor must not be negative".to_string());
+        }
+        if self.fee_percent_bps.is_some_and(|v| v > 10_000) {
+            return Err("fee_percent_bps must be at most 10000 (100%)".to_string());
+        }
+        if self.min_amount_minor.is_some_and(|v| v < 0) {
+            return Err("min_amount_minor must not be negative".to_string());
+        }
+        if self.max_amount_minor.is_some_and(|v| v <= 0) {
+            return Err("max_amount_minor must be greater than zero".to_string());
+        }
+        if let (Some(min), Some(max)) = (self.min_amount_minor, self.max_amount_minor) {
+            if min > max {
+                return Err("min_amount_minor must not exceed max_amount_minor".to_string());
+            }
+        }
+        Ok(())
+    }
 }
 
 /// A request to start a payment through a gateway.
@@ -537,5 +589,30 @@ mod tests {
                 gateway.country()
             );
         }
+    }
+    #[test]
+    fn gateway_fee_fixed_plus_percent_half_up() {
+        let mut config = GatewayConfig {
+            gateway: GatewayId::Bkash,
+            merchant_number: None,
+            api_key: None,
+            api_secret: None,
+            extra: serde_json::Value::Null,
+            sandbox: false,
+            enabled: true,
+            fee_fixed_minor: Some(500),
+            fee_percent_bps: Some(150),
+            min_amount_minor: None,
+            max_amount_minor: None,
+        };
+        assert_eq!(config.fee_for(10_000), 650);
+        // 1.5% of 333 = 4.995 -> 5 (half-up).
+        config.fee_fixed_minor = None;
+        assert_eq!(config.fee_for(333), 5);
+        config.fee_percent_bps = None;
+        assert_eq!(config.fee_for(10_000), 0);
+        config.min_amount_minor = Some(200);
+        config.max_amount_minor = Some(100);
+        assert!(config.validate_fee_limits().is_err());
     }
 }

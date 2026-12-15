@@ -75,12 +75,210 @@ pub struct CreatePaymentReq {
     pub amount_minor: i64,
     /// ISO 4217 currency code, e.g. `"BDT"`.
     pub currency: String,
+    /// Customer's name, when known (v0.0.9 Wave A).
+    #[serde(default)]
+    pub customer_name: Option<String>,
     /// Customer's email address, when known.
     pub customer_email: Option<String>,
     /// Customer's phone number, when known.
     pub customer_phone: Option<String>,
     /// Caller's own reference for this payment (order / invoice id).
     pub reference: Option<String>,
+    /// Caller metadata: a JSON object, size-capped (v0.0.9 Wave A).
+    #[serde(default)]
+    pub metadata: Option<Value>,
+    /// Redirect target after checkout completion (v0.0.9 Wave A).
+    #[serde(default)]
+    pub return_url: Option<String>,
+    /// Redirect target for the checkout cancel path (v0.0.9).
+    #[serde(default)]
+    pub cancel_url: Option<String>,
+    /// Per-payment webhook URL (v0.0.9 Wave A).
+    #[serde(default)]
+    pub webhook_url: Option<String>,
+}
+
+/// Maximum serialised size of caller metadata (bytes).
+pub const METADATA_MAX_BYTES: usize = 4096;
+
+/// Validate caller metadata: absent/null -> empty object; must be
+/// a JSON object whose serialised form fits the cap.
+pub fn validate_metadata(metadata: Option<Value>) -> Result<Value, ApiError> {
+    match metadata {
+        None | Some(Value::Null) => Ok(json!({})),
+        Some(value @ Value::Object(_)) => {
+            if value.to_string().len() > METADATA_MAX_BYTES {
+                return Err(ApiError::CodedBadRequest(
+                    "metadata_too_large",
+                    format!("metadata must serialise to at most {METADATA_MAX_BYTES} bytes"),
+                ));
+            }
+            Ok(value)
+        }
+        Some(_) => Err(ApiError::CodedBadRequest(
+            "metadata_must_be_object",
+            "metadata must be a JSON object".to_string(),
+        )),
+    }
+}
+
+/// Host of an http/https URL, lower-cased, port/userinfo stripped.
+/// `None` for anything that is not a well-formed http(s) URL with
+/// a host. No external URL crate: the shape we accept is narrow.
+pub fn http_url_host(raw: &str) -> Option<String> {
+    let rest = raw
+        .strip_prefix("https://")
+        .or_else(|| raw.strip_prefix("http://"))?;
+    if rest.is_empty() || raw.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return None;
+    }
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let host_port = authority.rsplit('@').next()?;
+    let host = if let Some(stripped) = host_port.strip_prefix('[') {
+        // IPv6 literal: host is inside the brackets.
+        stripped.split(']').next()?.to_string()
+    } else {
+        host_port.split(':').next()?.to_string()
+    };
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    if host.is_empty() {
+        None
+    } else {
+        Some(host)
+    }
+}
+
+/// Validate one optional merchant-supplied URL field: http/https
+/// with a host, length-capped, and — when the merchant whitelist
+/// is non-empty — on an allowed domain or subdomain.
+pub fn validate_merchant_url(
+    field: &str,
+    raw: Option<&str>,
+    allowed_domains: &[String],
+) -> Result<Option<String>, ApiError> {
+    let Some(raw) = raw.map(str::trim).filter(|v| !v.is_empty()) else {
+        return Ok(None);
+    };
+    if raw.len() > 2000 {
+        return Err(ApiError::CodedBadRequest(
+            "invalid_url",
+            format!("{field} must be at most 2000 characters"),
+        ));
+    }
+    let host = http_url_host(raw).ok_or_else(|| {
+        ApiError::CodedBadRequest(
+            "invalid_url",
+            format!("{field} must be an http:// or https:// URL with a host"),
+        )
+    })?;
+    if !allowed_domains.is_empty()
+        && !miraclepay_domain::settings::domain_allowed(allowed_domains, &host)
+    {
+        return Err(ApiError::CodedBadRequest(
+            "domain_not_allowed",
+            format!("{field} host {host} is not in the merchant's allowed_domains"),
+        ));
+    }
+    Ok(Some(raw.to_string()))
+}
+
+/// Enforce a gateway config's min/max on a base amount with
+/// structured 400 codes (v0.0.9 Wave A).
+pub fn check_gateway_limits(
+    config: Option<&GatewayConfig>,
+    gateway: &str,
+    base_minor: i64,
+) -> Result<(), ApiError> {
+    let Some(config) = config else { return Ok(()) };
+    if let Some(min) = config.min_amount_minor {
+        if base_minor < min {
+            return Err(ApiError::CodedBadRequest(
+                "amount_below_gateway_minimum",
+                format!("amount_minor {base_minor} is below the {gateway} minimum of {min}"),
+            ));
+        }
+    }
+    if let Some(max) = config.max_amount_minor {
+        if base_minor > max {
+            return Err(ApiError::CodedBadRequest(
+                "amount_above_gateway_maximum",
+                format!("amount_minor {base_minor} exceeds the {gateway} maximum of {max}"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The merchant's stored config for one gateway (last wins), if any.
+pub async fn gateway_config_for(
+    state: &AppState,
+    merchant_id: &str,
+    gateway: GatewayId,
+) -> Option<GatewayConfig> {
+    state
+        .gateway_configs
+        .read()
+        .await
+        .get(merchant_id)
+        .and_then(|configs| configs.iter().rev().find(|c| c.gateway == gateway).cloned())
+}
+
+/// Signing secret for return/cancel result params: the merchant's
+/// first active endpoint secret when one exists (the merchant can
+/// verify with it), else the platform-derived fallback the webhook
+/// executor uses for legacy deliveries.
+pub async fn return_signing_secret(state: &AppState, merchant_id: &str) -> String {
+    let endpoints = state.webhook_endpoints.read().await;
+    for endpoint in endpoints.values() {
+        if endpoint.merchant_id == merchant_id && endpoint.active && !endpoint.secret.is_empty() {
+            return endpoint.secret.clone();
+        }
+    }
+    format!(
+        "whsec_{}",
+        miraclepay_domain::webhook::sign_payload(&state.jwt_secret, merchant_id.as_bytes())
+    )
+}
+
+/// Append signed result params to a return/cancel URL:
+/// `payment_id`, `status`, `signature` (hex HMAC-SHA256 of
+/// `"{payment_id}.{status}"` under the merchant signing secret).
+pub fn signed_result_url(base: &str, secret: &str, payment_id: &str, status: &str) -> String {
+    let signature = miraclepay_domain::webhook::sign_payload(
+        secret,
+        format!("{payment_id}.{status}").as_bytes(),
+    );
+    let separator = if base.contains('?') { '&' } else { '?' };
+    format!("{base}{separator}payment_id={payment_id}&status={status}&signature={signature}")
+}
+
+/// Payer-safe view of a transaction for public checkout responses:
+/// never customer contact/name, metadata, or merchant URLs.
+pub fn public_transaction_view(tx: &Transaction) -> Value {
+    json!({
+        "id": tx.id,
+        "merchant_id": tx.merchant_id,
+        "gateway": tx.gateway,
+        "amount": tx.amount,
+        "amount_minor": tx.effective_base_minor(),
+        "base_amount_minor": tx.effective_base_minor(),
+        "fee_minor": tx.fee_minor,
+        "discount_minor": tx.discount_minor,
+        "total_minor": tx.effective_total_minor(),
+        "currency": tx.amount.currency.code(),
+        "status": tx.status,
+        "provider_trx_id": tx.provider_trx_id,
+        "reference": tx.reference,
+        // The payer-chosen crypto asset (internal metadata key,
+        // surfaced top-level; merchant metadata stays private).
+        "crypto_asset": tx.metadata.get("crypto_asset").cloned().unwrap_or(Value::Null),
+        // Proof presence + names only (URLs stay owner-side).
+        "has_proof": !tx.proof_files.is_empty(),
+        "proof_file_names": tx.proof_files.iter().map(|f| f.name.clone()).collect::<Vec<_>>(),
+        "proof_submitted_at": tx.proof_submitted_at,
+        "created_at": tx.created_at,
+        "updated_at": tx.updated_at,
+    })
 }
 
 /// Query parameters of `list_payments`.
@@ -342,6 +540,7 @@ fn parse_status(raw: &str) -> Option<TxStatus> {
         "refunded" => Some(TxStatus::Refunded),
         "partially_refunded" => Some(TxStatus::PartiallyRefunded),
         "expired" => Some(TxStatus::Expired),
+        "cancelled" => Some(TxStatus::Cancelled),
         _ => None,
     }
 }
@@ -393,7 +592,37 @@ pub async fn create_payment(
 
     let currency = Currency::from_code(&req.currency)
         .ok_or_else(|| ApiError::BadRequest(format!("unsupported currency: {}", req.currency)))?;
-    let amount = Money::new(req.amount_minor, currency);
+    // v0.0.9 Wave A: caller metadata + merchant URLs validated
+    // against the domain whitelist before anything is created.
+    let metadata = validate_metadata(req.metadata.clone())?;
+    let allowed_domains: Vec<String> = state
+        .merchant_settings
+        .read()
+        .await
+        .get(&req.merchant_id)
+        .map(|settings| settings.allowed_domains.clone())
+        .unwrap_or_default();
+    let return_url =
+        validate_merchant_url("return_url", req.return_url.as_deref(), &allowed_domains)?;
+    let cancel_url =
+        validate_merchant_url("cancel_url", req.cancel_url.as_deref(), &allowed_domains)?;
+    let webhook_url =
+        validate_merchant_url("webhook_url", req.webhook_url.as_deref(), &allowed_domains)?;
+    let customer_name = req
+        .customer_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(str::to_string);
+    if customer_name
+        .as_deref()
+        .is_some_and(|v| v.chars().count() > 200)
+    {
+        return Err(ApiError::CodedBadRequest(
+            "invalid_customer_name",
+            "customer_name must be at most 200 characters".to_string(),
+        ));
+    }
 
     // Resolve the gateway through this merchant's registry so a
     // merchant can only pay through gateways configured for them.
@@ -413,6 +642,27 @@ pub async fn create_payment(
         )));
     }
 
+    // v0.0.9 Wave A: per-gateway fee + limits. Base = amount_minor;
+    // payable total = base + fee (fixed + percent of base). The
+    // transaction amount is the payable total, so gateway
+    // initiation and SMS/provider amount matching expect the total
+    // the payer actually sends.
+    let gateway_config = match GatewayId::from_str(&req.gateway) {
+        Some(id) => gateway_config_for(&state, &req.merchant_id, id).await,
+        None => None,
+    };
+    check_gateway_limits(
+        gateway_config.as_ref(),
+        req.gateway.trim(),
+        req.amount_minor,
+    )?;
+    let fee_minor = gateway_config
+        .as_ref()
+        .map(|config| config.fee_for(req.amount_minor))
+        .unwrap_or(0);
+    let total_minor = req.amount_minor.saturating_add(fee_minor);
+    let amount = Money::new(total_minor, currency);
+
     let now = Utc::now();
     let mut transaction = Transaction {
         id: ids::transaction_id(),
@@ -420,12 +670,20 @@ pub async fn create_payment(
         gateway: req.gateway.trim().to_ascii_lowercase(),
         amount,
         status: TxStatus::Pending,
+        customer_name: customer_name.clone(),
         customer_email: req.customer_email.clone(),
         customer_phone: req.customer_phone.clone(),
         provider_trx_id: None,
         sender_number: None,
         reference: req.reference.clone(),
-        metadata: Value::Null,
+        metadata: metadata.clone(),
+        base_amount_minor: req.amount_minor,
+        fee_minor,
+        discount_minor: 0,
+        total_minor,
+        return_url: return_url.clone(),
+        cancel_url: cancel_url.clone(),
+        webhook_url: webhook_url.clone(),
         proof_files: Vec::new(),
         proof_submitted_at: None,
         created_at: now,
@@ -439,11 +697,11 @@ pub async fn create_payment(
             .reference
             .clone()
             .unwrap_or_else(|| transaction.id.clone()),
-        customer_name: None,
+        customer_name: customer_name.clone(),
         customer_email: req.customer_email.clone(),
         customer_phone: req.customer_phone.clone(),
-        callback_url: None,
-        metadata: Value::Null,
+        callback_url: return_url.clone(),
+        metadata: metadata.clone(),
     };
 
     let initiated = match &gateway {
@@ -473,24 +731,17 @@ pub async fn create_payment(
         .insert(transaction.id.clone(), transaction.clone());
     state.assess_risk(&transaction).await;
 
-    state
-        .record_webhook_event(WebhookEvent {
-            id: ids::webhook_event_id(),
-            merchant_id: transaction.merchant_id.clone(),
-            event_type: "payment.created".to_string(),
-            payload: json!({
-                "transaction_id": transaction.id,
-                "merchant_id": transaction.merchant_id,
-                "gateway": transaction.gateway,
-                "amount_minor": transaction.amount.amount_minor,
-                "currency": transaction.amount.currency.code(),
-                "status": transaction.status,
-                "provider_trx_id": transaction.provider_trx_id,
-                "reference": transaction.reference,
-            }),
-            created_at: Utc::now(),
-        })
-        .await;
+    for event_type in ["payment.created", "payment.processing"] {
+        state
+            .record_webhook_event(WebhookEvent {
+                id: ids::webhook_event_id(),
+                merchant_id: transaction.merchant_id.clone(),
+                event_type: event_type.to_string(),
+                payload: AppState::tx_webhook_payload(&transaction, json!({})),
+                created_at: Utc::now(),
+            })
+            .await;
+    }
 
     Ok((
         StatusCode::CREATED,
@@ -841,6 +1092,30 @@ pub async fn checkout_details(
         .map(|f| f.name.clone())
         .collect();
 
+    // v0.0.9 Wave A: signed return/cancel redirect targets. The
+    // raw merchant URLs never cross; only the signed result URL
+    // for the state the payment is actually in.
+    let status_str = serde_json::to_value(transaction.status)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_default();
+    let secret = return_signing_secret(&state, &transaction.merchant_id).await;
+    let return_redirect_url = match (&transaction.return_url, transaction.status) {
+        (Some(url), TxStatus::Completed) => Some(signed_result_url(
+            url,
+            &secret,
+            &transaction.id,
+            &status_str,
+        )),
+        _ => None,
+    };
+    let cancel_redirect_url = match (&transaction.cancel_url, transaction.status) {
+        (Some(url), TxStatus::Cancelled | TxStatus::Failed | TxStatus::Expired) => Some(
+            signed_result_url(url, &secret, &transaction.id, &status_str),
+        ),
+        _ => None,
+    };
+
     Ok(Json(json!({
         "transaction_id": transaction.id,
         "instructions": instructions,
@@ -852,9 +1127,17 @@ pub async fn checkout_details(
         "proof_submitted_at": transaction.proof_submitted_at,
         "amount": transaction.amount.format_display(),
         "amount_display": transaction.amount.format_display(),
-        "amount_minor": transaction.amount.amount_minor,
+        "amount_minor": transaction.effective_total_minor(),
+        "base_amount_minor": transaction.effective_base_minor(),
+        "fee_minor": transaction.fee_minor,
+        "discount_minor": transaction.discount_minor,
+        "total_minor": transaction.effective_total_minor(),
         "currency": transaction.amount.currency.code(),
         "gateway": transaction.gateway,
+        "has_return_url": transaction.return_url.is_some(),
+        "has_cancel_url": transaction.cancel_url.is_some(),
+        "return_redirect_url": return_redirect_url,
+        "cancel_redirect_url": cancel_redirect_url,
         "gateways": gateways,
         "receiving_number": receiving_number,
         "receiving_numbers": receiving_numbers,
@@ -932,7 +1215,7 @@ pub async fn submit_checkout(
     // the offered set depends only on the merchant id, so the
     // (async) gateway validation runs without holding the write
     // lock. The write-lock status check below stays authoritative.
-    let (merchant_id, status, current_gateway) = {
+    let (merchant_id, status, current_gateway, base_minor, fee_minor) = {
         let transactions = state.transactions.read().await;
         let transaction = transactions
             .get(&id)
@@ -941,6 +1224,8 @@ pub async fn submit_checkout(
             transaction.merchant_id.clone(),
             transaction.status,
             transaction.gateway.clone(),
+            transaction.effective_base_minor(),
+            transaction.fee_minor,
         )
     };
     // v0.0.8 W5: custom-host scoping, same 404 as an unknown id.
@@ -1014,6 +1299,28 @@ pub async fn submit_checkout(
         _ => None,
     };
 
+    // v0.0.9 Wave A: checkout gateway switch must respect the
+    // chosen gateway's limits, and its fee must match the fee
+    // already priced into the payable total (the payer cannot be
+    // re-priced at submit time).
+    if let Some(chosen) = chosen_gateway.as_deref() {
+        if !chosen.eq_ignore_ascii_case(&current_gateway) {
+            if let Some(gateway_id) = GatewayId::from_str(chosen) {
+                let config = gateway_config_for(&state, &merchant_id, gateway_id).await;
+                check_gateway_limits(config.as_ref(), chosen, base_minor)?;
+                let chosen_fee = config.as_ref().map(|c| c.fee_for(base_minor)).unwrap_or(0);
+                if chosen_fee != fee_minor {
+                    return Err(ApiError::CodedBadRequest(
+                        "gateway_fee_mismatch",
+                        format!(
+                            "gateway {chosen} fee {chosen_fee} does not match the fee {fee_minor} priced into this payment"
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+
     // Crypto asset choice (v0.0.8 W2): only meaningful when the
     // transaction's effective gateway is `crypto`. A present,
     // non-blank asset must name a supported asset and — when the
@@ -1072,12 +1379,71 @@ pub async fn submit_checkout(
         }
         transaction.metadata["crypto_asset"] = json!(asset);
     }
+    let was_pending = transaction.status == TxStatus::Pending;
     transaction.sender_number = Some(req.sender_number.trim().to_string());
     transaction.provider_trx_id = Some(req.provider_trx_id.trim().to_string());
     transaction.status = TxStatus::Processing;
     transaction.updated_at = Utc::now();
+    let submitted = transaction.clone();
+    drop(transactions);
+    if was_pending {
+        state
+            .record_webhook_event(WebhookEvent {
+                id: ids::webhook_event_id(),
+                merchant_id: submitted.merchant_id.clone(),
+                event_type: "payment.processing".to_string(),
+                payload: AppState::tx_webhook_payload(&submitted, json!({})),
+                created_at: Utc::now(),
+            })
+            .await;
+    }
 
-    Ok(Json(json!({ "transaction": transaction.clone() })))
+    Ok(Json(
+        json!({ "transaction": public_transaction_view(&submitted) }),
+    ))
+}
+
+/// Public checkout cancel (v0.0.9 Wave A).
+///
+/// `POST /api/v1/checkout/:id/cancel` — the payer abandons a
+/// Pending/Processing checkout: the transaction moves to
+/// `Cancelled`, `payment.cancelled` is emitted, and the response
+/// carries the signed `cancel_redirect_url` when the merchant set
+/// a `cancel_url` (else `null`). Terminal/completed payments are
+/// a 409 — a completed payment can never be cancelled here.
+pub async fn cancel_checkout(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let merchant_id = {
+        let transactions = state.transactions.read().await;
+        transactions
+            .get(&id)
+            .map(|tx| tx.merchant_id.clone())
+            .ok_or_else(|| ApiError::NotFound(format!("transaction not found: {id}")))?
+    };
+    if !crate::custom_domain::visible_under_host(&state, &headers, &merchant_id).await {
+        return Err(ApiError::NotFound(format!("transaction not found: {id}")));
+    }
+    let cancelled = state
+        .transition_payment_terminal(&id, TxStatus::Cancelled, "payer_cancelled")
+        .await
+        .ok_or_else(|| {
+            ApiError::Conflict(format!(
+                "transaction {id} cannot be cancelled in its current status"
+            ))
+        })?;
+    let secret = return_signing_secret(&state, &cancelled.merchant_id).await;
+    let cancel_redirect_url = cancelled
+        .cancel_url
+        .as_deref()
+        .map(|url| signed_result_url(url, &secret, &cancelled.id, "cancelled"));
+    Ok(Json(json!({
+        "transaction": public_transaction_view(&cancelled),
+        "status": "cancelled",
+        "cancel_redirect_url": cancel_redirect_url,
+    })))
 }
 
 /// Public checkout proof submission (Challenge Wave 4).
@@ -1147,7 +1513,7 @@ pub async fn submit_proof(
     transaction.proof_submitted_at = Some(now);
     transaction.updated_at = now;
     Ok(Json(json!({
-        "transaction": transaction.clone(),
+        "transaction": public_transaction_view(transaction),
         "has_proof": true,
         "proof_file_names": transaction.proof_files.iter().map(|f| f.name.clone()).collect::<Vec<_>>(),
         "proof_submitted_at": transaction.proof_submitted_at,

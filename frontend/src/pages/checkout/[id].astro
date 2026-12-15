@@ -85,6 +85,10 @@ import Icon from '../../components/Icon.astro';
           <dt data-i18n="co_amount_due">Amount due</dt>
           <dd id="checkout-amount" class="checkout-amount">—</dd>
         </div>
+        <div class="checkout-row" id="fee-row" hidden>
+          <dt>Gateway fee</dt>
+          <dd id="checkout-fee">—</dd>
+        </div>
         <div class="checkout-row" id="ref-row" hidden>
           <dt data-i18n="co_reference">Reference</dt>
           <dd>
@@ -195,6 +199,11 @@ import Icon from '../../components/Icon.astro';
             I have paid — submit details
           </button>
         </form>
+        <p>
+          <button id="cancel-button" class="btn btn-ghost" type="button" hidden>
+            Cancel payment
+          </button>
+        </p>
       </div>
 
       <!-- After a successful submission -->
@@ -447,6 +456,7 @@ import Icon from '../../components/Icon.astro';
     apiFetch,
     checkoutDetails,
     formatMoney,
+    cancelCheckout,
     submitCheckout,
     submitProof,
     type CheckoutDetails,
@@ -763,6 +773,7 @@ import Icon from '../../components/Icon.astro';
   }
 
   let lastDetails: CheckoutView | null = null;
+  let redirectScheduled = false;
 
   // ── Crypto asset selection (v0.0.8 W2) ────────────────────────
   // The checkout view carries asset NAMES (`crypto_assets`) plus
@@ -1296,6 +1307,30 @@ import Icon from '../../components/Icon.astro';
         submitButton.textContent = t('co_submit_amount', { amount: amountEl.textContent });
       }
     }
+    const feeRowEl = document.getElementById('fee-row');
+    const feeEl = document.getElementById('checkout-fee');
+    if (feeRowEl && feeEl) {
+      const fee = typeof details.fee_minor === 'number' ? details.fee_minor : 0;
+      feeRowEl.hidden = fee <= 0;
+      if (fee > 0) {
+        feeEl.textContent = `${formatMoney(details.base_amount_minor, details.currency)} + ${formatMoney(fee, details.currency)} fee`;
+      }
+    }
+    const cancelButtonEl = document.getElementById('cancel-button') as HTMLButtonElement | null;
+    if (cancelButtonEl) {
+      cancelButtonEl.hidden = !(status === 'pending' || status === 'processing');
+    }
+    // v0.0.9 Wave A: auto-redirect to the merchant return URL on
+    // completion (signed result params), cancel URL on
+    // cancelled/failed/expired. Once only.
+    const redirectUrl =
+      status === 'completed' || status === 'paid' || status === 'success'
+        ? details.return_redirect_url
+        : details.cancel_redirect_url;
+    if (typeof redirectUrl === 'string' && redirectUrl && !redirectScheduled) {
+      redirectScheduled = true;
+      window.setTimeout(() => window.location.assign(redirectUrl), 1500);
+    }
     fxAmountMinor = typeof details.amount_minor === 'number' ? details.amount_minor : null;
     fxCurrency = String(details.currency ?? 'BDT').toUpperCase();
     void loadFxRates();
@@ -1501,6 +1536,24 @@ import Icon from '../../components/Icon.astro';
         submitButton.disabled = false;
         if (submitButton.dataset.label) submitButton.textContent = submitButton.dataset.label;
       }
+    }
+  });
+
+  document.getElementById('cancel-button')?.addEventListener('click', async () => {
+    if (!currentId) return;
+    try {
+      const result = await cancelCheckout(currentId);
+      if (result.cancel_redirect_url) {
+        window.location.assign(result.cancel_redirect_url);
+        return;
+      }
+      await refreshStatus();
+    } catch (error) {
+      showFormError(
+        error instanceof Error && error.message
+          ? error.message
+          : 'This payment could not be cancelled.',
+      );
     }
   });
 

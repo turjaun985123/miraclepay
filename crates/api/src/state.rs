@@ -90,8 +90,26 @@ pub fn fan_out_deliveries(
     endpoints: &[webhook::WebhookEndpoint],
     legacy_url: Option<&str>,
 ) -> Vec<webhook::WebhookDelivery> {
-    webhook::delivery_urls(endpoints, &event.merchant_id, legacy_url, &event.event_type)
-        .into_iter()
+    fan_out_deliveries_with_extra(event, endpoints, legacy_url, None)
+}
+
+/// As [`fan_out_deliveries`], plus a per-payment webhook URL
+/// (v0.0.9 Wave A) that receives this payment's events in
+/// addition to subscribed endpoints (deduped by URL).
+pub fn fan_out_deliveries_with_extra(
+    event: &webhook::WebhookEvent,
+    endpoints: &[webhook::WebhookEndpoint],
+    legacy_url: Option<&str>,
+    per_payment_url: Option<&str>,
+) -> Vec<webhook::WebhookDelivery> {
+    let mut urls =
+        webhook::delivery_urls(endpoints, &event.merchant_id, legacy_url, &event.event_type);
+    if let Some(url) = per_payment_url.map(str::trim).filter(|u| !u.is_empty()) {
+        if !urls.iter().any(|existing| existing == url) {
+            urls.push(url.to_string());
+        }
+    }
+    urls.into_iter()
         .map(|url| webhook::WebhookDelivery {
             id: ids::webhook_event_id(),
             event_id: event.id.clone(),
@@ -239,6 +257,10 @@ pub struct AppState {
     /// [`AppState::with_sandbox_mode`], so parallel tests never
     /// mutate process environment.
     pub sandbox_mode: bool,
+    /// Public base URL for absolute checkout links (v0.0.9 Wave A),
+    /// from `PUBLIC_BASE_URL` (e.g. `https://pay.example.com`).
+    /// `None` = checkout URLs stay relative paths.
+    pub public_base_url: Option<String>,
     /// Update-check URL (Challenge Wave 8), threaded through state
     /// like `sandbox_mode` so tests point it at an unroutable local
     /// address instead of mutating the process environment.
@@ -299,6 +321,7 @@ impl AppState {
             settings: Arc::new(RwLock::new(settings::PlatformSettings::default())),
             jwt_secret,
             sandbox_mode: false,
+            public_base_url: None,
             update_url: DEFAULT_UPDATE_URL.to_string(),
             update_cache: Arc::new(RwLock::new(None)),
             db_pool: None,
@@ -321,6 +344,24 @@ impl AppState {
     pub fn with_sandbox_mode(mut self, sandbox_mode: bool) -> Self {
         self.sandbox_mode = sandbox_mode;
         self
+    }
+
+    /// Set the public base URL (v0.0.9 Wave A). Builder-style;
+    /// trailing slashes are trimmed, blank means unset.
+    pub fn with_public_base_url(mut self, base: Option<String>) -> Self {
+        self.public_base_url = base
+            .map(|v| v.trim().trim_end_matches('/').to_string())
+            .filter(|v| !v.is_empty());
+        self
+    }
+
+    /// Absolute checkout URL when a public base is configured,
+    /// else the relative `/checkout/{id}` path.
+    pub fn checkout_url(&self, transaction_id: &str) -> String {
+        match &self.public_base_url {
+            Some(base) => format!("{base}/checkout/{transaction_id}"),
+            None => format!("/checkout/{transaction_id}"),
+        }
     }
 
     /// Set the update-check URL (Challenge Wave 8). Builder-style,
@@ -362,6 +403,7 @@ impl AppState {
             .unwrap_or_else(|| DEFAULT_UPDATE_URL.to_string());
         Self::new(jwt_secret)
             .with_sandbox_mode(crate::seed::sandbox_enabled())
+            .with_public_base_url(std::env::var("PUBLIC_BASE_URL").ok())
             .with_update_url(update_url)
     }
 
@@ -490,7 +532,13 @@ impl AppState {
                 .get(merchant_id)
                 .and_then(|merchant| merchant.webhook_url.as_deref());
             let endpoints: Vec<webhook::WebhookEndpoint> = endpoints.values().cloned().collect();
-            deliveries.extend(fan_out_deliveries(&event, &endpoints, legacy));
+            let per_payment = self.per_payment_webhook_url_try(&event);
+            deliveries.extend(fan_out_deliveries_with_extra(
+                &event,
+                &endpoints,
+                legacy,
+                per_payment.as_deref(),
+            ));
         }
     }
 
@@ -517,7 +565,28 @@ impl AppState {
             .await
             .get(&event.merchant_id)
             .and_then(|merchant| merchant.webhook_url.clone());
-        let new_deliveries = fan_out_deliveries(&event, &endpoints, legacy.as_deref());
+        let per_payment = {
+            let tx_id = event
+                .payload
+                .get("transaction_id")
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
+            match tx_id {
+                Some(id) => self
+                    .transactions
+                    .read()
+                    .await
+                    .get(&id)
+                    .and_then(|tx| tx.webhook_url.clone()),
+                None => None,
+            }
+        };
+        let new_deliveries = fan_out_deliveries_with_extra(
+            &event,
+            &endpoints,
+            legacy.as_deref(),
+            per_payment.as_deref(),
+        );
         if !new_deliveries.is_empty() {
             self.deliveries.write().await.extend(new_deliveries);
         }
@@ -540,13 +609,146 @@ impl AppState {
     /// non-blocking, for the same reason: handlers call it in the
     /// middle of serving a request.
     pub fn registry_for(&self, merchant_id: &str) -> GatewayRegistry {
-        match self.gateway_configs.try_read() {
-            Ok(configs) => match configs.get(merchant_id) {
-                Some(configs) if !configs.is_empty() => GatewayRegistry::from_configs(configs),
-                _ => GatewayRegistry::all_unconfigured(),
-            },
-            Err(_) => GatewayRegistry::all_unconfigured(),
+        // W8-F1 (v0.0.9 Wave A): always start from every gateway
+        // unconfigured, then overlay the merchant's configs. A
+        // merchant with SOME configs previously got a registry
+        // containing only those gateways, so asking for another
+        // known gateway answered "unknown gateway" instead of the
+        // structured gateway_not_configured a config-less merchant
+        // got. Now every known gateway resolves; unconfigured ones
+        // fail initiation with NotConfigured uniformly.
+        let mut registry = GatewayRegistry::all_unconfigured();
+        if let Ok(configs) = self.gateway_configs.try_read() {
+            if let Some(configs) = configs.get(merchant_id) {
+                for gateway in GatewayRegistry::from_configs(configs).into_gateways() {
+                    registry.register(gateway);
+                }
+            }
         }
+        registry
+    }
+
+    /// Per-payment webhook URL for an event, best-effort (sync
+    /// path): look the transaction up by the payload's
+    /// `transaction_id` without blocking.
+    fn per_payment_webhook_url_try(&self, event: &webhook::WebhookEvent) -> Option<String> {
+        let id = event.payload.get("transaction_id")?.as_str()?;
+        self.transactions
+            .try_read()
+            .ok()?
+            .get(id)
+            .and_then(|tx| tx.webhook_url.clone())
+    }
+
+    /// Canonical webhook payload for a transaction (v0.0.9 Wave A):
+    /// base/fee/discount/total, customer name/contact, metadata and
+    /// reference ride on every payment event. `extra` keys merge
+    /// over the base shape (e.g. `via`).
+    pub fn tx_webhook_payload(
+        tx: &transaction::Transaction,
+        extra: serde_json::Value,
+    ) -> serde_json::Value {
+        let mut payload = serde_json::json!({
+            "transaction_id": tx.id,
+            "merchant_id": tx.merchant_id,
+            "gateway": tx.gateway,
+            "amount_minor": tx.effective_base_minor(),
+            "base_amount_minor": tx.effective_base_minor(),
+            "fee_minor": tx.fee_minor,
+            "discount_minor": tx.discount_minor,
+            "total_minor": tx.effective_total_minor(),
+            "currency": tx.amount.currency.code(),
+            "status": tx.status,
+            "customer_name": tx.customer_name,
+            "customer_email": tx.customer_email,
+            "customer_phone": tx.customer_phone,
+            "provider_trx_id": tx.provider_trx_id,
+            "sender_number": tx.sender_number,
+            "reference": tx.reference,
+            "metadata": tx.metadata,
+        });
+        if let (Some(obj), Some(extra)) = (payload.as_object_mut(), extra.as_object()) {
+            for (key, value) in extra {
+                obj.insert(key.clone(), value.clone());
+            }
+        }
+        payload
+    }
+
+    /// Transition a transaction to a terminal failure-class status
+    /// (`Failed`/`Expired`/`Cancelled`) and emit the matching
+    /// `payment.*` webhook. Returns the updated transaction, or
+    /// `None` when the transaction is missing or not in
+    /// Pending/Processing (already terminal/completed: no-op, so
+    /// duplicate provider signals never double-emit).
+    pub async fn transition_payment_terminal(
+        &self,
+        transaction_id: &str,
+        to: transaction::TxStatus,
+        reason: &str,
+    ) -> Option<transaction::Transaction> {
+        use transaction::TxStatus;
+        let event_type = match to {
+            TxStatus::Failed => "payment.failed",
+            TxStatus::Expired => "payment.expired",
+            TxStatus::Cancelled => "payment.cancelled",
+            _ => return None,
+        };
+        let updated = {
+            let mut transactions = self.transactions.write().await;
+            let tx = transactions.get_mut(transaction_id)?;
+            if !matches!(tx.status, TxStatus::Pending | TxStatus::Processing) {
+                return None;
+            }
+            tx.status = to;
+            tx.updated_at = Utc::now();
+            tx.clone()
+        };
+        self.record_webhook_event(webhook::WebhookEvent {
+            id: ids::webhook_event_id(),
+            merchant_id: updated.merchant_id.clone(),
+            event_type: event_type.to_string(),
+            payload: Self::tx_webhook_payload(&updated, serde_json::json!({ "reason": reason })),
+            created_at: Utc::now(),
+        })
+        .await;
+        Some(updated)
+    }
+
+    /// Expiry sweep hook (v0.0.9 Wave A): expire Pending/Processing
+    /// transactions created before `now - ttl_minutes`, emitting
+    /// `payment.expired` for each. Emission point only — the
+    /// scheduler that calls this periodically is another wave.
+    /// Returns the expired transaction ids.
+    pub async fn expire_stale_transactions(
+        &self,
+        now: chrono::DateTime<Utc>,
+        ttl_minutes: i64,
+    ) -> Vec<String> {
+        use transaction::TxStatus;
+        let cutoff = now - chrono::Duration::minutes(ttl_minutes.max(0));
+        let stale: Vec<String> = self
+            .transactions
+            .read()
+            .await
+            .values()
+            .filter(|tx| {
+                matches!(tx.status, TxStatus::Pending | TxStatus::Processing)
+                    && tx.created_at <= cutoff
+            })
+            .map(|tx| tx.id.clone())
+            .collect();
+        let mut expired = Vec::new();
+        for id in stale {
+            if self
+                .transition_payment_terminal(&id, TxStatus::Expired, "checkout_expired")
+                .await
+                .is_some()
+            {
+                expired.push(id);
+            }
+        }
+        expired
     }
 
     /// Seed the administrator account, unless an admin (or a user

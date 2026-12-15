@@ -232,8 +232,13 @@ pub fn verify_signature(secret: &str, payload: &[u8], signature_hex: &str) -> bo
 pub const EVENT_TYPES: &[&str] = &[
     "dispute.closed",
     "dispute.opened",
+    "invoice.paid",
+    "payment.cancelled",
     "payment.completed",
     "payment.created",
+    "payment.expired",
+    "payment.failed",
+    "payment.processing",
     "payment.refunded",
     "refund.failed",
     "refund.succeeded",
@@ -714,8 +719,8 @@ mod tests {
     }
 
     #[test]
-    fn event_types_catalogue_has_twelve_entries_including_disputes() {
-        assert_eq!(EVENT_TYPES.len(), 12);
+    fn event_types_catalogue_has_seventeen_entries_including_disputes() {
+        assert_eq!(EVENT_TYPES.len(), 17);
         assert!(EVENT_TYPES.contains(&"dispute.opened"));
         assert!(EVENT_TYPES.contains(&"dispute.closed"));
     }

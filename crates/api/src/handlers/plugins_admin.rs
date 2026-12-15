@@ -745,17 +745,7 @@ async fn settle_completed(
             state,
             &completed.merchant_id,
             "payment.completed",
-            json!({
-                "transaction_id": completed.id,
-                "merchant_id": completed.merchant_id,
-                "gateway": completed.gateway,
-                "amount_minor": completed.amount.amount_minor,
-                "currency": completed.amount.currency.code(),
-                "status": completed.status,
-                "provider_trx_id": completed.provider_trx_id,
-                "reference": completed.reference,
-                "via": via,
-            }),
+            AppState::tx_webhook_payload(&completed, json!({ "via": via })),
         )
         .await;
         state

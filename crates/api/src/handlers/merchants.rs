@@ -332,6 +332,7 @@ pub fn default_merchant_settings(merchant_id: &str) -> settings::MerchantSetting
         payout_schedule: None,
         payout_day: None,
         webhook_transformer_plugin_id: None,
+        allowed_domains: Vec::new(),
     }
 }
 
@@ -378,6 +379,19 @@ pub async fn update_merchant_settings(
         }
     }
     body.merchant_id = id.clone();
+    // v0.0.9 Wave A: normalise the domain whitelist on save
+    // (lower-case, strip `*.`/trailing dot, dedupe) so stored
+    // entries always match the gate's comparison form.
+    {
+        let mut normalised: Vec<String> = Vec::new();
+        for entry in &body.allowed_domains {
+            let domain = settings::normalize_allowed_domain(entry).map_err(ApiError::BadRequest)?;
+            if !normalised.contains(&domain) {
+                normalised.push(domain);
+            }
+        }
+        body.allowed_domains = normalised;
+    }
     settings::validate_merchant_settings(&body).map_err(|errors| {
         ApiError::BadRequest(format!("invalid merchant settings: {}", errors.join("; ")))
     })?;

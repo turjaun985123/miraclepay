@@ -80,6 +80,7 @@ pub async fn render_metrics(state: &AppState) -> String {
         TxStatus::Refunded,
         TxStatus::PartiallyRefunded,
         TxStatus::Expired,
+        TxStatus::Cancelled,
     ] {
         let count = transactions
             .values()

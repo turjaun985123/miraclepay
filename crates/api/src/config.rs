@@ -50,6 +50,12 @@ pub fn validate_env(get: impl Fn(&str) -> Option<String>, production: bool) -> V
                 .to_string(),
         );
     }
+    if let Some(url) = get("PUBLIC_BASE_URL") {
+        let url = url.trim();
+        if !url.is_empty() && !url.starts_with("http://") && !url.starts_with("https://") {
+            problems.push("PUBLIC_BASE_URL: must start with http:// or https://".to_string());
+        }
+    }
     if let Some(secs) = get("PERSIST_SNAPSHOT_SECS") {
         if secs.parse::<u64>().is_err() {
             problems.push(format!(

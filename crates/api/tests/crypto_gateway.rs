@@ -361,11 +361,14 @@ async fn crypto_full_loop_settles_only_via_merchant_confirm() {
         json!(TX_HASH),
         "the submitted tx hash is the provider reference: {body}"
     );
+    // v0.0.9 Wave A payer-safety: asset rides top-level in the
+    // public view; merchant metadata is not exposed.
     assert_eq!(
-        body["transaction"]["metadata"]["crypto_asset"],
+        body["transaction"]["crypto_asset"],
         json!("btc"),
         "the paid asset is recorded for the merchant: {body}"
     );
+    assert!(body["transaction"].get("metadata").is_none(), "{body}");
 
     // The verify path honestly reports the crypto payment
     // unverified — there is no on-chain check — and settles

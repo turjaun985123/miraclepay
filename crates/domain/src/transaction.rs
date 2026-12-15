@@ -47,6 +47,9 @@ pub enum TxStatus {
     PartiallyRefunded,
     /// The transaction was never completed before its window closed.
     Expired,
+    /// The payer (or merchant) cancelled before completion
+    /// (v0.0.9 Wave A).
+    Cancelled,
 }
 
 impl TxStatus {
@@ -59,7 +62,7 @@ impl TxStatus {
     pub fn is_final(&self) -> bool {
         matches!(
             self,
-            TxStatus::Failed | TxStatus::Refunded | TxStatus::Expired
+            TxStatus::Failed | TxStatus::Refunded | TxStatus::Expired | TxStatus::Cancelled
         )
     }
 
@@ -88,8 +91,11 @@ impl TxStatus {
             (Pending, Processing)
                 | (Pending, Failed)
                 | (Pending, Expired)
+                | (Pending, Cancelled)
                 | (Processing, Completed)
                 | (Processing, Failed)
+                | (Processing, Expired)
+                | (Processing, Cancelled)
                 | (Completed, Refunded)
                 | (Completed, PartiallyRefunded)
                 | (PartiallyRefunded, Refunded)
@@ -123,6 +129,9 @@ pub struct Transaction {
     pub amount: Money,
     /// Current lifecycle status; see [`TxStatus`].
     pub status: TxStatus,
+    /// Name of the paying customer, when known (v0.0.9 Wave A).
+    #[serde(default)]
+    pub customer_name: Option<String>,
     /// Email address of the paying customer, when known.
     pub customer_email: Option<String>,
     /// Phone number of the paying customer, when known.
@@ -138,7 +147,37 @@ pub struct Transaction {
     /// (for example an order number), when supplied.
     pub reference: Option<String>,
     /// Free-form structured data attached to the transaction.
+    /// Caller-supplied on charge/payment creation (v0.0.9 Wave A,
+    /// JSON object, size-capped at the API layer); internal keys
+    /// (e.g. `crypto_asset`) may be added by the platform.
     pub metadata: serde_json::Value,
+    /// Base amount before the per-gateway fee (minor units).
+    /// `amount` is the payable total; for transactions created
+    /// before v0.0.9 this is 0 and `effective_base_minor` falls
+    /// back to `amount`.
+    #[serde(default)]
+    pub base_amount_minor: i64,
+    /// Per-gateway fee added to the payable (minor units).
+    #[serde(default)]
+    pub fee_minor: i64,
+    /// Discount applied (minor units); 0 unless an existing flow
+    /// (e.g. invoices) recorded one.
+    #[serde(default)]
+    pub discount_minor: i64,
+    /// Payable total (minor units) = base + fee - discount.
+    /// Equals `amount.amount_minor` for v0.0.9+ transactions.
+    #[serde(default)]
+    pub total_minor: i64,
+    /// Merchant return URL after checkout completion (v0.0.9).
+    #[serde(default)]
+    pub return_url: Option<String>,
+    /// Merchant cancel URL for the checkout cancel path (v0.0.9).
+    #[serde(default)]
+    pub cancel_url: Option<String>,
+    /// Per-payment webhook URL (v0.0.9): receives this payment's
+    /// events in addition to subscribed endpoints.
+    #[serde(default)]
+    pub webhook_url: Option<String>,
     /// Payer-supplied payment-proof file references (Challenge
     /// Wave 4, additive): slips/screenshots the payer attached via
     /// the public checkout proof endpoint. Empty for transactions
@@ -154,13 +193,32 @@ pub struct Transaction {
     pub updated_at: DateTime<Utc>,
 }
 
+impl Transaction {
+    /// Payable total, falling back to `amount` for pre-v0.0.9 rows.
+    pub fn effective_total_minor(&self) -> i64 {
+        if self.total_minor > 0 {
+            self.total_minor
+        } else {
+            self.amount.amount_minor
+        }
+    }
+    /// Base amount, falling back to total - fee + discount.
+    pub fn effective_base_minor(&self) -> i64 {
+        if self.base_amount_minor > 0 {
+            self.base_amount_minor
+        } else {
+            self.effective_total_minor() - self.fee_minor + self.discount_minor
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::TxStatus;
     use super::TxStatus::*;
 
     /// Every status, for exhaustive matrix-style assertions.
-    const ALL: [TxStatus; 7] = [
+    const ALL: [TxStatus; 8] = [
         Pending,
         Processing,
         Completed,
@@ -168,6 +226,7 @@ mod tests {
         Refunded,
         PartiallyRefunded,
         Expired,
+        Cancelled,
     ];
 
     #[test]
@@ -206,9 +265,12 @@ mod tests {
     }
 
     #[test]
-    fn processing_cannot_go_backwards_expire_or_refund() {
+    fn processing_cannot_go_backwards_or_refund_but_can_expire_or_cancel() {
         assert!(!Processing.can_transition_to(Pending));
-        assert!(!Processing.can_transition_to(Expired));
+        // v0.0.9 Wave A: provider expiry / payer cancel can land
+        // while processing.
+        assert!(Processing.can_transition_to(Expired));
+        assert!(Processing.can_transition_to(Cancelled));
         assert!(!Processing.can_transition_to(Refunded));
         assert!(!Processing.can_transition_to(PartiallyRefunded));
     }

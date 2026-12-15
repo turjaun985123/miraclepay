@@ -79,6 +79,20 @@ import DashboardNav from '../../components/DashboardNav.astro';
         </div>
       </section>
 
+      <section class="card stack" aria-labelledby="whitelist-heading">
+        <h2 id="whitelist-heading" class="u-m0">Allowed domains</h2>
+        <div class="field">
+          <label class="label" for="allowed-domains">Whitelisted domains (one per line)</label>
+          <textarea id="allowed-domains" class="input" rows="4"
+            placeholder="shop.example.com"></textarea>
+          <p class="field-hint">
+            When set, return, cancel and per-payment webhook URLs on new
+            charges must be on one of these domains or a subdomain.
+            Leave empty to allow any domain.
+          </p>
+        </div>
+      </section>
+
       <section class="card stack" aria-labelledby="notifications-heading">
         <h2 id="notifications-heading" class="u-m0">Notifications</h2>
 
@@ -207,6 +221,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
   const brandColorText = $<HTMLInputElement>('brand-color-text');
   const logoUrlInput = $<HTMLInputElement>('logo-url');
   const checkoutMessageInput = $<HTMLTextAreaElement>('checkout-message');
+  const allowedDomainsInput = $<HTMLTextAreaElement>('allowed-domains');
   const notifyPaymentInput = $<HTMLInputElement>('notify-payment');
   const notifyRefundInput = $<HTMLInputElement>('notify-refund');
   const payoutScheduleSelect = $<HTMLSelectElement>('payout-schedule');
@@ -282,6 +297,9 @@ import DashboardNav from '../../components/DashboardNav.astro';
     }
     if (logoUrlInput) logoUrlInput.value = settings.logo_url ?? '';
     if (checkoutMessageInput) checkoutMessageInput.value = settings.checkout_message ?? '';
+    if (allowedDomainsInput) {
+      allowedDomainsInput.value = (settings.allowed_domains ?? []).join('\n');
+    }
     if (notifyPaymentInput) notifyPaymentInput.checked = settings.notify_on_payment !== false;
     if (notifyRefundInput) notifyRefundInput.checked = settings.notify_on_refund !== false;
     if (payoutScheduleSelect) {
@@ -333,6 +351,10 @@ import DashboardNav from '../../components/DashboardNav.astro';
     next.brand_color = emptyToNull(brandColorText?.value ?? '');
     next.logo_url = emptyToNull(logoUrlInput?.value ?? '');
     next.checkout_message = emptyToNull(checkoutMessageInput?.value ?? '');
+    next.allowed_domains = (allowedDomainsInput?.value ?? '')
+      .split(/[\n,]/)
+      .map((entry) => entry.trim().toLowerCase())
+      .filter(Boolean);
     next.notify_on_payment = notifyPaymentInput?.checked ?? true;
     next.notify_on_refund = notifyRefundInput?.checked ?? true;
 

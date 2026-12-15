@@ -112,6 +112,36 @@ pub struct MerchantSettings {
     /// in old persisted records) means no transformation.
     #[serde(default)]
     pub webhook_transformer_plugin_id: Option<String>,
+    /// Domain whitelist (v0.0.9 Wave A): when non-empty, return /
+    /// cancel / per-payment webhook URLs on charge creation must
+    /// be on one of these domains or a subdomain of one. Stored
+    /// normalised (lower-case hostnames, no scheme/port/path).
+    #[serde(default)]
+    pub allowed_domains: Vec<String>,
+}
+
+/// Normalise one allowed-domain entry: trim, lower-case, strip a
+/// leading `*.` and one trailing dot. Rejects schemes/ports/paths.
+pub fn normalize_allowed_domain(raw: &str) -> Result<String, String> {
+    let host = raw.trim().to_ascii_lowercase();
+    let host = host.strip_prefix("*.").unwrap_or(&host);
+    let host = host.strip_suffix('.').unwrap_or(host);
+    crate::merchant::normalize_custom_domain(host).map_err(|_| {
+        format!("allowed_domains entry {raw:?} must be a plain domain (e.g. shop.example.com)")
+    })
+}
+
+/// Whether `host` is allowed by a whitelist: exact match or a
+/// subdomain of an entry. Empty whitelist allows everything
+/// (callers check non-emptiness for the gate itself).
+pub fn domain_allowed(allowed: &[String], host: &str) -> bool {
+    let host = host.trim().to_ascii_lowercase();
+    allowed.iter().any(|entry| {
+        host == *entry
+            || host
+                .strip_suffix(entry.as_str())
+                .is_some_and(|p| p.ends_with('.'))
+    })
 }
 
 impl MerchantSettings {
@@ -218,6 +248,18 @@ pub fn validate_merchant_settings(settings: &MerchantSettings) -> Result<(), Vec
             );
         }
     }
+    if settings.allowed_domains.len() > 50 {
+        errors.push("allowed_domains must contain at most 50 domains".to_string());
+    }
+    for entry in &settings.allowed_domains {
+        if let Err(message) = normalize_allowed_domain(entry) {
+            errors.push(message);
+        } else if normalize_allowed_domain(entry).as_deref() != Ok(entry.as_str()) {
+            errors.push(format!(
+                "allowed_domains entry {entry:?} must be normalised (lower-case hostname)"
+            ));
+        }
+    }
     if errors.is_empty() {
         Ok(())
     } else {
@@ -249,6 +291,7 @@ mod tests {
             payout_schedule: None,
             payout_day: None,
             webhook_transformer_plugin_id: None,
+            allowed_domains: Vec::new(),
         }
     }
 
@@ -412,6 +455,7 @@ mod branding_tests {
             payout_schedule: None,
             payout_day: None,
             webhook_transformer_plugin_id: None,
+            allowed_domains: Vec::new(),
         }
     }
 
