@@ -1,7 +1,7 @@
 ---
 // MiraclePay v0.0.1 — Dashboard: Gateways (clean-room, original).
 //
-// Lists every gateway the platform supports (all twenty-four) as a grid
+// Lists every gateway the platform supports (all twenty-nine) as a grid
 // of cards showing the display name, a country badge and whether the
 // current merchant has configured that gateway. Clicking a card opens
 // the configuration form below the grid: merchant number (or UPI VPA),
@@ -148,6 +148,25 @@ import DashboardNav from "../../components/DashboardNav.astro";
           </div>
         </div>
 
+        <div class="field">
+          <label class="label" for="gw-fee-fixed">Gateway fee — fixed (minor units)</label>
+          <input class="input" id="gw-fee-fixed" type="number" min="0" step="1" inputmode="numeric" placeholder="e.g. 500 = 5.00" />
+          <p class="field-hint">Added to what the payer pays. Leave blank for no fixed fee.</p>
+        </div>
+        <div class="field">
+          <label class="label" for="gw-fee-percent">Gateway fee — percent (basis points)</label>
+          <input class="input" id="gw-fee-percent" type="number" min="0" max="10000" step="1" inputmode="numeric" placeholder="e.g. 150 = 1.5%" />
+          <p class="field-hint">Percentage of the base amount, added to the payable. 100 bps = 1%.</p>
+        </div>
+        <div class="field">
+          <label class="label" for="gw-min-amount">Minimum amount (minor units)</label>
+          <input class="input" id="gw-min-amount" type="number" min="0" step="1" inputmode="numeric" placeholder="Leave blank for no minimum" />
+        </div>
+        <div class="field">
+          <label class="label" for="gw-max-amount">Maximum amount (minor units)</label>
+          <input class="input" id="gw-max-amount" type="number" min="1" step="1" inputmode="numeric" placeholder="Leave blank for no maximum" />
+        </div>
+
         <div class="field check-row">
           <label class="check">
             <input id="gw-sandbox" name="sandbox" type="checkbox" />
@@ -287,6 +306,10 @@ import DashboardNav from "../../components/DashboardNav.astro";
     extra?: unknown;
     sandbox?: boolean;
     enabled?: boolean;
+    fee_fixed_minor?: number | null;
+    fee_percent_bps?: number | null;
+    min_amount_minor?: number | null;
+    max_amount_minor?: number | null;
     configured?: boolean;
     [key: string]: unknown;
   }
@@ -339,6 +362,10 @@ import DashboardNav from "../../components/DashboardNav.astro";
   const usdtAddressInput = document.getElementById(
     "gw-usdt-address",
   ) as HTMLInputElement | null;
+  const feeFixedInput = document.getElementById("gw-fee-fixed") as HTMLInputElement | null;
+  const feePercentInput = document.getElementById("gw-fee-percent") as HTMLInputElement | null;
+  const minAmountInput = document.getElementById("gw-min-amount") as HTMLInputElement | null;
+  const maxAmountInput = document.getElementById("gw-max-amount") as HTMLInputElement | null;
   const sandboxInput = document.getElementById(
     "gw-sandbox",
   ) as HTMLInputElement | null;
@@ -623,6 +650,13 @@ import DashboardNav from "../../components/DashboardNav.astro";
       if (usdtAddressInput) usdtAddressInput.value = addresses.usdt ?? "";
     }
 
+    const setNum = (input: HTMLInputElement | null, value: number | null | undefined) => {
+      if (input) input.value = value === null || value === undefined ? "" : String(value);
+    };
+    setNum(feeFixedInput, view?.fee_fixed_minor);
+    setNum(feePercentInput, view?.fee_percent_bps);
+    setNum(minAmountInput, view?.min_amount_minor);
+    setNum(maxAmountInput, view?.max_amount_minor);
     if (sandboxInput) sandboxInput.checked = view?.sandbox ?? false;
     if (enabledInput) enabledInput.checked = view?.enabled ?? true;
 
@@ -731,6 +765,13 @@ import DashboardNav from "../../components/DashboardNav.astro";
     }
   }
 
+  function parseOptionalInt(input: HTMLInputElement | null): number | null {
+    const raw = input?.value.trim() ?? "";
+    if (!raw) return null;
+    const value = Number(raw);
+    return Number.isFinite(value) ? Math.trunc(value) : null;
+  }
+
   formEl?.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (!merchantId || !selectedGateway) return;
@@ -748,6 +789,10 @@ import DashboardNav from "../../components/DashboardNav.astro";
       api_secret: secretValue ? secretValue : null,
       sandbox: sandboxInput?.checked ?? false,
       enabled: enabledInput?.checked ?? false,
+      fee_fixed_minor: parseOptionalInt(feeFixedInput),
+      fee_percent_bps: parseOptionalInt(feePercentInput),
+      min_amount_minor: parseOptionalInt(minAmountInput),
+      max_amount_minor: parseOptionalInt(maxAmountInput),
       extra:
         selectedGateway === "manual"
           ? extraInput?.value.trim() || null

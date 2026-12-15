@@ -115,6 +115,7 @@ async fn snapshot_hydrate_round_trip_against_real_postgres() {
                 suspended: false,
                 totp_secret: None,
                 totp_enabled: false,
+                totp_recovery_hashes: Vec::new(),
                 created_at: chrono::Utc::now(),
             },
         );

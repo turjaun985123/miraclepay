@@ -320,6 +320,16 @@ export interface CheckoutDetails {
   crypto_asset?: string | null;
   /** Receiving address of the selected crypto asset ONLY. */
   crypto_address?: string | null;
+  /** Fee breakdown (v0.0.9): amount_minor/total is payable. */
+  base_amount_minor?: number;
+  fee_minor?: number;
+  discount_minor?: number;
+  total_minor?: number;
+  has_return_url?: boolean;
+  has_cancel_url?: boolean;
+  /** Signed merchant redirect for the current terminal state. */
+  return_redirect_url?: string | null;
+  cancel_redirect_url?: string | null;
   [key: string]: unknown;
 }
 
@@ -520,11 +530,12 @@ export async function login(
   email: string,
   password: string,
   totpCode?: string,
+  recoveryCode?: string,
 ): Promise<AuthResponse> {
   const result = await apiFetch<AuthResponse>('/api/v1/auth/login', {
     method: 'POST',
     auth: false,
-    body: jsonBody({ email, password, totp_code: totpCode }),
+    body: jsonBody({ email, password, totp_code: totpCode, recovery_code: recoveryCode }),
   });
   // Store the pair centrally (Wave 25); pages may still call
   // setToken themselves — it writes the same value.
@@ -620,6 +631,8 @@ export interface MerchantSettings {
   payout_schedule?: string | null;
   /** Day for weekly (1..=7) or monthly (1..=28) payout schedules. */
   payout_day?: number | null;
+  /** Domain whitelist for return/cancel/webhook URLs (v0.0.9). */
+  allowed_domains?: string[];
   [key: string]: unknown;
 }
 
@@ -698,8 +711,11 @@ export function totpSetup(): Promise<{ secret: string; otpauth_uri: string; enab
   return apiFetch('/api/v1/auth/2fa/setup', { method: 'POST', body: jsonBody({}) });
 }
 
-/** Enable TOTP by proving possession with a current code. */
-export function totpEnable(code: string): Promise<{ enabled: boolean }> {
+/** Enable TOTP by proving possession with a current code.
+ * Returns the one-time recovery codes (shown once, v0.0.9 Wave B). */
+export function totpEnable(
+  code: string,
+): Promise<{ enabled: boolean; recovery_codes?: string[] }> {
   return apiFetch('/api/v1/auth/2fa/enable', { method: 'POST', body: jsonBody({ code }) });
 }
 
@@ -787,6 +803,17 @@ export function submitCheckout(
  *  screenshot; the platform stores the reference, not the bytes.
  *  Public, like the other checkout calls; the transaction must
  *  still be pending or processing. */
+/** Cancel a pending/processing checkout (v0.0.9 Wave A). */
+export function cancelCheckout(
+  id: string,
+): Promise<{ status: string; cancel_redirect_url?: string | null }> {
+  return apiFetch(`/api/v1/checkout/${encodeURIComponent(id)}/cancel`, {
+    method: 'POST',
+    auth: false,
+    body: jsonBody({}),
+  });
+}
+
 export function submitProof(
   id: string,
   data: { name: string; url: string },

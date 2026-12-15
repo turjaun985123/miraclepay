@@ -130,14 +130,8 @@ pub async fn owned_merchant_ids(
     state: &AppState,
     auth: &AuthUser,
 ) -> std::collections::HashSet<String> {
-    state
-        .merchants
-        .read()
-        .await
-        .values()
-        .filter(|merchant| merchant.owner_user_id == auth.user_id)
-        .map(|merchant| merchant.id.clone())
-        .collect()
+    // v0.0.9 Wave B: owned + active team memberships (viewer+).
+    crate::access::accessible_merchant_ids(state, auth, crate::access::VIEWER).await
 }
 
 /// Whether the caller may access a record owned by `merchant_id`,
@@ -410,6 +404,9 @@ pub async fn create_refund(
         tx.clone()
     };
 
+    // Refunds are operate-level: viewers are read-only.
+    crate::access::require_access(&state, &auth, &tx.merchant_id, crate::access::STAFF).await?;
+
     if !matches!(tx.status, TxStatus::Completed | TxStatus::PartiallyRefunded) {
         return Err(ApiError::Conflict(format!(
             "transaction {tx_id} is not refundable in its current state"
@@ -549,6 +546,10 @@ pub async fn create_refund(
         state.record_webhook_event(event).await;
     }
 
+    if refund.status == RefundStatus::Succeeded {
+        crate::notify::queue_refund_succeeded(&state, &refund).await;
+    }
+
     let mut response = serde_json::to_value(&refund)
         .map_err(|error| ApiError::Internal(format!("serialising refund: {error}")))?;
     if manual_processing {
@@ -645,6 +646,17 @@ pub async fn settle_refund(
         }
     };
 
+    // Operate-level gate before any mutation (viewers read-only).
+    {
+        let merchant_id = state
+            .refunds
+            .read()
+            .await
+            .get(&id)
+            .map(|r| r.merchant_id.clone())
+            .ok_or_else(|| ApiError::NotFound(format!("refund {id} not found")))?;
+        crate::access::require_access(&state, &auth, &merchant_id, crate::access::STAFF).await?;
+    }
     let refund = {
         let mut refunds = state.refunds.write().await;
         let refund = refunds
@@ -702,6 +714,10 @@ pub async fn settle_refund(
         state.record_webhook_event(event).await;
     }
 
+    if outcome == RefundStatus::Succeeded {
+        crate::notify::queue_refund_succeeded(&state, &refund).await;
+    }
+
     Ok(Json(json!({
         "id": refund.id,
         "status": refund.status,
@@ -756,12 +772,20 @@ mod search_filter_tests {
             gateway: "bkash".to_string(),
             amount: Money::new(10_000, Currency::BDT),
             status: TxStatus::Completed,
+            customer_name: None,
             customer_email: Some("Ayesha@Example.com".to_string()),
             customer_phone: Some("01712345678".to_string()),
             provider_trx_id: Some("9HX7K2LMNP".to_string()),
             sender_number: None,
             reference: Some("order-42".to_string()),
             metadata: serde_json::Value::Null,
+            base_amount_minor: 0,
+            fee_minor: 0,
+            discount_minor: 0,
+            total_minor: 0,
+            return_url: None,
+            cancel_url: None,
+            webhook_url: None,
             proof_files: Vec::new(),
             proof_submitted_at: None,
             created_at: at,

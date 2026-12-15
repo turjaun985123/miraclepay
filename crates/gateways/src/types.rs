@@ -51,6 +51,14 @@ pub enum GatewayId {
     BracBank,
     /// Agrani Bank bank transfer (Bangladesh).
     Agrani,
+    /// Bank Asia bank transfer (Bangladesh).
+    BankAsia,
+    /// Eastern Bank (EBL) bank transfer (Bangladesh).
+    Ebl,
+    /// Standard Chartered bank transfer (Bangladesh).
+    StandardChartered,
+    /// City Bank bank transfer (Bangladesh).
+    CityBank,
     /// SSLCommerz hosted card/wallet aggregator (Bangladesh).
     Sslcommerz,
     /// aamarPay hosted card/wallet aggregator (Bangladesh).
@@ -71,6 +79,12 @@ pub enum GatewayId {
     Stripe,
     /// PayPal payments (global).
     Paypal,
+    /// Binance Pay hosted crypto checkout (global): the payer is
+    /// redirected to Binance's hosted page; completion is proven
+    /// by the signed Binance Pay webhook / order query, never
+    /// assumed. Distinct from [`GatewayId::Crypto`], the manual
+    /// merchant-confirmed address rail.
+    BinancePay,
     /// Manual crypto payment (global): the customer sends BTC /
     /// USDT to the merchant's per-asset receiving address and a
     /// human confirms receipt — no on-chain verification.
@@ -101,6 +115,10 @@ impl GatewayId {
             GatewayId::DbblBank => "dbblbank",
             GatewayId::BracBank => "bracbank",
             GatewayId::Agrani => "agrani",
+            GatewayId::BankAsia => "bankasia",
+            GatewayId::Ebl => "ebl",
+            GatewayId::StandardChartered => "standardchartered",
+            GatewayId::CityBank => "citybank",
             GatewayId::Sslcommerz => "sslcommerz",
             GatewayId::Aamarpay => "aamarpay",
             GatewayId::Upi => "upi",
@@ -111,6 +129,7 @@ impl GatewayId {
             GatewayId::Jazzcash => "jazzcash",
             GatewayId::Stripe => "stripe",
             GatewayId::Paypal => "paypal",
+            GatewayId::BinancePay => "binancepay",
             GatewayId::Crypto => "crypto",
             GatewayId::Manual => "manual",
         }
@@ -132,6 +151,10 @@ impl GatewayId {
             GatewayId::DbblBank => "DBBL Bank",
             GatewayId::BracBank => "BRAC Bank",
             GatewayId::Agrani => "Agrani Bank",
+            GatewayId::BankAsia => "Bank Asia",
+            GatewayId::Ebl => "EBL",
+            GatewayId::StandardChartered => "Standard Chartered",
+            GatewayId::CityBank => "City Bank",
             GatewayId::Sslcommerz => "SSLCommerz",
             GatewayId::Aamarpay => "aamarPay",
             GatewayId::Upi => "UPI",
@@ -142,6 +165,7 @@ impl GatewayId {
             GatewayId::Jazzcash => "JazzCash",
             GatewayId::Stripe => "Stripe",
             GatewayId::Paypal => "PayPal",
+            GatewayId::BinancePay => "Binance Pay",
             GatewayId::Crypto => "Crypto",
             GatewayId::Manual => "Manual",
         }
@@ -165,13 +189,19 @@ impl GatewayId {
             | GatewayId::DbblBank
             | GatewayId::BracBank
             | GatewayId::Agrani
+            | GatewayId::BankAsia
+            | GatewayId::Ebl
+            | GatewayId::StandardChartered
+            | GatewayId::CityBank
             | GatewayId::Sslcommerz
             | GatewayId::Aamarpay => "BD",
             GatewayId::Upi | GatewayId::Paytm | GatewayId::Phonepe | GatewayId::Razorpay => "IN",
             GatewayId::Easypaisa | GatewayId::Jazzcash => "PK",
-            GatewayId::Stripe | GatewayId::Paypal | GatewayId::Crypto | GatewayId::Manual => {
-                "GLOBAL"
-            }
+            GatewayId::Stripe
+            | GatewayId::Paypal
+            | GatewayId::BinancePay
+            | GatewayId::Crypto
+            | GatewayId::Manual => "GLOBAL",
         }
     }
 
@@ -202,6 +232,12 @@ impl GatewayId {
             "dbblbank" | "dbbl_bank" | "dbbl-bank" => Some(GatewayId::DbblBank),
             "bracbank" | "brac_bank" | "brac-bank" => Some(GatewayId::BracBank),
             "agrani" => Some(GatewayId::Agrani),
+            "bankasia" | "bank_asia" | "bank-asia" => Some(GatewayId::BankAsia),
+            "ebl" | "easternbank" | "eastern_bank" | "eastern-bank" => Some(GatewayId::Ebl),
+            "standardchartered" | "standard_chartered" | "standard-chartered" | "scb" => {
+                Some(GatewayId::StandardChartered)
+            }
+            "citybank" | "city_bank" | "city-bank" => Some(GatewayId::CityBank),
             "sslcommerz" => Some(GatewayId::Sslcommerz),
             "aamarpay" | "aamar_pay" | "aamar-pay" => Some(GatewayId::Aamarpay),
             "upi" => Some(GatewayId::Upi),
@@ -212,6 +248,7 @@ impl GatewayId {
             "jazzcash" => Some(GatewayId::Jazzcash),
             "stripe" => Some(GatewayId::Stripe),
             "paypal" => Some(GatewayId::Paypal),
+            "binancepay" | "binance_pay" | "binance-pay" | "binance" => Some(GatewayId::BinancePay),
             "crypto" | "cryptocurrency" => Some(GatewayId::Crypto),
             "manual" => Some(GatewayId::Manual),
             _ => None,
@@ -233,6 +270,10 @@ impl GatewayId {
             GatewayId::DbblBank,
             GatewayId::BracBank,
             GatewayId::Agrani,
+            GatewayId::BankAsia,
+            GatewayId::Ebl,
+            GatewayId::StandardChartered,
+            GatewayId::CityBank,
             GatewayId::Sslcommerz,
             GatewayId::Aamarpay,
             GatewayId::Upi,
@@ -243,6 +284,7 @@ impl GatewayId {
             GatewayId::Jazzcash,
             GatewayId::Stripe,
             GatewayId::Paypal,
+            GatewayId::BinancePay,
             GatewayId::Crypto,
             GatewayId::Manual,
         ]
@@ -283,6 +325,58 @@ pub struct GatewayConfig {
     /// gateway must not be offered at checkout or used for new
     /// payments.
     pub enabled: bool,
+    /// v0.0.9 Wave A: fixed per-gateway charge added to the payer's
+    /// payable amount, in minor units. `None`/absent = no fixed fee.
+    #[serde(default)]
+    pub fee_fixed_minor: Option<i64>,
+    /// v0.0.9 Wave A: percentage per-gateway charge in basis points
+    /// of the base amount (100 bps = 1%), added to the payable.
+    /// `None`/absent = no percentage fee.
+    #[serde(default)]
+    pub fee_percent_bps: Option<u32>,
+    /// v0.0.9 Wave A: minimum base amount (minor units) this
+    /// gateway accepts; `None` = no minimum.
+    #[serde(default)]
+    pub min_amount_minor: Option<i64>,
+    /// v0.0.9 Wave A: maximum base amount (minor units) this
+    /// gateway accepts; `None` = no maximum.
+    #[serde(default)]
+    pub max_amount_minor: Option<i64>,
+}
+
+impl GatewayConfig {
+    /// Per-gateway fee for a base amount: fixed + percentage of
+    /// base. Integer math only; the percentage part rounds half-up
+    /// to the nearest minor unit: `(base * bps + 5000) / 10000`
+    /// computed in i128 so large amounts cannot overflow.
+    pub fn fee_for(&self, base_minor: i64) -> i64 {
+        let fixed = self.fee_fixed_minor.unwrap_or(0).max(0);
+        let bps = i128::from(self.fee_percent_bps.unwrap_or(0));
+        let percent = ((i128::from(base_minor.max(0)) * bps) + 5_000) / 10_000;
+        fixed.saturating_add(i64::try_from(percent).unwrap_or(i64::MAX))
+    }
+
+    /// Validate fee/limit fields. Returns a human message on error.
+    pub fn validate_fee_limits(&self) -> Result<(), String> {
+        if self.fee_fixed_minor.is_some_and(|v| v < 0) {
+            return Err("fee_fixed_minor must not be negative".to_string());
+        }
+        if self.fee_percent_bps.is_some_and(|v| v > 10_000) {
+            return Err("fee_percent_bps must be at most 10000 (100%)".to_string());
+        }
+        if self.min_amount_minor.is_some_and(|v| v < 0) {
+            return Err("min_amount_minor must not be negative".to_string());
+        }
+        if self.max_amount_minor.is_some_and(|v| v <= 0) {
+            return Err("max_amount_minor must be greater than zero".to_string());
+        }
+        if let (Some(min), Some(max)) = (self.min_amount_minor, self.max_amount_minor) {
+            if min > max {
+                return Err("min_amount_minor must not exceed max_amount_minor".to_string());
+            }
+        }
+        Ok(())
+    }
 }
 
 /// A request to start a payment through a gateway.
@@ -431,7 +525,7 @@ mod tests {
     #[test]
     fn gateway_id_all_covers_every_variant_once() {
         let all = GatewayId::all();
-        assert_eq!(all.len(), 24);
+        assert_eq!(all.len(), 29);
         assert_eq!(all.first(), Some(&GatewayId::Bkash));
         assert_eq!(all.last(), Some(&GatewayId::Manual));
         // No duplicates: every entry roundtrips to a distinct as_str.
@@ -464,6 +558,34 @@ mod tests {
         // Bare "dbbl" must NOT resolve to the bank gateway: it is
         // the Rocket SMS sender alias (see sms_verify).
         assert_eq!(GatewayId::from_str("dbbl"), None);
+    }
+
+    #[test]
+    fn gateway_id_wave_c_additions() {
+        // v0.0.9 Wave C: four manual BD banks + Binance Pay.
+        assert_eq!(GatewayId::BankAsia.as_str(), "bankasia");
+        assert_eq!(GatewayId::BankAsia.display_name(), "Bank Asia");
+        assert_eq!(GatewayId::from_str("bank-asia"), Some(GatewayId::BankAsia));
+        assert_eq!(GatewayId::Ebl.as_str(), "ebl");
+        assert_eq!(GatewayId::Ebl.display_name(), "EBL");
+        assert_eq!(GatewayId::from_str("eastern-bank"), Some(GatewayId::Ebl));
+        assert_eq!(GatewayId::StandardChartered.as_str(), "standardchartered");
+        assert_eq!(
+            GatewayId::StandardChartered.display_name(),
+            "Standard Chartered"
+        );
+        assert_eq!(
+            GatewayId::from_str("scb"),
+            Some(GatewayId::StandardChartered)
+        );
+        assert_eq!(GatewayId::CityBank.as_str(), "citybank");
+        assert_eq!(GatewayId::CityBank.display_name(), "City Bank");
+        assert_eq!(GatewayId::from_str("city_bank"), Some(GatewayId::CityBank));
+        assert_eq!(GatewayId::BinancePay.as_str(), "binancepay");
+        assert_eq!(GatewayId::BinancePay.display_name(), "Binance Pay");
+        assert_eq!(GatewayId::from_str("binance"), Some(GatewayId::BinancePay));
+        // Binance Pay is not the manual crypto rail.
+        assert_ne!(GatewayId::BinancePay, GatewayId::Crypto);
     }
 
     #[test]
@@ -502,6 +624,10 @@ mod tests {
             GatewayId::DbblBank,
             GatewayId::BracBank,
             GatewayId::Agrani,
+            GatewayId::BankAsia,
+            GatewayId::Ebl,
+            GatewayId::StandardChartered,
+            GatewayId::CityBank,
             GatewayId::Sslcommerz,
             GatewayId::Aamarpay,
         ] {
@@ -521,6 +647,7 @@ mod tests {
         for gateway in [
             GatewayId::Stripe,
             GatewayId::Paypal,
+            GatewayId::BinancePay,
             GatewayId::Crypto,
             GatewayId::Manual,
         ] {
@@ -537,5 +664,30 @@ mod tests {
                 gateway.country()
             );
         }
+    }
+    #[test]
+    fn gateway_fee_fixed_plus_percent_half_up() {
+        let mut config = GatewayConfig {
+            gateway: GatewayId::Bkash,
+            merchant_number: None,
+            api_key: None,
+            api_secret: None,
+            extra: serde_json::Value::Null,
+            sandbox: false,
+            enabled: true,
+            fee_fixed_minor: Some(500),
+            fee_percent_bps: Some(150),
+            min_amount_minor: None,
+            max_amount_minor: None,
+        };
+        assert_eq!(config.fee_for(10_000), 650);
+        // 1.5% of 333 = 4.995 -> 5 (half-up).
+        config.fee_fixed_minor = None;
+        assert_eq!(config.fee_for(333), 5);
+        config.fee_percent_bps = None;
+        assert_eq!(config.fee_for(10_000), 0);
+        config.min_amount_minor = Some(200);
+        config.max_amount_minor = Some(100);
+        assert!(config.validate_fee_limits().is_err());
     }
 }

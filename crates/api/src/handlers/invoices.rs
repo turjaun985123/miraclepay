@@ -15,6 +15,15 @@
 //!   marking the invoice paid.
 //! - `POST /invoices/{id}/cancel` — cancel an invoice that has not been
 //!   paid.
+//! - `GET /invoices/public/{token}` — **public** (v0.0.9 Wave C):
+//!   payer-safe view of the invoice behind its tokenised pay link.
+//! - `POST /invoices/public/{token}/pay` — **public**: pay through
+//!   the pay link (same semantics as `POST /invoices/{id}/pay`).
+//!
+//! Every invoice carries an unguessable `pay_token` minted at
+//! creation; the send email and the PDF embed the absolute public
+//! pay URL built from it, so a customer can pay without an
+//! account and without knowing the invoice id.
 //!
 //! All amounts are integer minor units. An invoice's total is never
 //! stored as a separate field: it is always derived from the line
@@ -29,9 +38,9 @@ use chrono::{Duration, Utc};
 use serde::{Deserialize, Serialize};
 
 use miraclepay_domain::ids::{invoice_id, new_id, transaction_id};
-use miraclepay_domain::invoice::{Invoice, InvoiceItem, InvoiceStatus};
+use miraclepay_domain::invoice::{new_pay_token, Invoice, InvoiceItem, InvoiceStatus};
 use miraclepay_domain::money::Currency;
-use miraclepay_domain::notification::{invoice_sent_body, Notification, NotificationChannel};
+use miraclepay_domain::notification::{invoice_pay_link_body, Notification, NotificationChannel};
 use miraclepay_domain::transaction::{Transaction, TxStatus};
 
 use axum::http::HeaderMap;
@@ -73,15 +82,6 @@ async fn resolve_invoice_caller(
         }
         Err(other) => Err(other),
     }
-}
-
-/// Whether `auth` owns `merchant_id`: through the merchant's
-/// `owner_user_id` (JWT users) or through the merchant scope of an
-/// API key (Challenge Wave 6 — a key's `AuthUser` carries the key's
-/// merchant id, not the owner's user id).
-fn caller_owns(auth: &AuthUser, merchant: &miraclepay_domain::merchant::Merchant) -> bool {
-    merchant.owner_user_id == auth.user_id
-        || auth.merchant_id.as_deref() == Some(merchant.id.as_str())
 }
 
 // ---------------------------------------------------------------------------
@@ -153,6 +153,12 @@ pub struct InvoiceView {
     pub total_minor: i64,
     /// Grand total payable, formatted for display, e.g. `"BDT 2,300.00"`.
     pub total_display: String,
+    /// Platform-relative public pay-link path for this invoice
+    /// (v0.0.9 Wave C), e.g.
+    /// `"/api/v1/invoices/public/invpay_…"`. `None` only for a
+    /// pre-Wave-C record whose token has not been backfilled yet
+    /// (the send path backfills it).
+    pub pay_url_path: Option<String>,
 }
 
 impl From<&Invoice> for InvoiceView {
@@ -163,6 +169,7 @@ impl From<&Invoice> for InvoiceView {
             tax_minor: invoice.tax_minor(),
             total_minor: invoice.total_minor(),
             total_display: invoice.total().format_display(),
+            pay_url_path: pay_url_path(invoice),
         }
     }
 }
@@ -211,11 +218,22 @@ async fn ensure_merchant_owned(
     auth: &AuthUser,
     merchant_id: &str,
 ) -> Result<(), ApiError> {
-    let merchants = state.merchants.read().await;
-    let merchant = merchants
-        .get(merchant_id)
-        .ok_or_else(|| ApiError::NotFound(format!("merchant not found: {merchant_id}")))?;
-    if !caller_owns(auth, merchant) {
+    ensure_merchant_access(state, auth, merchant_id, crate::access::VIEWER).await
+}
+
+/// v0.0.9 Wave B: viewer reads invoices, staff creates/sends/cancels.
+async fn ensure_merchant_access(
+    state: &AppState,
+    auth: &AuthUser,
+    merchant_id: &str,
+    min: u8,
+) -> Result<(), ApiError> {
+    if !state.merchants.read().await.contains_key(merchant_id) {
+        return Err(ApiError::NotFound(format!(
+            "merchant not found: {merchant_id}"
+        )));
+    }
+    if !crate::access::has_access(state, auth, merchant_id, min).await {
         return Err(ApiError::Forbidden(
             "merchant does not belong to the authenticated user".to_string(),
         ));
@@ -225,11 +243,7 @@ async fn ensure_merchant_owned(
 
 /// Whether `merchant_id` names a merchant owned by `auth`.
 async fn merchant_is_owned(state: &AppState, auth: &AuthUser, merchant_id: &str) -> bool {
-    let merchants = state.merchants.read().await;
-    merchants
-        .get(merchant_id)
-        .map(|merchant| caller_owns(auth, merchant))
-        .unwrap_or(false)
+    crate::access::has_access(state, auth, merchant_id, crate::access::VIEWER).await
 }
 
 /// Fetch the invoice `id` and check that it belongs to one of the
@@ -256,6 +270,22 @@ async fn load_owned_invoice(
     Ok(invoice)
 }
 
+/// Like [`load_owned_invoice`] but operate-level (staff+):
+/// sending/cancelling an invoice is a write, viewers are read-only.
+async fn load_invoice_for_write(
+    state: &AppState,
+    auth: &AuthUser,
+    id: &str,
+) -> Result<Invoice, ApiError> {
+    let invoice = load_owned_invoice(state, auth, id).await?;
+    if !crate::access::has_access(state, auth, &invoice.merchant_id, crate::access::STAFF).await {
+        return Err(ApiError::Forbidden(
+            "viewers cannot modify invoices".to_string(),
+        ));
+    }
+    Ok(invoice)
+}
+
 /// Short, human-facing suffix for an invoice number: the last eight
 /// characters of the generated id, upper-cased.
 fn short_suffix(id: &str) -> String {
@@ -268,6 +298,72 @@ fn short_suffix(id: &str) -> String {
         .rev()
         .collect();
     tail.to_ascii_uppercase()
+}
+
+/// Platform-relative public pay-link path for `invoice`, when it
+/// carries a pay token.
+fn pay_url_path(invoice: &Invoice) -> Option<String> {
+    if invoice.pay_token.trim().is_empty() {
+        None
+    } else {
+        Some(format!("/api/v1/invoices/public/{}", invoice.pay_token))
+    }
+}
+
+/// Absolute public pay URL for `invoice`, built from the request's
+/// `Host` header (and `x-forwarded-proto` when a proxy supplies
+/// it) — the same origin rule as the payment-link QR URL.
+fn pay_url_from_headers(headers: &HeaderMap, invoice: &Invoice) -> Option<String> {
+    let path = pay_url_path(invoice)?;
+    let host = headers
+        .get(axum::http::header::HOST)
+        .and_then(|value| value.to_str().ok())
+        .filter(|host| !host.trim().is_empty())
+        .unwrap_or("localhost:8080");
+    let scheme = headers
+        .get("x-forwarded-proto")
+        .and_then(|value| value.to_str().ok())
+        .map(|proto| proto.split(',').next().unwrap_or("http").trim())
+        .filter(|proto| *proto == "http" || *proto == "https")
+        .unwrap_or("http");
+    Some(format!("{scheme}://{host}{path}"))
+}
+
+/// Payer-safe public view of an invoice behind its pay link
+/// (v0.0.9 Wave C). Deliberately omits internal fields (invoice
+/// id, merchant id, customer email, pay token itself): the payer
+/// needs the number, who they are paying, the line items and the
+/// total — nothing that helps probe other invoices.
+#[derive(Debug, Clone, Serialize)]
+pub struct PublicInvoiceView {
+    /// Merchant-facing invoice number.
+    pub number: String,
+    /// Trading name of the merchant being paid.
+    pub merchant_name: String,
+    /// Name of the customer being billed.
+    pub customer_name: String,
+    /// Line items making up the invoice.
+    pub items: Vec<InvoiceItem>,
+    /// ISO 4217 currency code.
+    pub currency: String,
+    /// Lifecycle status (`sent`, `paid`, …).
+    pub status: InvoiceStatus,
+    /// Whether the invoice can be paid right now.
+    pub payable: bool,
+    /// When payment is due, if a due date was set.
+    pub due_at: Option<chrono::DateTime<Utc>>,
+    /// Sum of the line items, in minor units.
+    pub subtotal_minor: i64,
+    /// Tax owed, in minor units.
+    pub tax_minor: i64,
+    /// Grand total payable, in minor units.
+    pub total_minor: i64,
+    /// Grand total payable, formatted for display.
+    pub total_display: String,
+    /// Gateway ids the payer may choose from (the merchant's
+    /// configured gateways, else every supported gateway). Ids
+    /// only — never credentials or config values.
+    pub gateways: Vec<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -287,7 +383,7 @@ pub async fn create_invoice(
     ApiJson(req): ApiJson<CreateInvoiceRequest>,
 ) -> Result<Response, ApiError> {
     let auth = resolve_invoice_caller(&state, auth, &headers, true).await?;
-    ensure_merchant_owned(&state, &auth, &req.merchant_id).await?;
+    ensure_merchant_access(&state, &auth, &req.merchant_id, crate::access::STAFF).await?;
 
     if req.customer_name.trim().is_empty() {
         return Err(ApiError::BadRequest(
@@ -329,6 +425,7 @@ pub async fn create_invoice(
         status: InvoiceStatus::Draft,
         due_at: req.due_days.map(|days| now + Duration::days(days)),
         paid_transaction_id: None,
+        pay_token: new_pay_token(),
         created_at: now,
     };
 
@@ -364,14 +461,11 @@ pub async fn list_invoices(
 
     // Snapshot the caller's merchant ids first, so no lock is held
     // while the invoice map is scanned.
-    let owned_merchant_ids: Vec<String> = {
-        let merchants = state.merchants.read().await;
-        merchants
-            .values()
-            .filter(|merchant| caller_owns(&auth, merchant))
-            .map(|merchant| merchant.id.clone())
-            .collect()
-    };
+    let owned_merchant_ids: Vec<String> =
+        crate::access::accessible_merchant_ids(&state, &auth, crate::access::VIEWER)
+            .await
+            .into_iter()
+            .collect();
 
     let invoices = state.invoices.read().await;
     let mut views: Vec<InvoiceView> = invoices
@@ -414,7 +508,13 @@ pub async fn get_invoice_pdf(
 ) -> Result<Response, ApiError> {
     let auth = resolve_invoice_caller(&state, auth, &headers, false).await?;
     let invoice = load_owned_invoice(&state, &auth, &id).await?;
-    let pdf = miraclepay_domain::invoice_pdf::render_invoice_pdf(&invoice);
+    // v0.0.9 Wave C: the PDF carries the tokenised pay link, so a
+    // forwarded printout still has a way to pay.
+    let pay_url = pay_url_from_headers(&headers, &invoice);
+    let pdf = miraclepay_domain::invoice_pdf::render_invoice_pdf_with_pay_url(
+        &invoice,
+        pay_url.as_deref(),
+    );
     let filename = format!("{}.pdf", invoice.number);
     Ok((
         StatusCode::OK,
@@ -457,9 +557,10 @@ pub async fn send_invoice(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
+    let request_headers = headers.clone();
     let auth = resolve_invoice_caller(&state, auth, &headers, true).await?;
-    // Check ownership before mutating anything.
-    load_owned_invoice(&state, &auth, &id).await?;
+    // Check ownership + operate role before mutating anything.
+    load_invoice_for_write(&state, &auth, &id).await?;
 
     let sent = {
         let mut invoices = state.invoices.write().await;
@@ -473,18 +574,37 @@ pub async fn send_invoice(
             )));
         }
         invoice.status = InvoiceStatus::Sent;
+        // v0.0.9 Wave C: backfill the pay-link token on records
+        // persisted before it existed, so the email below always
+        // carries a working pay URL.
+        if invoice.pay_token.trim().is_empty() {
+            invoice.pay_token = new_pay_token();
+        }
         invoice.clone()
     };
 
-    let notification = Notification::new(
+    let mut notification = Notification::new(
         new_id("ntf"),
         Some(sent.merchant_id.clone()),
         NotificationChannel::Email,
         sent.customer_email.clone(),
         Some(format!("Invoice {}", sent.number)),
-        invoice_sent_body(&sent.number, &sent.total().format_display()),
+        // v0.0.9 Wave C: the customer email carries the tokenised
+        // public pay link (absolute URL from the request origin).
+        invoice_pay_link_body(
+            &sent.number,
+            &sent.total().format_display(),
+            pay_url_from_headers(&request_headers, &sent)
+                .as_deref()
+                .unwrap_or_default(),
+        ),
     );
+    notification.kind = Some("invoice.sent".to_string());
     state.notifications.write().await.push(notification);
+    // v0.0.9 Wave B: auto-dispatch now when SMTP is configured;
+    // otherwise the mail stays queued with an honest
+    // `smtp_not_configured` note for the scheduler.
+    crate::notify::dispatch_notifications(&state).await;
 
     Ok(Json(InvoiceView::from(&sent)).into_response())
 }
@@ -515,6 +635,18 @@ pub async fn pay_invoice(
     if credential_presented {
         resolve_invoice_caller(&state, auth, &headers, true).await?;
     }
+    pay_invoice_by_id(&state, &id, &req).await
+}
+
+/// Shared invoice-payment core behind `POST /invoices/{id}/pay`
+/// and the public pay-link `POST /invoices/public/{token}/pay`
+/// (v0.0.9 Wave C): identical status rules, transaction shape and
+/// conflict semantics whichever address the payer used.
+async fn pay_invoice_by_id(
+    state: &AppState,
+    id: &str,
+    req: &PayInvoiceRequest,
+) -> Result<Response, ApiError> {
     if req.gateway.trim().is_empty() {
         return Err(ApiError::BadRequest(
             "gateway must not be empty".to_string(),
@@ -524,7 +656,7 @@ pub async fn pay_invoice(
     let invoice = {
         let invoices = state.invoices.read().await;
         invoices
-            .get(&id)
+            .get(id)
             .cloned()
             .ok_or_else(|| ApiError::NotFound(format!("invoice not found: {id}")))?
     };
@@ -535,13 +667,34 @@ pub async fn pay_invoice(
         )));
     }
 
+    // v0.0.9 Wave A: per-gateway fee/limits on the invoice total.
+    // Base is grossed up by the invoice discount so the invariant
+    // total = base + fee - discount holds with discount recorded.
+    let invoice_total = invoice.total();
+    let gateway_config = match miraclepay_gateways::types::GatewayId::from_str(&req.gateway) {
+        Some(gateway_id) => {
+            super::payments::gateway_config_for(state, &invoice.merchant_id, gateway_id).await
+        }
+        None => None,
+    };
+    super::payments::check_gateway_limits(
+        gateway_config.as_ref(),
+        req.gateway.trim(),
+        invoice_total.amount_minor,
+    )?;
+    let fee_minor = gateway_config
+        .as_ref()
+        .map(|config| config.fee_for(invoice_total.amount_minor))
+        .unwrap_or(0);
+    let total_minor = invoice_total.amount_minor.saturating_add(fee_minor);
     let now = Utc::now();
     let transaction = Transaction {
         id: transaction_id(),
         merchant_id: invoice.merchant_id.clone(),
         gateway: req.gateway.trim().to_string(),
-        amount: invoice.total(),
+        amount: miraclepay_domain::money::Money::new(total_minor, invoice_total.currency),
         status: TxStatus::Processing,
+        customer_name: Some(invoice.customer_name.clone()),
         customer_email: Some(invoice.customer_email.clone()),
         customer_phone: None,
         provider_trx_id: None,
@@ -551,12 +704,20 @@ pub async fn pay_invoice(
             "invoice_id": invoice.id,
             "invoice_number": invoice.number,
         }),
+        base_amount_minor: invoice_total.amount_minor + invoice.discount_minor,
+        fee_minor,
+        discount_minor: invoice.discount_minor,
+        total_minor,
+        return_url: None,
+        cancel_url: None,
+        webhook_url: None,
         proof_files: Vec::new(),
         proof_submitted_at: None,
         created_at: now,
         updated_at: now,
     };
     let transaction_id = transaction.id.clone();
+    let transaction_for_event = transaction.clone();
     state
         .transactions
         .write()
@@ -570,7 +731,7 @@ pub async fn pay_invoice(
     {
         let mut invoices = state.invoices.write().await;
         let stored = invoices
-            .get_mut(&id)
+            .get_mut(id)
             .ok_or_else(|| ApiError::NotFound(format!("invoice not found: {id}")))?;
         if !matches!(stored.status, InvoiceStatus::Sent | InvoiceStatus::Overdue) {
             return Err(ApiError::Conflict(format!(
@@ -582,9 +743,28 @@ pub async fn pay_invoice(
         stored.paid_transaction_id = Some(transaction_id.clone());
     }
 
+    // v0.0.9 Wave A: invoice.paid (+ payment.processing) events.
+    for event_type in ["payment.processing", "invoice.paid"] {
+        state
+            .record_webhook_event(miraclepay_domain::webhook::WebhookEvent {
+                id: miraclepay_domain::ids::webhook_event_id(),
+                merchant_id: invoice.merchant_id.clone(),
+                event_type: event_type.to_string(),
+                payload: AppState::tx_webhook_payload(
+                    &transaction_for_event,
+                    serde_json::json!({
+                        "invoice_id": invoice.id,
+                        "invoice_number": invoice.number,
+                    }),
+                ),
+                created_at: Utc::now(),
+            })
+            .await;
+    }
+
     Ok(Json(PayInvoiceResponse {
         transaction_id,
-        invoice_id: id,
+        invoice_id: id.to_string(),
     })
     .into_response())
 }
@@ -601,8 +781,7 @@ pub async fn cancel_invoice(
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
     let auth = resolve_invoice_caller(&state, auth, &headers, true).await?;
-    // Check ownership before mutating anything.
-    load_owned_invoice(&state, &auth, &id).await?;
+    load_invoice_for_write(&state, &auth, &id).await?;
 
     let cancelled = {
         let mut invoices = state.invoices.write().await;
@@ -620,4 +799,81 @@ pub async fn cancel_invoice(
     };
 
     Ok(Json(InvoiceView::from(&cancelled)).into_response())
+}
+
+/// Resolve the invoice behind a public pay-link token. An unknown
+/// token — and a draft invoice, which has not been issued to the
+/// customer yet — are the same `404`, so the public endpoint does
+/// not reveal which tokens exist.
+async fn load_invoice_by_pay_token(state: &AppState, token: &str) -> Result<Invoice, ApiError> {
+    if token.trim().is_empty() {
+        return Err(ApiError::NotFound("invoice link not available".to_string()));
+    }
+    let invoices = state.invoices.read().await;
+    invoices
+        .values()
+        .find(|invoice| {
+            !invoice.pay_token.is_empty()
+                && invoice.pay_token == token
+                && invoice.status != InvoiceStatus::Draft
+        })
+        .cloned()
+        .ok_or_else(|| ApiError::NotFound("invoice link not available".to_string()))
+}
+
+/// `GET /invoices/public/{token}` — payer-safe view of the
+/// invoice behind its tokenised pay link (v0.0.9 Wave C).
+/// **Public**: the token is the capability.
+pub async fn public_invoice(
+    State(state): State<AppState>,
+    Path(token): Path<String>,
+) -> Result<Response, ApiError> {
+    let invoice = load_invoice_by_pay_token(&state, &token).await?;
+    let merchant_name = {
+        let merchants = state.merchants.read().await;
+        merchants
+            .get(&invoice.merchant_id)
+            .map(|merchant| merchant.business_name.clone())
+            .unwrap_or_default()
+    };
+    // Same offered-gateway rule as the public payment-link view:
+    // the merchant's configured gateways when any are configured,
+    // else every supported gateway. Ids only.
+    let registry = state.registry_for(&invoice.merchant_id);
+    let configured = registry.configured_ids();
+    let offered = if configured.is_empty() {
+        registry.list()
+    } else {
+        configured
+    };
+    let gateways: Vec<String> = offered.iter().map(|id| id.as_str().to_string()).collect();
+    Ok(Json(PublicInvoiceView {
+        number: invoice.number.clone(),
+        merchant_name,
+        customer_name: invoice.customer_name.clone(),
+        items: invoice.items.clone(),
+        currency: invoice.currency.code().to_string(),
+        status: invoice.status,
+        payable: matches!(invoice.status, InvoiceStatus::Sent | InvoiceStatus::Overdue),
+        due_at: invoice.due_at,
+        subtotal_minor: invoice.subtotal_minor(),
+        tax_minor: invoice.tax_minor(),
+        total_minor: invoice.total_minor(),
+        total_display: invoice.total().format_display(),
+        gateways,
+    })
+    .into_response())
+}
+
+/// `POST /invoices/public/{token}/pay` — pay through the
+/// tokenised pay link (v0.0.9 Wave C). **Public**: the token is
+/// the capability; semantics are exactly
+/// [`pay_invoice_by_id`]'s.
+pub async fn pay_public_invoice(
+    State(state): State<AppState>,
+    Path(token): Path<String>,
+    ApiJson(req): ApiJson<PayInvoiceRequest>,
+) -> Result<Response, ApiError> {
+    let invoice = load_invoice_by_pay_token(&state, &token).await?;
+    pay_invoice_by_id(&state, &invoice.id, &req).await
 }

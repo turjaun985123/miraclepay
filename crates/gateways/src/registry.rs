@@ -45,6 +45,16 @@ impl GatewayRegistry {
         self.gateways.insert(gw.id(), gw);
     }
 
+    /// Consume the registry into its adapters (canonical order),
+    /// for overlaying one registry onto another (v0.0.9 W8-F1).
+    pub fn into_gateways(self) -> Vec<Arc<dyn PaymentGateway>> {
+        let mut gateways = self.gateways;
+        GatewayId::all()
+            .iter()
+            .filter_map(|id| gateways.remove(id))
+            .collect()
+    }
+
     /// Look up the gateway registered under `id`, if any.
     pub fn get(&self, id: GatewayId) -> Option<Arc<dyn PaymentGateway>> {
         self.gateways.get(&id).cloned()
@@ -136,6 +146,18 @@ impl GatewayRegistry {
                 GatewayId::Agrani => {
                     Arc::new(crate::bd_banks::AgraniGateway::with_config(config.clone()))
                 }
+                GatewayId::BankAsia => Arc::new(crate::bd_banks::BankAsiaGateway::with_config(
+                    config.clone(),
+                )),
+                GatewayId::Ebl => {
+                    Arc::new(crate::bd_banks::EblGateway::with_config(config.clone()))
+                }
+                GatewayId::StandardChartered => Arc::new(
+                    crate::bd_banks::StandardCharteredGateway::with_config(config.clone()),
+                ),
+                GatewayId::CityBank => Arc::new(crate::bd_banks::CityBankGateway::with_config(
+                    config.clone(),
+                )),
                 GatewayId::Sslcommerz => Arc::new(
                     crate::sslcommerz::SslcommerzGateway::with_config(config.clone()),
                 ),
@@ -164,6 +186,9 @@ impl GatewayRegistry {
                 GatewayId::Paypal => {
                     Arc::new(crate::paypal::PaypalGateway::with_config(config.clone()))
                 }
+                GatewayId::BinancePay => Arc::new(
+                    crate::binance_pay::BinancePayGateway::with_config(config.clone()),
+                ),
                 GatewayId::Crypto => {
                     Arc::new(crate::crypto::CryptoGateway::with_config(config.clone()))
                 }
@@ -180,7 +205,7 @@ impl GatewayRegistry {
     /// unconfigured.
     ///
     /// This is the starting point for a merchant who has not set
-    /// up any gateway yet: all twenty-four gateways are listed (so
+    /// up any gateway yet: all twenty-nine gateways are listed (so
     /// they can be offered for setup) but none of them reports
     /// itself as configured or can take a payment.
     pub fn all_unconfigured() -> GatewayRegistry {
@@ -208,6 +233,16 @@ impl GatewayRegistry {
         ));
         registry.register(Arc::new(crate::bd_banks::AgraniGateway::new_unconfigured()));
         registry.register(Arc::new(
+            crate::bd_banks::BankAsiaGateway::new_unconfigured(),
+        ));
+        registry.register(Arc::new(crate::bd_banks::EblGateway::new_unconfigured()));
+        registry.register(Arc::new(
+            crate::bd_banks::StandardCharteredGateway::new_unconfigured(),
+        ));
+        registry.register(Arc::new(
+            crate::bd_banks::CityBankGateway::new_unconfigured(),
+        ));
+        registry.register(Arc::new(
             crate::sslcommerz::SslcommerzGateway::new_unconfigured(),
         ));
         registry.register(Arc::new(
@@ -227,6 +262,9 @@ impl GatewayRegistry {
         ));
         registry.register(Arc::new(crate::stripe::StripeGateway::new_unconfigured()));
         registry.register(Arc::new(crate::paypal::PaypalGateway::new_unconfigured()));
+        registry.register(Arc::new(
+            crate::binance_pay::BinancePayGateway::new_unconfigured(),
+        ));
         registry.register(Arc::new(crate::crypto::CryptoGateway::new_unconfigured()));
         registry.register(Arc::new(crate::manual::ManualGateway::new_unconfigured()));
         registry
@@ -253,6 +291,10 @@ mod tests {
             extra: serde_json::Value::Null,
             sandbox: false,
             enabled: true,
+            fee_fixed_minor: None,
+            fee_percent_bps: None,
+            min_amount_minor: None,
+            max_amount_minor: None,
         }
     }
 
@@ -279,10 +321,10 @@ mod tests {
     }
 
     #[test]
-    fn all_unconfigured_registers_all_twentyfour_gateways_none_configured() {
+    fn all_unconfigured_registers_all_twentynine_gateways_none_configured() {
         let registry = GatewayRegistry::all_unconfigured();
 
-        assert_eq!(registry.list().len(), 24);
+        assert_eq!(registry.list().len(), 29);
         assert_eq!(
             registry.list(),
             GatewayId::all().to_vec(),

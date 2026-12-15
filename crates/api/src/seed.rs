@@ -67,6 +67,7 @@ impl AppState {
             suspended: false,
             totp_secret: None,
             totp_enabled: false,
+            totp_recovery_hashes: Vec::new(),
             created_at: now,
         };
         let owner_id = owner.id.clone();
@@ -114,12 +115,20 @@ impl AppState {
                     gateway: gateways[(day as usize + n as usize) % gateways.len()].to_string(),
                     amount,
                     status,
+                    customer_name: None,
                     customer_email: Some("customer@example.com".to_string()),
                     customer_phone: Some("01712345678".to_string()),
                     provider_trx_id: Some(format!("DEMO{:06}", day * 10 + n)),
                     sender_number: Some("01712345678".to_string()),
                     reference: Some(format!("demo-order-{}-{}", day, n)),
                     metadata: serde_json::json!({ "demo": true }),
+                    base_amount_minor: 0,
+                    fee_minor: 0,
+                    discount_minor: 0,
+                    total_minor: 0,
+                    return_url: None,
+                    cancel_url: None,
+                    webhook_url: None,
                     proof_files: Vec::new(),
                     proof_submitted_at: None,
                     created_at: date,
@@ -144,6 +153,9 @@ impl AppState {
             uses: 0,
             max_uses: None,
             expires_at: None,
+            recurrence: None,
+            cycles_completed: 0,
+            next_due_at: None,
             created_at: now,
         };
         self.payment_links
@@ -168,6 +180,7 @@ impl AppState {
             status: InvoiceStatus::Sent,
             due_at: Some(now + Duration::days(7)),
             paid_transaction_id: None,
+            pay_token: String::new(),
             created_at: now,
         };
         self.invoices

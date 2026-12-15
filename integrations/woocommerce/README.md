@@ -7,9 +7,10 @@ pay page; MiraclePay's signed webhooks settle the order.
 
 ## Install
 
-1. Copy this directory's `miraclepay-woocommerce.php` into
-   `wp-content/plugins/miraclepay-woocommerce/` (keep the folder
-   name) and activate **MiraclePay for WooCommerce** in wp-admin.
+1. Copy this directory's `miraclepay-woocommerce.php` **and**
+   `assets/` into `wp-content/plugins/miraclepay-woocommerce/`
+   (keep the folder name) and activate **MiraclePay for
+   WooCommerce** in wp-admin.
 2. WooCommerce → Settings → Payments → **MiraclePay** → Manage.
 
 ## Settings
@@ -49,6 +50,25 @@ The customer returns from the hosted pay page via
 `/wc-api/miraclepay_return/?order_id=<id>`, which redirects to the
 order-received page; the order is marked paid by the webhook, not
 by the return.
+
+## HPOS + Checkout Blocks (v0.0.9 Wave C)
+
+Compatibility with HPOS custom order tables and the
+Cart/Checkout Blocks is declared on `before_woocommerce_init`
+(`FeaturesUtil::declare_compatibility`); the gateway only touches
+orders through the WooCommerce CRUD API, never post meta
+directly. The block checkout gets a registered payment method
+(`assets/js/blocks.js`) driving the same hosted-redirect flow as
+the classic checkout — no fields are collected in the block, and
+the block data exposed to the browser is title/description/
+supports only (no credentials). The block method is active only
+when the gateway is enabled **and** fully configured, same rule
+as classic checkout.
+
+> Honesty label: stub-tested (WordPress/WooCommerce/Blocks
+> functions stubbed in `tests/stubs.php` +
+> `tests/stubs-blocks.php`), **not** live-tested in a real
+> WordPress/WooCommerce install.
 
 ## Tests
 

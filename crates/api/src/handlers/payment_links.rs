@@ -32,7 +32,7 @@ use serde::{Deserialize, Serialize};
 use miraclepay_domain::errors::DomainError;
 use miraclepay_domain::ids::{payment_link_id, transaction_id};
 use miraclepay_domain::money::{Currency, Money};
-use miraclepay_domain::payment_link::{slugify, PaymentLink};
+use miraclepay_domain::payment_link::{slugify, PaymentLink, Recurrence, RecurringInstance};
 use miraclepay_domain::transaction::{Transaction, TxStatus};
 use miraclepay_gateways::types::GatewayId;
 
@@ -72,6 +72,53 @@ pub struct CreateLinkRequest {
     pub expires_at: Option<chrono::DateTime<Utc>>,
     /// Wave 15: relative expiry — hours from creation. Must be > 0.
     pub expires_in_hours: Option<i64>,
+    /// v0.0.9 Wave C: recurrence interval in days (1..=366).
+    /// Setting it makes the link recurring: each payment settles
+    /// one cycle and the next payable instance falls due one
+    /// interval later. Requires a fixed `amount_minor`.
+    #[serde(default)]
+    pub recurrence_interval_days: Option<u32>,
+    /// v0.0.9 Wave C: maximum number of recurring cycles
+    /// (`None` = until deactivated/expired). Only meaningful
+    /// with `recurrence_interval_days`.
+    #[serde(default)]
+    pub recurrence_max_cycles: Option<u32>,
+}
+
+/// Validate + build the recurrence schedule from a create
+/// request (v0.0.9 Wave C). Pure — unit-tested.
+fn resolve_recurrence(req: &CreateLinkRequest) -> Result<Option<Recurrence>, ApiError> {
+    match req.recurrence_interval_days {
+        None => {
+            if req.recurrence_max_cycles.is_some() {
+                return Err(ApiError::BadRequest(
+                    "recurrence_max_cycles requires recurrence_interval_days".to_string(),
+                ));
+            }
+            Ok(None)
+        }
+        Some(interval_days) => {
+            if !(1..=366).contains(&interval_days) {
+                return Err(ApiError::BadRequest(
+                    "recurrence_interval_days must be between 1 and 366".to_string(),
+                ));
+            }
+            if req.recurrence_max_cycles == Some(0) {
+                return Err(ApiError::BadRequest(
+                    "recurrence_max_cycles must be at least 1 when set".to_string(),
+                ));
+            }
+            if req.amount_minor.is_none() {
+                return Err(ApiError::BadRequest(
+                    "a recurring link requires a fixed amount_minor".to_string(),
+                ));
+            }
+            Ok(Some(Recurrence {
+                interval_days,
+                max_cycles: req.recurrence_max_cycles,
+            }))
+        }
+    }
 }
 
 /// Resolve a link's expiry from the create request (Wave 15).
@@ -158,6 +205,15 @@ pub struct PublicLinkView {
     /// Platform support email (Challenge Wave 4) from platform
     /// settings, for the pay page's trust/recourse block.
     pub support_email: String,
+    /// Whether this is a recurring link (v0.0.9 Wave C): each
+    /// payment settles one cycle and the next instance falls due
+    /// `recurrence_interval_days` later.
+    pub recurring: bool,
+    /// Recurrence interval in days, for recurring links.
+    pub recurrence_interval_days: Option<u32>,
+    /// When the next cycle falls due; `None` before the first
+    /// payment (cycle 1 is due immediately) and for one-off links.
+    pub next_due_at: Option<chrono::DateTime<Utc>>,
     /// Merchant instructions per gateway (Challenge Wave 4): the
     /// `extra["instructions"]` of each offered gateway's config,
     /// for gateways that set it. Only the instruction TEXT the
@@ -237,28 +293,36 @@ fn ensure_merchant_owned(
     auth: &AuthUser,
     merchant_id: &str,
 ) -> Result<(), ApiError> {
+    ensure_merchant_access(state, auth, merchant_id, crate::access::VIEWER)
+}
+
+/// v0.0.9 Wave B: role-aware variant (viewer reads, staff writes).
+fn ensure_merchant_access(
+    state: &AppState,
+    auth: &AuthUser,
+    merchant_id: &str,
+    min: u8,
+) -> Result<(), ApiError> {
     let merchants = state.merchants.try_read().map_err(|_| lock_error())?;
-    let merchant = merchants
-        .get(merchant_id)
-        .ok_or_else(|| ApiError::NotFound(format!("merchant {merchant_id} not found")))?;
-    if merchant.owner_user_id != auth.user_id {
-        return Err(ApiError::Forbidden(
-            "merchant belongs to another user".to_string(),
-        ));
+    if !merchants.contains_key(merchant_id) {
+        return Err(ApiError::NotFound(format!(
+            "merchant {merchant_id} not found"
+        )));
     }
-    Ok(())
+    drop(merchants);
+    match crate::access::merchant_access_sync(state, auth, merchant_id) {
+        Some(level) if level >= min => Ok(()),
+        _ => Err(ApiError::Forbidden(
+            "merchant belongs to another user".to_string(),
+        )),
+    }
 }
 
 /// Whether `merchant_id` names a merchant owned by `auth`
 /// (a merchant missing from the map is treated as not owned).
 fn merchant_owned(state: &AppState, auth: &AuthUser, merchant_id: &str) -> bool {
-    match state.merchants.try_read() {
-        Ok(merchants) => merchants
-            .get(merchant_id)
-            .map(|merchant| merchant.owner_user_id == auth.user_id)
-            .unwrap_or(false),
-        Err(_) => false,
-    }
+    crate::access::merchant_access_sync(state, auth, merchant_id)
+        .is_some_and(|level| level >= crate::access::VIEWER)
 }
 
 /// Trading name of a merchant, or an empty string when the merchant
@@ -311,7 +375,8 @@ pub async fn create_link(
         ));
     }
     let expires_at = resolve_expiry(&req, Utc::now())?;
-    ensure_merchant_owned(&state, &auth, &req.merchant_id)?;
+    let recurrence = resolve_recurrence(&req)?;
+    ensure_merchant_access(&state, &auth, &req.merchant_id, crate::access::STAFF)?;
 
     // A fixed amount needs a supported currency; an open-amount link
     // carries no amount at all.
@@ -355,6 +420,9 @@ pub async fn create_link(
         uses: 0,
         active: true,
         expires_at,
+        recurrence,
+        cycles_completed: 0,
+        next_due_at: None,
         created_at: Utc::now(),
     };
 
@@ -425,7 +493,7 @@ pub async fn deactivate_link(
             .map(|link| link.merchant_id.clone())
             .ok_or_else(|| ApiError::NotFound(format!("payment link {id} not found")))?
     };
-    ensure_merchant_owned(&state, &auth, &merchant_id)?;
+    ensure_merchant_access(&state, &auth, &merchant_id, crate::access::STAFF)?;
 
     let mut links = state.payment_links.write().await;
     let link = links
@@ -433,6 +501,27 @@ pub async fn deactivate_link(
         .ok_or_else(|| ApiError::NotFound(format!("payment link {id} not found")))?;
     link.active = false;
     Ok(Json(link.clone()))
+}
+
+/// `GET /payment-links/{id}/instances` — the derived payable
+/// instances of a recurring link (v0.0.9 Wave C): paid cycles,
+/// the currently-due cycle and upcoming cycles. Owner-scoped
+/// exactly like [`get_link`]; a non-recurring link returns an
+/// empty list.
+pub async fn link_instances(
+    auth: AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Vec<RecurringInstance>>, ApiError> {
+    let link = {
+        let links = state.payment_links.read().await;
+        links
+            .get(&id)
+            .cloned()
+            .ok_or_else(|| ApiError::NotFound(format!("payment link {id} not found")))?
+    };
+    ensure_merchant_owned(&state, &auth, &link.merchant_id)?;
+    Ok(Json(link.recurring_instances(Utc::now())))
 }
 
 /// Render `url` as a standalone SVG QR code (Challenge Wave 2).
@@ -640,6 +729,9 @@ pub async fn public_link(
         branding,
         support_email,
         gateway_instructions,
+        recurring: link.is_recurring(),
+        recurrence_interval_days: link.recurrence.map(|r| r.interval_days),
+        next_due_at: link.next_due_at,
     }))
 }
 
@@ -668,10 +760,50 @@ pub async fn pay_link(
     let host_merchant = crate::custom_domain::host_merchant(&state, &headers).await;
     let now = Utc::now();
 
+    // v0.0.9 Wave A: peek the link to enforce gateway limits
+    // BEFORE a use is recorded, so a limit rejection never
+    // consumes a link use. Missing/unusable links fall through
+    // to the write-lock path's existing 404.
+    {
+        let peek = {
+            let links = state.payment_links.read().await;
+            links
+                .values()
+                .find(|link| link.slug == slug)
+                .filter(|link| link.is_usable(now))
+                .and_then(|link| {
+                    let base = match link.amount {
+                        Some(fixed) => Some(fixed.amount_minor),
+                        None => req.amount_minor.filter(|v| *v > 0),
+                    }?;
+                    Some((link.merchant_id.clone(), base))
+                })
+        };
+        if let Some((peek_merchant, base_minor)) = peek {
+            if host_merchant
+                .as_deref()
+                .is_none_or(|owner| owner == peek_merchant)
+            {
+                let config = match GatewayId::from_str(&req.gateway) {
+                    Some(gateway_id) => {
+                        super::payments::gateway_config_for(&state, &peek_merchant, gateway_id)
+                            .await
+                    }
+                    None => None,
+                };
+                super::payments::check_gateway_limits(
+                    config.as_ref(),
+                    req.gateway.trim(),
+                    base_minor,
+                )?;
+            }
+        }
+    }
+
     // Resolve everything the transaction needs while holding the
     // write lock, record the use, then release the lock before
     // touching the transactions map.
-    let (merchant_id, amount) = {
+    let (merchant_id, amount, cycle) = {
         let mut links = state.payment_links.write().await;
         let link = links
             .values_mut()
@@ -703,9 +835,33 @@ pub async fn pay_link(
         };
 
         link.record_use().map_err(map_link_use_error)?;
-        (link.merchant_id.clone(), amount)
+        // v0.0.9 Wave C: a recurring link's payment settles one
+        // cycle and regenerates the next payable instance.
+        let cycle = if link.is_recurring() {
+            let cycle = link.cycles_completed + 1;
+            link.record_cycle_payment(now);
+            Some(cycle)
+        } else {
+            None
+        };
+        (link.merchant_id.clone(), amount, cycle)
     };
 
+    // v0.0.9 Wave A: per-gateway fee at checkout creation
+    // (limits were enforced on the peek above).
+    let gateway_config = match GatewayId::from_str(&req.gateway) {
+        Some(gateway_id) => {
+            super::payments::gateway_config_for(&state, &merchant_id, gateway_id).await
+        }
+        None => None,
+    };
+    let fee_minor = gateway_config
+        .as_ref()
+        .map(|config| config.fee_for(amount.amount_minor))
+        .unwrap_or(0);
+    let base_amount_minor = amount.amount_minor;
+    let total_minor = base_amount_minor.saturating_add(fee_minor);
+    let amount = Money::new(total_minor, amount.currency);
     let id = transaction_id();
     let transaction = Transaction {
         id: id.clone(),
@@ -713,12 +869,26 @@ pub async fn pay_link(
         gateway: req.gateway.clone(),
         amount,
         status: TxStatus::Pending,
+        customer_name: None,
         customer_email: req.customer_email.clone(),
         customer_phone: req.customer_phone.clone(),
         provider_trx_id: None,
         sender_number: None,
         reference: Some(slug.clone()),
-        metadata: serde_json::json!({ "payment_link_slug": slug }),
+        metadata: match cycle {
+            Some(cycle) => serde_json::json!({
+                "payment_link_slug": slug,
+                "recurring_cycle": cycle,
+            }),
+            None => serde_json::json!({ "payment_link_slug": slug }),
+        },
+        base_amount_minor,
+        fee_minor,
+        discount_minor: 0,
+        total_minor,
+        return_url: None,
+        cancel_url: None,
+        webhook_url: None,
         proof_files: Vec::new(),
         proof_submitted_at: None,
         created_at: now,
@@ -739,17 +909,10 @@ pub async fn pay_link(
             id: miraclepay_domain::ids::webhook_event_id(),
             merchant_id: transaction.merchant_id.clone(),
             event_type: "payment.created".to_string(),
-            payload: serde_json::json!({
-                "transaction_id": transaction.id,
-                "merchant_id": transaction.merchant_id,
-                "gateway": transaction.gateway,
-                "amount_minor": transaction.amount.amount_minor,
-                "currency": transaction.amount.currency.code(),
-                "status": transaction.status,
-                "provider_trx_id": transaction.provider_trx_id,
-                "reference": transaction.reference,
-                "via": "payment_link",
-            }),
+            payload: AppState::tx_webhook_payload(
+                &transaction,
+                serde_json::json!({ "via": "payment_link" }),
+            ),
             created_at: Utc::now(),
         })
         .await;
@@ -780,6 +943,8 @@ mod expiry_tests {
             max_uses: None,
             expires_at,
             expires_in_hours: hours,
+            recurrence_interval_days: None,
+            recurrence_max_cycles: None,
         }
     }
 
@@ -805,6 +970,34 @@ mod expiry_tests {
     fn past_expiry_is_rejected() {
         let at = now() - chrono::Duration::hours(1);
         assert!(resolve_expiry(&req(Some(at), None), now()).is_err());
+    }
+
+    #[test]
+    fn recurrence_validation() {
+        let mut r = req(None, None);
+        assert_eq!(resolve_recurrence(&r).unwrap(), None);
+        // max_cycles without an interval is a mistake.
+        r.recurrence_max_cycles = Some(3);
+        assert!(resolve_recurrence(&r).is_err());
+        // Recurring requires a fixed amount.
+        r.recurrence_interval_days = Some(30);
+        assert!(resolve_recurrence(&r).is_err());
+        r.amount_minor = Some(50_000);
+        assert_eq!(
+            resolve_recurrence(&r).unwrap(),
+            Some(Recurrence {
+                interval_days: 30,
+                max_cycles: Some(3)
+            })
+        );
+        // Interval and cycle bounds.
+        r.recurrence_interval_days = Some(0);
+        assert!(resolve_recurrence(&r).is_err());
+        r.recurrence_interval_days = Some(367);
+        assert!(resolve_recurrence(&r).is_err());
+        r.recurrence_interval_days = Some(30);
+        r.recurrence_max_cycles = Some(0);
+        assert!(resolve_recurrence(&r).is_err());
     }
 
     #[test]

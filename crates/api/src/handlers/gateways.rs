@@ -6,7 +6,7 @@
 //! Endpoints:
 //!
 //! * `list_gateways` — public catalogue of every gateway the
-//!   platform supports (all twenty-four), with no credentials or
+//!   platform supports (all twenty-nine), with no credentials or
 //!   per-merchant state attached.
 //! * `list_merchant_gateways` — the calling merchant owner's stored
 //!   configurations, with API secrets masked.
@@ -74,6 +74,14 @@ pub struct GatewayConfigView {
     pub sandbox: bool,
     /// Whether this gateway is enabled for the merchant.
     pub enabled: bool,
+    /// Fixed per-gateway fee added to payable (v0.0.9 Wave A).
+    pub fee_fixed_minor: Option<i64>,
+    /// Percentage per-gateway fee in bps of base (v0.0.9 Wave A).
+    pub fee_percent_bps: Option<u32>,
+    /// Minimum base amount accepted (v0.0.9 Wave A).
+    pub min_amount_minor: Option<i64>,
+    /// Maximum base amount accepted (v0.0.9 Wave A).
+    pub max_amount_minor: Option<i64>,
     /// Whether the merchant's registry reports this gateway as
     /// configured (enabled, with the credentials it needs) and
     /// therefore able to take payments.
@@ -107,6 +115,10 @@ impl GatewayConfigView {
             extra: config.extra.clone(),
             sandbox: config.sandbox,
             enabled: config.enabled,
+            fee_fixed_minor: config.fee_fixed_minor,
+            fee_percent_bps: config.fee_percent_bps,
+            min_amount_minor: config.min_amount_minor,
+            max_amount_minor: config.max_amount_minor,
             configured,
         }
     }
@@ -124,13 +136,23 @@ async fn ensure_owned_merchant(
     auth: &AuthUser,
     merchant_id: &str,
 ) -> Result<(), ApiError> {
-    let merchants = state.merchants.read().await;
-    let merchant = merchants
-        .get(merchant_id)
-        .ok_or_else(|| ApiError::NotFound(format!("merchant {merchant_id} not found")))?;
-    if merchant.owner_user_id != auth.user_id {
-        return Err(ApiError::Forbidden("forbidden".to_string()));
+    ensure_merchant_access(state, auth, merchant_id, crate::access::VIEWER).await
+}
+
+/// v0.0.9 Wave B: gateway reads are viewer-level, credential
+/// writes are manage-level (owner / team admin / platform admin).
+async fn ensure_merchant_access(
+    state: &AppState,
+    auth: &AuthUser,
+    merchant_id: &str,
+    min: u8,
+) -> Result<(), ApiError> {
+    if !state.merchants.read().await.contains_key(merchant_id) {
+        return Err(ApiError::NotFound(format!(
+            "merchant {merchant_id} not found"
+        )));
     }
+    crate::access::require_access(state, auth, merchant_id, min).await?;
     Ok(())
 }
 
@@ -210,7 +232,10 @@ pub async fn upsert_gateway_config(
     Path(merchant_id): Path<String>,
     ApiJson(config): ApiJson<GatewayConfig>,
 ) -> Result<Json<GatewayConfigView>, ApiError> {
-    ensure_owned_merchant(&state, &auth, &merchant_id).await?;
+    ensure_merchant_access(&state, &auth, &merchant_id, crate::access::ADMIN).await?;
+    config
+        .validate_fee_limits()
+        .map_err(|message| ApiError::CodedBadRequest("invalid_gateway_fee_limits", message))?;
 
     let gateway = config.gateway;
     {
@@ -255,7 +280,7 @@ pub async fn delete_gateway_config(
     State(state): State<AppState>,
     Path((merchant_id, gateway_str)): Path<(String, String)>,
 ) -> Result<StatusCode, ApiError> {
-    ensure_owned_merchant(&state, &auth, &merchant_id).await?;
+    ensure_merchant_access(&state, &auth, &merchant_id, crate::access::ADMIN).await?;
 
     let gateway = GatewayId::from_str(&gateway_str)
         .ok_or_else(|| ApiError::NotFound(format!("gateway {gateway_str} not configured")))?;

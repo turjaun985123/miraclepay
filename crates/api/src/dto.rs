@@ -53,6 +53,11 @@ pub enum ApiError {
     /// (v0.0.7; previously the bare gateway id was returned as the
     /// error message). Carries `(gateway_id, message)`.
     GatewayNotConfigured(String, String),
+    /// HTTP 400 with a stable machine-readable code (v0.0.9 Wave A:
+    /// gateway limits, domain whitelist, URL/metadata validation).
+    /// Carries `(code, message)`; body is the standard envelope
+    /// with `code` set to the specific code.
+    CodedBadRequest(&'static str, String),
     /// The request body's media type is not supported — HTTP 415
     /// (v0.0.7, from the envelope extractor below).
     UnsupportedMediaType(String),
@@ -77,6 +82,7 @@ impl ApiError {
             ApiError::Conflict(_) => "conflict",
             ApiError::Unprocessable(_) => "unprocessable_entity",
             ApiError::GatewayNotConfigured(..) => "gateway_not_configured",
+            ApiError::CodedBadRequest(code, _) => code,
             ApiError::UnsupportedMediaType(_) => "unsupported_media_type",
             ApiError::Internal(_) => "internal_error",
         }
@@ -93,7 +99,9 @@ impl ApiError {
             ApiError::NotFound(_) => StatusCode::NOT_FOUND,
             ApiError::Conflict(_) => StatusCode::CONFLICT,
             ApiError::Unprocessable(_) => StatusCode::UNPROCESSABLE_ENTITY,
-            ApiError::GatewayNotConfigured(..) => StatusCode::BAD_REQUEST,
+            ApiError::GatewayNotConfigured(..) | ApiError::CodedBadRequest(..) => {
+                StatusCode::BAD_REQUEST
+            }
             ApiError::UnsupportedMediaType(_) => StatusCode::UNSUPPORTED_MEDIA_TYPE,
             ApiError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
@@ -131,6 +139,7 @@ impl IntoResponse for ApiError {
             ApiError::GatewayNotConfigured(..) => {
                 unreachable!("handled before the envelope match")
             }
+            ApiError::CodedBadRequest(_, message) => (StatusCode::BAD_REQUEST, message),
             ApiError::UnsupportedMediaType(message) => {
                 (StatusCode::UNSUPPORTED_MEDIA_TYPE, message)
             }
@@ -303,7 +312,7 @@ pub struct HealthResponse {
 pub fn health() -> HealthResponse {
     HealthResponse {
         status: "ok",
-        version: "0.0.8",
+        version: "0.0.9",
         name: "MiraclePay",
     }
 }
@@ -353,7 +362,7 @@ mod tests {
     fn health_reports_miraclepay_v0_0_1() {
         let health = health();
         assert_eq!(health.status, "ok");
-        assert_eq!(health.version, "0.0.8");
+        assert_eq!(health.version, "0.0.9");
         assert_eq!(health.name, "MiraclePay");
     }
 

@@ -1,0 +1,225 @@
+---
+// MiraclePay — Security settings (v0.0.9 Wave B).
+// One page for password, TOTP 2FA + recovery codes, and sessions.
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import DashboardNav from '../../components/DashboardNav.astro';
+---
+
+<BaseLayout title="Security">
+  <DashboardNav active="security" />
+  <main id="main" class="container stack">
+    <div>
+      <h1>Security</h1>
+      <p class="muted u-m0">Password, two-factor authentication and signed-in sessions.</p>
+    </div>
+    <p id="page-error" class="alert alert-error" role="alert" hidden></p>
+    <p id="page-loading" class="muted">Loading security settings…</p>
+
+    <form id="password-form" class="card stack" novalidate>
+      <h2 class="u-m0">Password</h2>
+      <div class="field">
+        <label class="label" for="current-password">Current password</label>
+        <input id="current-password" class="input" type="password" autocomplete="current-password" />
+      </div>
+      <div class="field">
+        <label class="label" for="new-password">New password</label>
+        <input id="new-password" class="input" type="password" autocomplete="new-password" />
+        <p class="field-hint">At least 8 characters, with at least one digit.</p>
+      </div>
+      <p id="password-result" class="alert alert-success" role="status" hidden></p>
+      <div class="row"><button class="btn" type="submit">Change password</button></div>
+    </form>
+
+    <section class="card stack" aria-labelledby="twofa-heading">
+      <h2 id="twofa-heading" class="u-m0">Two-factor authentication</h2>
+      <p id="twofa-status" class="muted u-m0">…</p>
+      <div id="twofa-setup-box" class="stack" hidden>
+        <p class="u-m0">
+          Add this secret to your authenticator app, then confirm with a code:
+        </p>
+        <p class="mono" id="twofa-secret"></p>
+        <p class="muted small u-m0 mono" id="twofa-uri"></p>
+      </div>
+      <div class="field">
+        <label class="label" for="twofa-code">Authenticator code</label>
+        <input id="twofa-code" class="input" type="text" inputmode="numeric" autocomplete="one-time-code" />
+      </div>
+      <div id="recovery-box" class="stack" hidden>
+        <p class="alert alert-error" role="alert">
+          <strong>Save these recovery codes now</strong> — each works once if you lose
+          your authenticator, and they will not be shown again.
+        </p>
+        <pre id="recovery-codes" class="mono"></pre>
+      </div>
+      <p id="twofa-result" class="alert alert-success" role="status" hidden></p>
+      <div class="row">
+        <button id="twofa-setup" class="btn btn-ghost" type="button">Set up 2FA</button>
+        <button id="twofa-enable" class="btn" type="button">Enable with code</button>
+        <button id="twofa-regenerate" class="btn btn-ghost" type="button">Regenerate recovery codes</button>
+        <button id="twofa-disable" class="btn btn-ghost" type="button">Disable 2FA</button>
+      </div>
+    </section>
+
+    <section class="card stack" aria-labelledby="sessions-heading">
+      <h2 id="sessions-heading" class="u-m0">Sessions</h2>
+      <div id="sessions" class="stack"></div>
+    </section>
+  </main>
+</BaseLayout>
+
+<script>
+  import {
+    apiFetch,
+    changePassword,
+    getToken,
+    me,
+    totpDisable,
+    totpEnable,
+    totpSetup,
+  } from '../../lib/api';
+
+  const $ = <T extends HTMLElement>(id: string) =>
+    document.getElementById(id) as T | null;
+  const errorEl = $('page-error');
+
+  function showError(message: string): void {
+    if (!errorEl) return;
+    errorEl.textContent = message;
+    errorEl.hidden = false;
+  }
+  function showResult(id: string, message: string): void {
+    const el = $(id);
+    if (!el) return;
+    el.textContent = message;
+    el.hidden = false;
+  }
+  function showRecovery(codes: string[] | undefined): void {
+    if (!codes?.length) return;
+    const box = $('recovery-box');
+    const pre = $('recovery-codes');
+    if (pre) pre.textContent = codes.join('\n');
+    if (box) box.hidden = false;
+  }
+  const code = () => $<HTMLInputElement>('twofa-code')?.value.trim() ?? '';
+
+  async function loadStatus(): Promise<void> {
+    const user = await me();
+    const enabled = Boolean((user as { totp_enabled?: boolean }).totp_enabled);
+    const remaining = (user as { recovery_codes_remaining?: number }).recovery_codes_remaining;
+    const status = $('twofa-status');
+    if (status) {
+      status.textContent = enabled
+        ? `2FA is enabled. Recovery codes remaining: ${remaining ?? 0}.`
+        : '2FA is not enabled.';
+    }
+    const loading = $('page-loading');
+    if (loading) loading.hidden = true;
+  }
+
+  async function loadSessions(): Promise<void> {
+    const res = await apiFetch<{
+      sessions: { id: string; expires_at: string; active: boolean }[];
+    }>('/api/v1/auth/sessions');
+    const box = $('sessions');
+    if (!box) return;
+    box.replaceChildren();
+    for (const session of res.sessions) {
+      const row = document.createElement('div');
+      row.className = 'row u-row-between';
+      const label = document.createElement('span');
+      label.textContent = `Session …${session.id.slice(-8)} — ${
+        session.active ? 'active' : 'revoked/expired'
+      }, expires ${new Date(session.expires_at).toLocaleString()}`;
+      row.append(label);
+      if (session.active) {
+        const btn = document.createElement('button');
+        btn.className = 'btn btn-ghost btn-sm';
+        btn.type = 'button';
+        btn.textContent = 'Revoke';
+        btn.addEventListener('click', async () => {
+          await apiFetch(`/api/v1/auth/sessions/${encodeURIComponent(session.id)}`, {
+            method: 'DELETE',
+          });
+          await loadSessions();
+        });
+        row.append(btn);
+      }
+      box.append(row);
+    }
+    if (!res.sessions.length) box.textContent = 'No sessions recorded.';
+  }
+
+  $('password-form')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    try {
+      const result = await changePassword(
+        $<HTMLInputElement>('current-password')?.value ?? '',
+        $<HTMLInputElement>('new-password')?.value ?? '',
+      );
+      showResult(
+        'password-result',
+        `Password changed. ${result.other_sessions_revoked} other session(s) signed out.`,
+      );
+      await loadSessions();
+    } catch (error) {
+      showError(error instanceof Error ? error.message : 'Password change failed.');
+    }
+  });
+
+  $('twofa-setup')?.addEventListener('click', async () => {
+    try {
+      const res = await totpSetup();
+      const box = $('twofa-setup-box');
+      if (box) box.hidden = false;
+      const secret = $('twofa-secret');
+      if (secret) secret.textContent = res.secret;
+      const uri = $('twofa-uri');
+      if (uri) uri.textContent = res.otpauth_uri;
+    } catch (error) {
+      showError(error instanceof Error ? error.message : '2FA setup failed.');
+    }
+  });
+
+  $('twofa-enable')?.addEventListener('click', async () => {
+    try {
+      const res = await totpEnable(code());
+      showRecovery(res.recovery_codes);
+      showResult('twofa-result', '2FA enabled.');
+      await loadStatus();
+    } catch (error) {
+      showError(error instanceof Error ? error.message : '2FA enable failed.');
+    }
+  });
+
+  $('twofa-regenerate')?.addEventListener('click', async () => {
+    try {
+      const res = await apiFetch<{ recovery_codes: string[] }>(
+        '/api/v1/auth/2fa/recovery-codes/regenerate',
+        { method: 'POST', body: JSON.stringify({ code: code() }) },
+      );
+      showRecovery(res.recovery_codes);
+      showResult('twofa-result', 'Recovery codes regenerated — old codes no longer work.');
+      await loadStatus();
+    } catch (error) {
+      showError(error instanceof Error ? error.message : 'Regenerate failed.');
+    }
+  });
+
+  $('twofa-disable')?.addEventListener('click', async () => {
+    try {
+      await totpDisable(code());
+      showResult('twofa-result', '2FA disabled. Recovery codes were cleared.');
+      await loadStatus();
+    } catch (error) {
+      showError(error instanceof Error ? error.message : '2FA disable failed.');
+    }
+  });
+
+  if (!getToken()) window.location.href = '/login';
+  else {
+    loadStatus().catch((error) =>
+      showError(error instanceof Error ? error.message : 'Could not load security settings.'),
+    );
+    loadSessions().catch(() => undefined);
+  }
+</script>

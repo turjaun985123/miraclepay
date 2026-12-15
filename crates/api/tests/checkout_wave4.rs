@@ -331,11 +331,14 @@ async fn proof_upload_stores_on_transaction_and_owner_sees_it() {
         "{body}"
     );
     assert!(body["proof_submitted_at"].is_string(), "{body}");
+    // v0.0.9 Wave A payer-safety: the public proof response
+    // carries names only — proof URLs stay owner-side.
     assert_eq!(
-        body["transaction"]["proof_files"][0]["name"],
-        json!("bkash-slip.png"),
+        body["transaction"]["proof_file_names"],
+        json!(["bkash-slip.png"]),
         "{body}"
     );
+    assert!(body["transaction"].get("proof_files").is_none(), "{body}");
 
     // Public checkout exposes presence + names (payer-safe).
     let (_s, co) = get_checkout(&app, &tx).await;

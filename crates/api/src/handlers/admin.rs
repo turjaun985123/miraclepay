@@ -157,25 +157,49 @@ pub async fn platform_stats(
     }))
 }
 
-/// `POST /admin/notifications/dispatch` (Wave 35) — hand every
-/// queued notification to the SMTP transport and record outcomes.
-/// Without SMTP configuration this is a 409 with the missing
-/// variables named: queued mail is never fake-sent.
+/// `POST /admin/notifications/dispatch` (Wave 35; shared drain
+/// since v0.0.9 Wave B) — hand every queued notification to its
+/// transport and record outcomes. When nothing could move
+/// because no SMTP source is configured this stays a 409 naming
+/// the problem: queued mail is never fake-sent.
 pub async fn dispatch_notifications(
     State(state): State<AppState>,
     auth: AuthUser,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require_admin(&auth)?;
-    let config =
-        miraclepay_worker::smtp_transport::SmtpConfig::from_env().map_err(ApiError::Conflict)?;
-    let transport = miraclepay_worker::smtp_transport::SmtpTransport { config };
-    let mut notifications = state.notifications.write().await;
-    let summary =
-        miraclepay_worker::notification_job::dispatch_batch(&transport, &mut notifications).await;
+    let report = crate::notify::dispatch_notifications(&state).await;
+    if report.sent == 0
+        && report.failed == 0
+        && report.undeliverable == 0
+        && report.queued_no_smtp > 0
+    {
+        return Err(ApiError::Conflict(
+            "SMTP not configured: set admin/merchant SMTP settings or SMTP_HOST/SMTP_FROM"
+                .to_string(),
+        ));
+    }
     Ok(Json(serde_json::json!({
-        "sent": summary.sent,
-        "failed": summary.failed,
+        "sent": report.sent,
+        "failed": report.failed,
+        "undeliverable": report.undeliverable,
+        "queued_no_smtp": report.queued_no_smtp,
     })))
+}
+
+/// `POST /admin/scheduler/run` (v0.0.9 Wave B) — run one
+/// scheduler tick now (subscription billing, settlement
+/// auto-run, payment expiry, notification dispatch). The same
+/// tick the in-process loop runs periodically; operators who
+/// disable the loop can drive this from cron instead.
+pub async fn run_scheduler(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&auth)?;
+    let report = crate::scheduler::run_scheduler_once(&state, Utc::now()).await;
+    Ok(Json(
+        serde_json::to_value(&report).unwrap_or_else(|_| serde_json::json!({})),
+    ))
 }
 
 /// `GET /admin/fraud/flagged` (Wave 39) — transactions whose risk

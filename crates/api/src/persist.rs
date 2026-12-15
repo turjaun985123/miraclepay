@@ -71,6 +71,8 @@ pub const COLLECTIONS: &[&str] = &[
     "plugin_enabled",
     "plugin_kv",
     "sms_log",
+    "platform_smtp",
+    "merchant_smtp",
 ];
 
 fn to_value<T: Serialize>(item: &T) -> serde_json::Value {
@@ -120,6 +122,8 @@ struct PersistUser {
     suspended: bool,
     totp_secret: Option<String>,
     totp_enabled: bool,
+    #[serde(default)]
+    totp_recovery_hashes: Vec<String>,
     created_at: chrono::DateTime<chrono::Utc>,
 }
 
@@ -135,6 +139,7 @@ impl From<&miraclepay_domain::user::User> for PersistUser {
             suspended: u.suspended,
             totp_secret: u.totp_secret.clone(),
             totp_enabled: u.totp_enabled,
+            totp_recovery_hashes: u.totp_recovery_hashes.clone(),
             created_at: u.created_at,
         }
     }
@@ -152,6 +157,7 @@ impl From<PersistUser> for miraclepay_domain::user::User {
             suspended: u.suspended,
             totp_secret: u.totp_secret,
             totp_enabled: u.totp_enabled,
+            totp_recovery_hashes: u.totp_recovery_hashes,
             created_at: u.created_at,
         }
     }
@@ -267,6 +273,17 @@ pub async fn collect(state: &AppState) -> Vec<(&'static str, CollectionData)> {
             .collect(),
     ));
     out.push(("sms_log", vec_entries(&state.sms_log.read().await)));
+    out.push((
+        "platform_smtp",
+        match state.platform_smtp.read().await.as_ref() {
+            Some(smtp) => vec![("platform".to_string(), to_value(smtp))],
+            None => Vec::new(),
+        },
+    ));
+    out.push((
+        "merchant_smtp",
+        map_entries(&state.merchant_smtp.read().await),
+    ));
     out
 }
 
@@ -462,6 +479,14 @@ pub async fn apply(state: &AppState, collection: &str, entries: &CollectionData)
             }
         }
         "sms_log" => apply_vec(&state.sms_log, entries).await,
+        "platform_smtp" => {
+            if let Some((_, value)) = entries.iter().find(|(id, _)| id == "platform") {
+                if let Some(smtp) = from_value(value) {
+                    *state.platform_smtp.write().await = Some(smtp);
+                }
+            }
+        }
+        "merchant_smtp" => apply_map(&state.merchant_smtp, entries).await,
         _ => {}
     }
 }
@@ -521,6 +546,7 @@ mod tests {
             suspended: false,
             totp_secret: None,
             totp_enabled: false,
+            totp_recovery_hashes: Vec::new(),
             created_at: chrono::Utc::now(),
         }
     }

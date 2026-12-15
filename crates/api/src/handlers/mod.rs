@@ -7,6 +7,7 @@ pub mod dashboard;
 pub mod disputes;
 pub mod fx;
 pub mod gateways;
+pub mod inbox;
 pub mod invoices;
 pub mod kyc;
 pub mod merchants;

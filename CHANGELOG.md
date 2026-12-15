@@ -4,6 +4,29 @@ All notable changes to MiraclePay. Versions follow the wave log
 in `WAVES.md`; the API surface is specified by the OpenAPI
 document the server itself serves (`GET /openapi.json`).
 
+## [0.0.9] — 2026-12-15
+
+The **function-by-function** release: a 389-row audit against
+PipraPay's public surface (`docs/piprapay-function-matrix.md`) and
+three merged gap waves moved the score from PARITY 162 / BEHIND 92 /
+MISSING 66 to **PARITY 237 / BEHIND 57 / MISSING 26** (AHEAD 65,
+N-A 4):
+
+- **Wave A (money/API):** per-gateway payer fees + min/max limits,
+  customer_name/metadata, return/cancel/per-payment webhook URLs,
+  domain whitelist, webhook events 12 → 17, W8-F1 fix, OpenAPI
+  completeness, V2 aliases.
+- **Wave B (platform):** scheduler (subscription billing, settlement
+  auto-run, expiry sweep, dispatch), notifications inbox, SMTP
+  settings, team/RBAC invites + enforcement, TOTP recovery codes.
+- **Wave C (gateways/integrations):** Bank Asia/EBL/Standard
+  Chartered/City Bank + Binance Pay (**29 gateways**), invoice
+  pay-links, recurring payment links, SMMCrowd + Medusa modules,
+  WooCommerce HPOS/block checkout, Dart WebView helper.
+- **Counts:** 989 Rust tests, 166 API operations / 145 paths,
+  Android versionCode 12. Wave D (frontend/Android polish) stopped
+  on an execution-risk flag in its clone and is not in this release.
+
 ## [0.0.8] — 2026-12-02
 
 The **EVERYTHING** release — every remaining feasible deferred item

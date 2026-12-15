@@ -54,26 +54,19 @@ async fn scoped_merchant_ids(
     auth: &AuthUser,
     requested: Option<&str>,
 ) -> Result<Vec<String>, ApiError> {
-    let merchants = state.merchants.read().await;
     if let Some(merchant_id) = requested {
-        let owned = auth.is_admin()
-            || auth.merchant_id.as_deref() == Some(merchant_id)
-            || merchants
-                .get(merchant_id)
-                .map(|merchant| merchant.owner_user_id == auth.user_id)
-                .unwrap_or(false);
-        if !owned {
+        if !crate::access::has_access(state, auth, merchant_id, crate::access::VIEWER).await {
             return Err(ApiError::Forbidden(
                 "merchant belongs to another user".to_string(),
             ));
         }
         return Ok(vec![merchant_id.to_string()]);
     }
-    let mut ids: Vec<String> = merchants
-        .values()
-        .filter(|merchant| merchant.owner_user_id == auth.user_id)
-        .map(|merchant| merchant.id.clone())
-        .collect();
+    let mut ids: Vec<String> =
+        crate::access::accessible_merchant_ids(state, auth, crate::access::VIEWER)
+            .await
+            .into_iter()
+            .collect();
     if let Some(scoped) = auth.merchant_id.as_deref() {
         if !ids.iter().any(|id| id == scoped) {
             ids.push(scoped.to_string());
@@ -352,12 +345,20 @@ mod tests {
             gateway: "bkash".to_string(),
             amount: Money::new(minor, Currency::BDT),
             status,
+            customer_name: None,
             customer_email: email.map(str::to_string),
             customer_phone: phone.map(str::to_string),
             provider_trx_id: None,
             sender_number: None,
             reference: None,
             metadata: serde_json::Value::Null,
+            base_amount_minor: 0,
+            fee_minor: 0,
+            discount_minor: 0,
+            total_minor: 0,
+            return_url: None,
+            cancel_url: None,
+            webhook_url: None,
             proof_files: Vec::new(),
             proof_submitted_at: None,
             created_at: at(day, 10),

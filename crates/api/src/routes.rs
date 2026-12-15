@@ -27,9 +27,9 @@ use axum::{
 };
 
 use crate::handlers::{
-    admin, api_keys, auth, auth_flows, charges, dashboard, disputes, fx, gateways, invoices, kyc,
-    merchants, payment_links, payments, plugins_admin, product, provider_webhooks, settlements,
-    sms, subscriptions, transactions, webhooks,
+    admin, api_keys, auth, auth_flows, charges, dashboard, disputes, fx, gateways, inbox, invoices,
+    kyc, merchants, payment_links, payments, plugins_admin, product, provider_webhooks,
+    settlements, sms, subscriptions, transactions, webhooks,
 };
 use crate::state::AppState;
 
@@ -65,7 +65,7 @@ async fn health(State(state): State<AppState>) -> impl IntoResponse {
 
 /// Liveness probe: `GET /health/live` — the process is up.
 async fn health_live() -> impl IntoResponse {
-    Json(serde_json::json!({"status": "ok", "version": "0.0.8"}))
+    Json(serde_json::json!({"status": "ok", "version": "0.0.9"}))
 }
 
 /// Readiness probe: `GET /health/ready` — dependencies are
@@ -146,6 +146,25 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/auth/2fa/setup", post(auth::totp_setup))
         .route("/api/v1/auth/2fa/enable", post(auth::totp_enable))
         .route("/api/v1/auth/2fa/disable", post(auth::totp_disable))
+        .route(
+            "/api/v1/auth/2fa/recovery-codes/regenerate",
+            post(auth::totp_regenerate_recovery),
+        )
+        // v0.0.9 Wave B: in-app notification inbox.
+        .route("/api/v1/notifications", get(inbox::list_notifications))
+        .route(
+            "/api/v1/notifications/read-all",
+            post(inbox::mark_all_notifications_read),
+        )
+        .route(
+            "/api/v1/notifications/:id/read",
+            post(inbox::mark_notification_read),
+        )
+        // v0.0.9 Wave B: team invite acceptance (signed-in user).
+        .route(
+            "/api/v1/team/invites/accept",
+            post(product::accept_team_invite),
+        )
         // ---------------------------------------------------------
         // Merchants
         // ---------------------------------------------------------
@@ -164,6 +183,14 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/merchants/:id/settings",
             get(merchants::get_merchant_settings).put(merchants::update_merchant_settings),
+        )
+        .route(
+            "/api/v1/merchants/:id/smtp",
+            get(inbox::get_merchant_smtp).put(inbox::put_merchant_smtp),
+        )
+        .route(
+            "/api/v1/merchants/:id/smtp/test",
+            post(inbox::test_merchant_smtp),
         )
         // v0.0.8 W5: the merchant's ONE custom domain (tenancy-lite).
         .route(
@@ -198,6 +225,10 @@ pub fn build_router(state: AppState) -> Router {
             post(payments::submit_checkout),
         )
         .route("/api/v1/checkout/:id/proof", post(payments::submit_proof))
+        .route(
+            "/api/v1/checkout/:id/cancel",
+            post(payments::cancel_checkout),
+        )
         // ---------------------------------------------------------
         // Payment links (authenticated API + public pay page)
         // ---------------------------------------------------------
@@ -206,6 +237,11 @@ pub fn build_router(state: AppState) -> Router {
             post(payment_links::create_link).get(payment_links::list_links),
         )
         .route("/api/v1/payment-links/:id", get(payment_links::get_link))
+        // v0.0.9 Wave C: derived instances of a recurring link.
+        .route(
+            "/api/v1/payment-links/:id/instances",
+            get(payment_links::link_instances),
+        )
         .route(
             "/api/v1/payment-links/:id/deactivate",
             post(payment_links::deactivate_link),
@@ -245,6 +281,16 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/invoices/:id/pdf", get(invoices::get_invoice_pdf))
         .route("/api/v1/invoices/:id/send", post(invoices::send_invoice))
         .route("/api/v1/invoices/:id/pay", post(invoices::pay_invoice))
+        // v0.0.9 Wave C: tokenised public invoice pay link. The
+        // token is the capability; draft invoices stay invisible.
+        .route(
+            "/api/v1/invoices/public/:token",
+            get(invoices::public_invoice),
+        )
+        .route(
+            "/api/v1/invoices/public/:token/pay",
+            post(invoices::pay_public_invoice),
+        )
         .route(
             "/api/v1/invoices/:id/cancel",
             post(invoices::cancel_invoice),
@@ -345,7 +391,7 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route(
             "/api/v1/merchants/:id/team/:member_id",
-            delete(product::remove_team_member),
+            delete(product::remove_team_member).patch(product::update_team_member_role),
         )
         .route(
             "/api/v1/transactions/export.csv",
@@ -441,6 +487,12 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/webhooks/phonepe",
             post(provider_webhooks::phonepe_webhook),
         )
+        // v0.0.9 Wave C receiver: Binance Pay (HMAC-SHA512-signed
+        // webhook + server-to-server order-query re-validation).
+        .route(
+            "/api/v1/webhooks/binancepay",
+            post(provider_webhooks::binance_pay_webhook),
+        )
         .route("/api/v1/sms/recent", get(sms::recent_sms))
         .route(
             "/api/v1/callbacks/bkash",
@@ -486,6 +538,12 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/admin/notifications/dispatch",
             post(admin::dispatch_notifications),
         )
+        .route("/api/v1/admin/scheduler/run", post(admin::run_scheduler))
+        .route(
+            "/api/v1/admin/smtp",
+            get(inbox::get_platform_smtp).put(inbox::put_platform_smtp),
+        )
+        .route("/api/v1/admin/smtp/test", post(inbox::test_platform_smtp))
         .route("/api/v1/admin/fraud/flagged", get(admin::fraud_flagged))
         .route("/api/v1/admin/users", get(admin::list_users))
         .route("/api/v1/admin/merchants", get(admin::list_all_merchants))

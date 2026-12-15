@@ -214,6 +214,13 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: npm --prefix sdk/js test
 
+      # v0.0.9 Wave C: the Medusa payment provider
+      # (integrations/medusa) — zero-dependency node:test suite
+      # with a stubbed fetch layer.
+      - name: Test the Medusa provider
+        working-directory: ${{ github.workspace }}
+        run: node --test integrations/medusa/test/provider.test.mjs
+
   # Challenge Wave 6: the PHP SDK (sdk/php) — ubuntu-latest ships
   # php-cli, so no setup step is needed: lint every source file,
   # then run the dependency-free stub-transport test runner.
@@ -261,10 +268,11 @@ jobs:
         run: dart test
 
   # v0.0.8 W3: the CMS integration modules (integrations/) —
-  # WooCommerce plugin + WHMCS gateway module. Same setup as the
-  # php-sdk job (ubuntu-latest ships php-cli): lint every PHP file
-  # under integrations/, then run both dependency-free test suites
-  # (WordPress/WooCommerce and WHMCS functions are stubbed).
+  # WooCommerce plugin + WHMCS gateway module (+ v0.0.9 Wave C
+  # SMMCrowd module). Same setup as the php-sdk job
+  # (ubuntu-latest ships php-cli): lint every PHP file under
+  # integrations/, then run the dependency-free test suites
+  # (WordPress/WooCommerce, WHMCS and panel functions stubbed).
   php-integrations:
     name: PHP integrations (WooCommerce + WHMCS)
     runs-on: ubuntu-latest
@@ -283,6 +291,9 @@ jobs:
 
       - name: Run the WHMCS module tests
         run: php integrations/whmcs/tests/WhmcsTest.php
+
+      - name: Run the SMMCrowd module tests
+        run: php integrations/smmcrowd/tests/SmmCrowdTest.php
 
   docker:
     name: Docker (api + frontend images)

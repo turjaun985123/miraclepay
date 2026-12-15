@@ -1,14 +1,15 @@
 # MiraclePay API Reference
 
-**Version:** 0.0.8 (API crate version; the in-app update check in
+**Version:** 0.0.9 (API crate version; the in-app update check in
 Challenge Wave 8 compares this version against the latest GitHub
 release)
-**Operations:** 142 OpenAPI operations, counted from
-`operation_count()` in `crates/api/src/openapi.rs` after the
-v0.0.8 W1 provider receivers (`POST /api/v1/webhooks/aamarpay`,
-`POST /api/v1/webhooks/paytm`, `POST /api/v1/webhooks/phonepe`)
-landed on top of the v0.0.7 count of 138, plus the v0.0.8 W5
-custom-domain registration (`PUT /api/v1/merchants/{id}/custom-domain`).
+**Operations:** 166 OpenAPI operations, counted from
+`operation_count()` in `crates/api/src/openapi.rs` (v0.0.9 Wave A
+documented the six previously-undocumented routed operations and
+added `POST /api/v1/checkout/{id}/cancel`; Wave B added thirteen
+team/inbox/SMTP/scheduler/recovery operations; Wave C added the
+Binance Pay receiver, the tokenised invoice pay link and
+recurring-link instances).
 The canonical, always-current catalogue is the OpenAPI document
 itself, served at `GET /openapi.json`; this document describes the
 conventions (auth, money, errors, versioning) around it.
@@ -181,7 +182,8 @@ Auth key: **JWT** = §2.1 · **API key / JWT** = see §2.2 note · **Device key*
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | POST | `/api/v1/auth/register` | Public | Register a user account. Body: `{name, email, password}`. |
-| POST | `/api/v1/auth/login` | Public | Log in. Body: `{email, password}`; returns a JWT (24 h, see §2.1). |
+| POST | `/api/v1/auth/login` | Public | Log in. Body: `{email, password, totp_code?, recovery_code?}`; returns a JWT (24 h, see §2.1). With 2FA enabled, either a current TOTP code or a one-time recovery code is required (v0.0.9 Wave B). |
+| POST | `/api/v1/auth/2fa/recovery-codes/regenerate` | JWT | Replace all TOTP recovery codes (body `{code}` = current TOTP code). Returns the new codes once. Enabling 2FA also returns 10 recovery codes once; only hashes are stored and each code works once at login. |
 | GET | `/api/v1/auth/me` | JWT | Return the authenticated caller's own profile. |
 
 ### 4.3 Merchants
@@ -189,10 +191,11 @@ Auth key: **JWT** = §2.1 · **API key / JWT** = see §2.2 note · **Device key*
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | POST | `/api/v1/merchants` | JWT | Create a merchant owned by the caller. |
-| GET | `/api/v1/merchants` | JWT | List the caller's own merchants. |
+| GET | `/api/v1/merchants` | JWT | List merchants the caller owns or is an active team member of (v0.0.9 Wave B). |
 | GET | `/api/v1/merchants/{id}` | JWT | Get one merchant (owner or admin). |
 | PATCH | `/api/v1/merchants/{id}` | JWT | Update a merchant; all fields optional: `{business_name, phone, webhook_url}`. |
 | GET | `/api/v1/merchants/{id}/balance` | JWT | Get the merchant's balance. |
+| GET/PUT | `/api/v1/merchants/{id}/settings` | JWT | Merchant settings (branding, notifications, payout schedule). **v0.0.9 Wave A:** `allowed_domains` (array of plain domains, normalised on save, max 50) — when non-empty, charge/payment `return_url`/`cancel_url`/`webhook_url` hosts must match an entry or its subdomain. Empty = allow any. |
 | PUT | `/api/v1/merchants/{id}/custom-domain` | JWT | Register or clear the merchant's ONE custom domain (v0.0.8 W5, §4.3.1). Body: `{custom_domain: "pay.shop.example"}`; `null` or `""` clears it. Owner-only. Invalid hostname → `400`; a domain held by another merchant → `409`. |
 
 #### 4.3.1 Custom domains — hosted pay/checkout on your own hostname (v0.0.8 W5)
@@ -231,13 +234,13 @@ at it for management tasks; use the default host for those.
 
 ### 4.4 Gateways
 
-Gateway IDs are lowercase strings: `bkash`, `nagad`, `rocket`, `upay`, `surecash`, `cellfin`, `tap`, `okwallet` (BD wallets); `ibbl`, `dbblbank`, `bracbank`, `agrani` (BD banks); `sslcommerz`, `aamarpay` (BD aggregators); `upi`, `paytm`, `phonepe`, `razorpay` (IN); `easypaisa`, `jazzcash` (PK); `stripe`, `paypal`, `crypto`, `manual` (GLOBAL) — 24 gateways in total. Note: bare `dbbl` is **not** a gateway ID — it is the Rocket SMS sender alias; the DBBL bank-transfer gateway is `dbblbank`.
+Gateway IDs are lowercase strings: `bkash`, `nagad`, `rocket`, `upay`, `surecash`, `cellfin`, `tap`, `okwallet` (BD wallets); `ibbl`, `dbblbank`, `bracbank`, `agrani`, `bankasia`, `ebl`, `standardchartered`, `citybank` (BD banks, manual transfer); `sslcommerz`, `aamarpay` (BD aggregators); `upi`, `paytm`, `phonepe`, `razorpay` (IN); `easypaisa`, `jazzcash` (PK); `stripe`, `paypal`, `binancepay`, `crypto`, `manual` (GLOBAL) — 29 gateways in total. Note: bare `dbbl` is **not** a gateway ID — it is the Rocket SMS sender alias; the DBBL bank-transfer gateway is `dbblbank`.
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | GET | `/api/v1/gateways` | Public | List all gateways with ID, display name, and primary country / `GLOBAL`. |
 | GET | `/api/v1/merchants/{id}/gateways` | JWT | List the merchant's gateway configurations (secrets are masked in the view). |
-| PUT | `/api/v1/merchants/{id}/gateways` | JWT | Create or replace (upsert) one gateway configuration for the merchant; the body is a gateway config naming the gateway. **Required body fields:** `gateway`, `sandbox` (boolean — `true` for sandbox/test credentials, `false` for live), `enabled`; `merchant_number` is the receiving wallet/account number payers send to, `api_key`/`api_secret`/`extra` carry credentials where the gateway needs them. |
+| PUT | `/api/v1/merchants/{id}/gateways` | JWT | Create or replace (upsert) one gateway configuration for the merchant; the body is a gateway config naming the gateway. **Required body fields:** `gateway`, `sandbox` (boolean — `true` for sandbox/test credentials, `false` for live), `enabled`; `merchant_number` is the receiving wallet/account number payers send to, `api_key`/`api_secret`/`extra` carry credentials where the gateway needs them. **v0.0.9 Wave A:** optional `fee_fixed_minor`, `fee_percent_bps` (bps of base, 100 = 1%), `min_amount_minor`, `max_amount_minor`. Payable total = base + fixed + percent-of-base (integer math, percent rounds half-up). Min/max apply to the base amount and are enforced at payment/charge creation, payment-link/invoice pay, and checkout gateway switching with structured `400` codes `amount_below_gateway_minimum` / `amount_above_gateway_maximum`. |
 | DELETE | `/api/v1/merchants/{id}/gateways/{gateway}` | JWT | Delete the merchant's configuration for that gateway. |
 | GET | `/api/v1/merchants/{id}/gateways/status` | JWT | Configured vs. unconfigured gateway IDs for the merchant, in canonical gateway order. |
 
@@ -255,7 +258,7 @@ The PipraPay-style flow: create a charge, redirect the payer to its `checkout_ur
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| POST | `/api/v1/charges` | JWT or API key (`payments_write`) | Create a charge. Body: `{merchant_id, gateway, amount_minor, currency?, customer_email?, customer_phone?, reference?}` (`currency` defaults to `BDT`). Returns `201` with the flat charge: `{id, status, checkout_url, amount_minor, currency, gateway, merchant_id, reference, provider_trx_id, created_at}`, where `checkout_url` is `"/checkout/{id}"` on this platform. |
+| POST | `/api/v1/charges` | JWT or API key (`payments_write`) | Create a charge. Body: `{merchant_id, gateway, amount_minor, currency?, customer_name?, customer_email?, customer_phone?, reference?, metadata?, return_url?, cancel_url?, webhook_url?}` (`currency` defaults to `BDT`). `metadata` must be a JSON object serialising to ≤ 4096 bytes; URLs must be http/https and, when the merchant's `allowed_domains` setting is non-empty, on an allowed domain/subdomain (`400` code `domain_not_allowed`). Returns `201` with the flat charge incl. `amount_minor`/`base_amount_minor`, `fee_minor`, `discount_minor`, `total_minor` (payable), `customer_name`, `metadata` and the URLs. `checkout_url` is absolute (`{PUBLIC_BASE_URL}/checkout/{id}`) when the `PUBLIC_BASE_URL` env var is configured, otherwise the relative `"/checkout/{id}"`. **V2 compat aliases:** `amount` as a decimal string/number in major units (`"100.00"` → 10000 minor; `amount_minor` wins when both are sent), `email_mobile` (mapped to email if it contains `@`, else phone; explicit fields win), `full_name` → `customer_name`, `redirect_url` → `return_url`. The same new fields are accepted by `POST /api/v1/payments`. On completion the checkout page auto-redirects to `return_url` with signed `payment_id`, `status`, `signature` query params (hex HMAC-SHA256 of `"{payment_id}.{status}"` under the merchant's webhook signing secret); the cancel path (`POST /api/v1/checkout/{id}/cancel`, public) redirects to `cancel_url` the same way. Always re-verify status server-side before fulfilling. |
 | GET | `/api/v1/charges/{id}` | JWT or API key (`payments_read`) | Read one of the caller's charges back, including its current `status`. Another merchant's charge is `403`. |
 | POST | `/api/v1/charges/{id}/refund` | JWT or API key (`refunds_write`) | Refund a charge through the refund flow. Body: optional `amount_minor` (omit for the full remaining refundable amount) and optional `reason`. Returns the created refund record with `201`. |
 | GET | `/api/v1/checkout/{id}` | Public | Checkout details for a payment, for rendering the checkout page. Includes `receiving_number` (`string \| null`, payer-safe — see §4.6.1): the merchant's receiving wallet number for the transaction's gateway, or `null` when none is configured for that gateway. |
@@ -265,7 +268,8 @@ The PipraPay-style flow: create a charge, redirect the payer to its `checkout_ur
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| POST | `/api/v1/payment-links` | JWT | Create a payment link for a merchant the caller owns. **Required body fields:** `merchant_id`, `title`, `currency`, `collect_phone` (boolean), `collect_email` (boolean); `amount_minor` fixes the amount (omit for an open-amount link), `description`, `max_uses`, `expires_at`/`expires_in_hours` are optional. The title is slugified into the public slug. |
+| POST | `/api/v1/payment-links` | JWT | Create a payment link for a merchant the caller owns. **Required body fields:** `merchant_id`, `title`, `currency`, `collect_phone` (boolean), `collect_email` (boolean); `amount_minor` fixes the amount (omit for an open-amount link), `description`, `max_uses`, `expires_at`/`expires_in_hours` are optional. The title is slugified into the public slug. **Recurring links (v0.0.9 Wave C):** `recurrence_interval_days` (1–366) + optional `recurrence_max_cycles` make the link recurring — requires a fixed `amount_minor`; each payment settles one cycle and the next payable instance falls due one interval later (paying early keeps the schedule, paying late re-anchors); the link exhausts at the cycle cap. The public view carries `recurring`, `recurrence_interval_days`, `next_due_at`. |
+| GET | `/api/v1/payment-links/{id}/instances` | JWT | Derived payable instances of a recurring link (v0.0.9 Wave C): `[{cycle, due_at, status}]` with status `paid` / `due` / `upcoming`; empty for a one-off link. Owner-scoped. |
 | GET | `/api/v1/payment-links` | JWT | List payment links; optional `merchant_id` filter. |
 | GET | `/api/v1/payment-links/{id}` | JWT | Get one payment link. |
 | POST | `/api/v1/payment-links/{id}/deactivate` | JWT | Deactivate a payment link so its public page no longer accepts payment. |
@@ -309,6 +313,8 @@ Invoice statuses: `draft`, `sent`, `paid`, `overdue`, `cancelled`, `void`.
 | POST | `/api/v1/invoices/{id}/send` | JWT or API key (`invoices_write`) | Mark an invoice as sent to the customer. |
 | POST | `/api/v1/invoices/{id}/pay` | Public (or API key `invoices_write` / JWT when a credential is presented) | Pay an invoice. Body: `{gateway, sender_number?}` — for example `gateway: "bkash"`. Returns `{transaction_id, invoice_id}`. Stays public with no credential because the payer is the merchant's customer; a presented credential must be valid and carry `invoices_write`. |
 | POST | `/api/v1/invoices/{id}/cancel` | JWT or API key (`invoices_write`) | Cancel an invoice (rejected with `409` if it is already paid). |
+| GET | `/api/v1/invoices/public/{token}` | Public | Tokenised invoice pay link (v0.0.9 Wave C): payer-safe view (number, merchant name, line items, totals, `payable`, offered gateway ids — no invoice/merchant id, customer email, or token). Every invoice mints an unguessable `pay_token` at creation (responses carry `pay_url_path`); the send email and the PDF embed the absolute pay URL. Draft invoices and unknown tokens are the same `404`. |
+| POST | `/api/v1/invoices/public/{token}/pay` | Public | Pay through the tokenised pay link; body and semantics exactly as `POST /api/v1/invoices/{id}/pay`. |
 
 ### 4.8 Transactions & Refunds
 
@@ -344,7 +350,7 @@ Management endpoints plus delivery status. Actual delivery is performed by the *
 | POST | `/api/v1/webhooks/events/{id}/redeliver` | JWT | Queue a fresh delivery for an existing event (the merchant must have a webhook URL configured). Returns `202`; the API-process executor picks the queued delivery up within ~2 s and POSTs it. |
 | POST | `/api/v1/webhooks/test-signature` | JWT | Check a signature without delivering anything. Body: `{secret, payload, signature}`; returns `{"valid": true|false}` — `false` also for malformed signatures. |
 | GET | `/api/v1/webhooks/endpoints` | JWT or API key (`webhooks_manage`) | List the caller's merchants' webhook endpoints (Challenge Wave 6); optional `merchant_id` filter. An endpoint is `{id, merchant_id, url, events, active, secret, created_at}` — `secret` (`whsec_…`) is generated at creation and returned on these owner-authenticated surfaces so receivers can verify delivery signatures (v0.0.7); an empty `events` list means *all* events. |
-| POST | `/api/v1/webhooks/endpoints` | JWT or API key (`webhooks_manage`) | Create an endpoint. Body: `{merchant_id, url, events?, active?}`. The URL must start with `http://` or `https://`; every entry of `events` must be one of the 12 catalogue types (§5.3) — anything else is `400`. Returns `201`. |
+| POST | `/api/v1/webhooks/endpoints` | JWT or API key (`webhooks_manage`) | Create an endpoint. Body: `{merchant_id, url, events?, active?}`. The URL must start with `http://` or `https://`; every entry of `events` must be one of the 17 catalogue types (§5.3) — anything else is `400`. Returns `201`. |
 | PUT | `/api/v1/webhooks/endpoints/{id}` | JWT or API key (`webhooks_manage`) | Update an endpoint's `url`, `events`, and/or `active`; omitted fields keep their stored values. Other merchants' endpoints are `404`. |
 | DELETE | `/api/v1/webhooks/endpoints/{id}` | JWT or API key (`webhooks_manage`) | Delete an endpoint. When a merchant's last endpoint is deleted, its legacy `webhook_url` (below) becomes the delivery destination again. |
 
@@ -384,6 +390,56 @@ Every endpoint in this group requires a JWT with role `admin`; any other authent
 | GET | `/api/v1/admin/settings` | Admin | Get the platform settings. |
 | PUT | `/api/v1/admin/settings` | Admin | Replace the platform settings with the JSON body. |
 | POST | `/api/v1/admin/plugins/install` | Admin | Install a plugin from a zip archive (Challenge Wave 6). Body: `{filename, content_base64}` — the platform's JSON-file pattern, no multipart. Entries with absolute paths, `..` components, or symlinks are rejected (`400`) before anything is written; the archive's `plugin.toml` is parsed with the plugin SPI's own parser and must be API-compatible. The plugin is extracted under `PLUGINS_DIR/<id>/` and hot-loaded **disabled by default**; the response is `{installed, id, name, version, kind, enabled, hot_loaded, restart_required, load_error}`. |
+
+### 4.13 Scheduler, notifications, SMTP, team (v0.0.9 Wave B)
+
+**Scheduler.** The API process runs a periodic scheduler
+(`SCHEDULER_INTERVAL_SECS`, default 60, minimum 5, `0` or
+`SCHEDULER_DISABLED=1` disables): subscription billing (due
+subscriptions get a `Sent` invoice by email and their period
+advances; cancel-at-period-end subscriptions expire instead),
+settlement auto-run (honouring merchant `auto_settle` +
+`settle_threshold_minor` and `payout_schedule`/`payout_day`),
+payment expiry sweep (pending payments older than the platform
+`checkout_session_minutes` become `expired` and emit
+`payment.expired`), and notification dispatch. The worker binary
+can drive the same jobs externally via
+`POST /api/v1/admin/scheduler/run` (admin; returns per-job counts).
+Manual trigger endpoints remain available.
+
+**Notifications.** When merchant settings `notify_on_payment` /
+`notify_on_refund` are on (default), a completed payment / succeeded
+refund queues an email to the merchant owner plus an in-app inbox
+entry. `GET /api/v1/notifications` lists the caller's inbox
+(`{notifications, unread}`), `POST /api/v1/notifications/{id}/read`
+marks one read, `POST /api/v1/notifications/read-all` marks all.
+Email dispatch uses stored SMTP (below) or the `SMTP_*` env
+fallback; with neither configured, email stays `queued` with
+`delivery_note: "smtp_not_configured"` — never faked as sent.
+The `sms` notification channel has no sender in MiraclePay: such
+notifications are marked `undeliverable` with an explanatory
+`delivery_note`. Invoice send (`POST /api/v1/invoices/{id}/send`)
+dispatches immediately when SMTP is configured.
+
+**SMTP settings.** `GET|PUT /api/v1/admin/smtp` (platform) and
+`GET|PUT /api/v1/merchants/{id}/smtp` (merchant admin/owner) store
+`{host, port, from, user, password, tls}`. The password is
+write-only: responses carry `password_set` only, and a blank
+password on PUT keeps the stored one. Resolution order: merchant
+override → platform config → `SMTP_*` env. `POST …/smtp/test`
+sends a test email (body `{to?}`, default the caller's email).
+
+**Team / RBAC.** `POST /api/v1/merchants/{id}/team` (admin+) invites
+`{email, role}` and returns a one-time `invite_token` (also emailed;
+only its hash is stored, 7-day expiry). The invited account accepts
+with `POST /api/v1/team/invites/accept` `{token}` — the account
+email must match the invite; new accounts register first, then
+accept. Roles on merchant-scoped routes: `viewer` read-only,
+`staff` operate (payments, links, invoices, refunds, disputes),
+`admin` manage (settings, gateways, API keys, team, SMTP, KYC),
+owner/platform-admin always full access. Unaccepted invites grant
+nothing. `PATCH /api/v1/merchants/{id}/team/{member_id}` changes a
+role; `DELETE` removes the member.
 
 ---
 
@@ -426,15 +482,11 @@ Respond with any `2xx` status to acknowledge a delivery. Any other status, or no
 
 ### 5.3 Event types
 
-Event types are dotted, lowercase names. The types actually emitted by v0.0.1 handlers are:
-
-| Event type | Emitted when |
-|---|---|
-| `payment.created` | A payment is created via `POST /api/v1/payments`. |
-| `payment.completed` | A payment is settled — in v0.0.1, when SMS verification (`POST /api/v1/sms`) exactly matches a pending/processing transaction. Its `payload` carries `transaction_id`, `merchant_id`, `gateway`, `amount_minor`, `currency`, `status`, `provider_trx_id`, `sender_number`, and `reference`. |
-| `payment.refunded` | A refund is created via `POST /api/v1/transactions/{id}/refunds`. Its `payload` carries `refund_id`, `amount_minor`, `currency`, and `status` alongside the transaction identifiers. |
-
-`payment.failed` is the other name given as an example of the naming scheme in the domain code; no v0.0.1 handler emits it, so do not depend on receiving it in this version.
+Event types are dotted, lowercase names. The 17-type catalogue
+and every emission point are documented in
+[webhooks.md](webhooks.md); since v0.0.9 Wave A that includes
+`payment.processing`, `payment.failed`, `payment.expired`,
+`payment.cancelled`, and `invoice.paid`.
 
 ### 5.4 Retries and dead letters
 

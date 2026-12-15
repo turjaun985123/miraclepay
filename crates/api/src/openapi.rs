@@ -27,6 +27,27 @@ const ROUTES: &[(&str, &[&str], &str, &str, bool)] = &[
         false,
     ),
     (
+        "/health/live",
+        &["get"],
+        "Liveness probe (process up)",
+        "System",
+        false,
+    ),
+    (
+        "/health/ready",
+        &["get"],
+        "Readiness probe (dependencies reachable; 503 when not)",
+        "System",
+        false,
+    ),
+    (
+        "/openapi.json",
+        &["get"],
+        "This OpenAPI document",
+        "System",
+        false,
+    ),
+    (
         "/metrics",
         &["get"],
         "Prometheus metrics exposition",
@@ -136,6 +157,41 @@ const ROUTES: &[(&str, &[&str], &str, &str, bool)] = &[
         &["post"],
         "Disable TOTP 2FA with a code",
         "Auth",
+        true,
+    ),
+    (
+        "/api/v1/auth/2fa/recovery-codes/regenerate",
+        &["post"],
+        "Regenerate TOTP recovery codes (shown once)",
+        "Auth",
+        true,
+    ),
+    (
+        "/api/v1/notifications",
+        &["get"],
+        "In-app notification inbox with unread count",
+        "Notifications",
+        true,
+    ),
+    (
+        "/api/v1/notifications/read-all",
+        &["post"],
+        "Mark all inbox notifications read",
+        "Notifications",
+        true,
+    ),
+    (
+        "/api/v1/notifications/{id}/read",
+        &["post"],
+        "Mark one inbox notification read",
+        "Notifications",
+        true,
+    ),
+    (
+        "/api/v1/team/invites/accept",
+        &["post"],
+        "Accept a merchant team invite (links the account)",
+        "Merchants",
         true,
     ),
     (
@@ -258,9 +314,16 @@ const ROUTES: &[(&str, &[&str], &str, &str, bool)] = &[
         false,
     ),
     (
+        "/api/v1/checkout/{id}/cancel",
+        &["post"],
+        "Cancel a checkout payment (public, pending/processing only; signed cancel redirect)",
+        "Payments",
+        false,
+    ),
+    (
         "/api/v1/payment-links",
         &["post", "get"],
-        "Create / list payment links",
+        "Create / list payment links (recurrence_interval_days + recurrence_max_cycles make a recurring link)",
         "Payment Links",
         true,
     ),
@@ -268,6 +331,13 @@ const ROUTES: &[(&str, &[&str], &str, &str, bool)] = &[
         "/api/v1/payment-links/{id}",
         &["get"],
         "Get a payment link",
+        "Payment Links",
+        true,
+    ),
+    (
+        "/api/v1/payment-links/{id}/instances",
+        &["get"],
+        "Derived payable instances of a recurring payment link (paid / due / upcoming cycles)",
         "Payment Links",
         true,
     ),
@@ -347,6 +417,20 @@ const ROUTES: &[(&str, &[&str], &str, &str, bool)] = &[
         "Pay an invoice",
         "Invoices",
         true,
+    ),
+    (
+        "/api/v1/invoices/public/{token}",
+        &["get"],
+        "Public invoice pay-link view (tokenised, payer-safe fields only)",
+        "Invoices",
+        false,
+    ),
+    (
+        "/api/v1/invoices/public/{token}/pay",
+        &["post"],
+        "Pay an invoice through its tokenised public pay link",
+        "Invoices",
+        false,
     ),
     (
         "/api/v1/invoices/{id}/cancel",
@@ -575,8 +659,22 @@ const ROUTES: &[(&str, &[&str], &str, &str, bool)] = &[
     ),
     (
         "/api/v1/merchants/{id}/team/{member_id}",
-        &["delete"],
-        "Remove a team member",
+        &["delete", "patch"],
+        "Remove a team member / change their role",
+        "Merchants",
+        true,
+    ),
+    (
+        "/api/v1/merchants/{id}/smtp",
+        &["get", "put"],
+        "Merchant SMTP settings (password write-only)",
+        "Merchants",
+        true,
+    ),
+    (
+        "/api/v1/merchants/{id}/smtp/test",
+        &["post"],
+        "Send an SMTP test email for this merchant",
         "Merchants",
         true,
     ),
@@ -693,6 +791,27 @@ const ROUTES: &[(&str, &[&str], &str, &str, bool)] = &[
         false,
     ),
     (
+        "/api/v1/webhooks/razorpay",
+        &["post"],
+        "Razorpay webhook receiver (HMAC signature-verified)",
+        "Provider webhooks",
+        false,
+    ),
+    (
+        "/api/v1/webhooks/sslcommerz",
+        &["post"],
+        "SSLCommerz IPN receiver (re-validated server-to-server before settling)",
+        "Provider webhooks",
+        false,
+    ),
+    (
+        "/api/v1/sms/recent",
+        &["get"],
+        "Caller's recent SMS ingest log + last parsed balance per gateway",
+        "SMS",
+        true,
+    ),
+    (
         "/api/v1/callbacks/bkash",
         &["post"],
         "bKash tokenized callback (execute-verified)",
@@ -717,6 +836,13 @@ const ROUTES: &[(&str, &[&str], &str, &str, bool)] = &[
         "/api/v1/webhooks/phonepe",
         &["post"],
         "PhonePe callback receiver (X-VERIFY checksum-verified)",
+        "Provider webhooks",
+        false,
+    ),
+    (
+        "/api/v1/webhooks/binancepay",
+        &["post"],
+        "Binance Pay webhook receiver (HMAC-SHA512 signature + order-query re-validation)",
         "Provider webhooks",
         false,
     ),
@@ -801,6 +927,27 @@ const ROUTES: &[(&str, &[&str], &str, &str, bool)] = &[
         "/api/v1/admin/notifications/dispatch",
         &["post"],
         "Dispatch queued notifications via SMTP (admin)",
+        "Admin",
+        true,
+    ),
+    (
+        "/api/v1/admin/scheduler/run",
+        &["post"],
+        "Run one scheduler tick now (admin)",
+        "Admin",
+        true,
+    ),
+    (
+        "/api/v1/admin/smtp",
+        &["get", "put"],
+        "Platform SMTP settings (admin, password write-only)",
+        "Admin",
+        true,
+    ),
+    (
+        "/api/v1/admin/smtp/test",
+        &["post"],
+        "Send a platform SMTP test email (admin)",
         "Admin",
         true,
     ),
@@ -954,7 +1101,7 @@ pub fn spec() -> Value {
         "openapi": "3.1.0",
         "info": {
             "title": "MiraclePay API",
-            "version": "0.0.8",
+            "version": "0.0.9",
             "description": "Self-hosted payment automation: gateways, SMS verification, checkout, payment links, invoices, subscriptions, settlements, webhooks.",
             "license": { "name": "AGPL-3.0" }
         },
@@ -1086,7 +1233,7 @@ mod tests {
     fn spec_is_openapi_3_1_with_security_scheme() {
         let doc = spec();
         assert_eq!(doc["openapi"], "3.1.0");
-        assert_eq!(doc["info"]["version"], "0.0.8");
+        assert_eq!(doc["info"]["version"], "0.0.9");
         assert!(doc["components"]["securitySchemes"]["bearerAuth"].is_object());
     }
 
@@ -1119,10 +1266,18 @@ mod tests {
         // Challenge Wave 8 added GET /admin/update-check (1).
         // v0.0.8 W1 added three provider receivers (aamarPay IPN,
         // Paytm and PhonePe callbacks). v0.0.8 W5 added one:
-        // PUT /merchants/{id}/custom-domain.
+        // PUT /merchants/{id}/custom-domain. v0.0.9 Wave A
+        // documented six previously-undocumented routed ops and
+        // added checkout cancel (+7); Wave B added thirteen
+        // (recovery-code regenerate, inbox (3), team invite
+        // accept, team role PATCH, merchant SMTP (3), admin
+        // scheduler run, admin SMTP (3)); Wave C added four
+        // (Binance Pay webhook receiver, tokenised public
+        // invoice pay link GET + POST pay, recurring-link
+        // instances).
         // If you add a route, add it to ROUTES above and update
         // this number.
-        assert_eq!(operation_count(), 142);
+        assert_eq!(operation_count(), 166);
     }
 
     #[test]

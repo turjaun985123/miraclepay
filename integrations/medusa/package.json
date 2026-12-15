@@ -1,0 +1,17 @@
+{
+  "name": "@miraclepay/medusa-provider",
+  "version": "0.0.8",
+  "description": "MiraclePay payment provider for Medusa: charges façade + hosted checkout + signed webhooks. Zero dependencies.",
+  "license": "AGPL-3.0",
+  "type": "module",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test test/provider.test.mjs"
+  }
+}

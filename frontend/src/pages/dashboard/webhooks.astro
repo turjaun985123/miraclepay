@@ -178,7 +178,12 @@ import DashboardNav from '../../components/DashboardNav.astro';
           </thead>
           <tbody>
             <tr><td class="mono small">payment.created</td><td>A payment is initiated.</td></tr>
+            <tr><td class="mono small">payment.processing</td><td>A payment enters processing (created, checkout submitted, or invoice payment started).</td></tr>
             <tr><td class="mono small">payment.completed</td><td>A payment settles (e.g. its verification SMS matches).</td></tr>
+            <tr><td class="mono small">payment.failed</td><td>A provider reports the payment failed.</td></tr>
+            <tr><td class="mono small">payment.expired</td><td>A payment expires (provider report or expiry sweep).</td></tr>
+            <tr><td class="mono small">payment.cancelled</td><td>The payer cancels at checkout.</td></tr>
+            <tr><td class="mono small">invoice.paid</td><td>An invoice is paid.</td></tr>
             <tr><td class="mono small">payment.refunded</td><td>A transaction&rsquo;s refund coverage changes its status.</td></tr>
             <tr><td class="mono small">refund.succeeded</td><td>A refund is settled as succeeded.</td></tr>
             <tr><td class="mono small">refund.failed</td><td>A refund is settled as failed.</td></tr>
@@ -388,13 +393,18 @@ import DashboardNav from '../../components/DashboardNav.astro';
     [key: string]: unknown;
   }
 
-  // The 12-type catalogue (mirrors EVENT_TYPES in the backend
+  // The 17-type catalogue (mirrors EVENT_TYPES in the backend
   // webhook module); used for the add-endpoint checkboxes.
   const EVENT_TYPES = [
     'dispute.closed',
     'dispute.opened',
+    'invoice.paid',
+    'payment.cancelled',
     'payment.completed',
     'payment.created',
+    'payment.expired',
+    'payment.failed',
+    'payment.processing',
     'payment.refunded',
     'refund.failed',
     'refund.succeeded',

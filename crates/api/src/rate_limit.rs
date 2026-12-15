@@ -5,8 +5,16 @@
 //! with HTTP 429 once the class budget is spent.
 //!
 //! Route classes and budgets (per key, per minute):
-//! - **auth** (`/api/v1/auth/*`) — 10: credential endpoints are the
+//! - **auth** (unauthenticated credential endpoints under
+//!   `/api/v1/auth/`: register, login, password-reset and
+//!   email-verification request/confirm) — 10: these are the
 //!   brute-force target, so they get the tightest budget.
+//!   Authenticated session endpoints (`me`, `refresh`, `logout`,
+//!   `sessions`, `change-password`, `2fa/*`) are NOT in this class:
+//!   they require a bearer token, and counting them against the
+//!   brute-force budget locked legitimate users out of e.g.
+//!   `GET /auth/me` after a handful of logins (Wave B CI,
+//!   run 49495381297). They fall under the general API budget.
 //! - **sms** (`POST /api/v1/sms`) — 120: a merchant phone can burst
 //!   legitimate payment SMS, but a runaway device must not flood.
 //! - **api** (everything else under `/api/`) — 600.
@@ -35,9 +43,19 @@ pub const SMS_LIMIT: u32 = 120;
 /// Budget for the general API class, per key per window.
 pub const API_LIMIT: u32 = 600;
 
+/// Whether `path` is an unauthenticated credential endpoint: the
+/// only routes in the tight **auth** budget. Everything else under
+/// `/api/v1/auth/` requires a bearer token and uses the general
+/// API budget instead (see the module docs).
+fn is_unauthenticated_auth(path: &str) -> bool {
+    matches!(path, "/api/v1/auth/register" | "/api/v1/auth/login")
+        || path.starts_with("/api/v1/auth/password-reset/")
+        || path.starts_with("/api/v1/auth/email-verification/")
+}
+
 /// Which budget a request path falls under (`None` = unlimited).
 pub fn classify(path: &str, method: &str) -> Option<(&'static str, u32)> {
-    if path.starts_with("/api/v1/auth/") {
+    if is_unauthenticated_auth(path) {
         Some(("auth", AUTH_LIMIT))
     } else if path == "/api/v1/sms" && method.eq_ignore_ascii_case("POST") {
         Some(("sms", SMS_LIMIT))
@@ -147,6 +165,25 @@ mod tests {
         assert_eq!(
             classify("/api/v1/auth/login", "POST"),
             Some(("auth", AUTH_LIMIT))
+        );
+        assert_eq!(
+            classify("/api/v1/auth/register", "POST"),
+            Some(("auth", AUTH_LIMIT))
+        );
+        assert_eq!(
+            classify("/api/v1/auth/password-reset/request", "POST"),
+            Some(("auth", AUTH_LIMIT))
+        );
+        assert_eq!(
+            classify("/api/v1/auth/email-verification/confirm", "POST"),
+            Some(("auth", AUTH_LIMIT))
+        );
+        // Authenticated session endpoints use the general budget,
+        // never the brute-force one.
+        assert_eq!(classify("/api/v1/auth/me", "GET"), Some(("api", API_LIMIT)));
+        assert_eq!(
+            classify("/api/v1/auth/2fa/recovery-codes/regenerate", "POST"),
+            Some(("api", API_LIMIT))
         );
         assert_eq!(classify("/api/v1/sms", "POST"), Some(("sms", SMS_LIMIT)));
         assert_eq!(classify("/api/v1/sms", "GET"), Some(("api", API_LIMIT)));

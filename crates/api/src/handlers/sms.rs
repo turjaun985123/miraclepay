@@ -315,17 +315,7 @@ async fn receive_sms_inner(
             // 2000 ms)); every failure mode returns the original
             // payload, so it can never fail or drop this settlement
             // or its webhook event.
-            let payload = json!({
-                "transaction_id": completed.id,
-                "merchant_id": completed.merchant_id,
-                "gateway": completed.gateway,
-                "amount_minor": completed.amount.amount_minor,
-                "currency": completed.amount.currency.code(),
-                "status": completed.status,
-                "provider_trx_id": completed.provider_trx_id,
-                "sender_number": completed.sender_number,
-                "reference": completed.reference,
-            });
+            let payload = AppState::tx_webhook_payload(&completed, json!({}));
             let payload = crate::plugins::apply_webhook_transformer(
                 &state,
                 &merchant_id,
@@ -362,6 +352,7 @@ async fn receive_sms_inner(
                 crate::plugins::notification_arg("payment.completed", &event_id, &completed, None),
             )
             .await;
+            crate::notify::queue_payment_completed(&state, &completed).await;
 
             Ok((
                 StatusCode::OK,
@@ -482,18 +473,7 @@ async fn plugin_settle_attempt(
     // envelope fields are never transformed. Awaited but
     // hard-bounded (spec §3.4); every failure mode keeps the
     // original payload.
-    let payload = json!({
-        "transaction_id": completed.id,
-        "merchant_id": completed.merchant_id,
-        "gateway": completed.gateway,
-        "amount_minor": completed.amount.amount_minor,
-        "currency": completed.amount.currency.code(),
-        "status": completed.status,
-        "provider_trx_id": completed.provider_trx_id,
-        "sender_number": completed.sender_number,
-        "reference": completed.reference,
-        "via": "sms_plugin_parser",
-    });
+    let payload = AppState::tx_webhook_payload(&completed, json!({ "via": "sms_plugin_parser" }));
     let payload =
         crate::plugins::apply_webhook_transformer(state, merchant_id, "payment.completed", payload)
             .await;
@@ -521,6 +501,7 @@ async fn plugin_settle_attempt(
         crate::plugins::notification_arg("payment.completed", &event_id, &completed, None),
     )
     .await;
+    crate::notify::queue_payment_completed(state, &completed).await;
     Some(Ok((
         StatusCode::OK,
         Json(json!({

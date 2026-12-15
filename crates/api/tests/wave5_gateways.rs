@@ -1,6 +1,7 @@
 //! Challenge Wave 5 integration tests:
-//! * the gateway catalogue lists all 24 gateways (incl. the new
-//!   BD wallets, banks and SSLCommerz, and the v0.0.8 crypto rail);
+//! * the gateway catalogue lists all 29 gateways (incl. the
+//!   BD wallets, banks and SSLCommerz, the v0.0.8 crypto rail,
+//!   and the v0.0.9 Wave C banks + Binance Pay);
 //! * the Razorpay webhook receiver: unconfigured → 503, bad
 //!   signature → 400 with no settlement, valid signature settles
 //!   a `payment.captured` event by reference (idempotently);
@@ -136,12 +137,20 @@ fn seed_tx(
         gateway: gateway.to_string(),
         amount: Money::new(amount_minor, Currency::BDT),
         status,
+        customer_name: None,
         customer_email: None,
         customer_phone: Some("01712345678".to_string()),
         provider_trx_id: None,
         sender_number: None,
         reference: reference.map(str::to_string),
         metadata: json!({}),
+        base_amount_minor: 0,
+        fee_minor: 0,
+        discount_minor: 0,
+        total_minor: 0,
+        return_url: None,
+        cancel_url: None,
+        webhook_url: None,
         proof_files: Vec::new(),
         proof_submitted_at: None,
         created_at: now,
@@ -154,7 +163,7 @@ fn seed_tx(
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
-async fn gateway_catalogue_lists_all_24_gateways() {
+async fn gateway_catalogue_lists_all_29_gateways() {
     let (app, _state) = app_with_state();
     let (status, body) = send(&app, request(Method::GET, "/api/v1/gateways", None, None)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -164,7 +173,7 @@ async fn gateway_catalogue_lists_all_24_gateways() {
         .iter()
         .map(|g| g["id"].as_str().expect("gateway id"))
         .collect();
-    assert_eq!(ids.len(), 24, "{ids:?}");
+    assert_eq!(ids.len(), 29, "{ids:?}");
     for expected in [
         "cellfin",
         "tap",
@@ -175,6 +184,11 @@ async fn gateway_catalogue_lists_all_24_gateways() {
         "agrani",
         "sslcommerz",
         "aamarpay",
+        "bankasia",
+        "ebl",
+        "standardchartered",
+        "citybank",
+        "binancepay",
         "crypto",
     ] {
         assert!(ids.contains(&expected), "missing {expected}: {ids:?}");

@@ -284,7 +284,7 @@ async fn health_reports_ok_and_version_0_0_2() {
 
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["status"], json!("ok"));
-    assert_eq!(body["version"], json!("0.0.8"));
+    assert_eq!(body["version"], json!("0.0.9"));
     assert_eq!(body["name"], json!("MiraclePay"));
 }
 
@@ -685,6 +685,12 @@ async fn public_payment_link_flow_settles_via_sms() {
         // merchant's own payer-facing instruction text.
         "support_email",
         "gateway_instructions",
+        // v0.0.9 Wave C: recurring-link schedule flags — the payer
+        // must know the link recurs and when the next cycle is
+        // due; no internal ids/counts cross (see payment_links.rs).
+        "recurring",
+        "recurrence_interval_days",
+        "next_due_at",
     ];
     for key in object.keys() {
         assert!(

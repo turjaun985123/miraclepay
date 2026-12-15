@@ -31,7 +31,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 
         <div class="field" id="totp-field" hidden>
           <label class="label" for="totp-code" data-i18n="auth_totp">Two-factor code</label>
-          <input class="input" id="totp-code" name="totp_code" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="6-digit code from your authenticator app" aria-describedby="totp-hint" />
+          <input class="input" id="totp-code" name="totp_code" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="6-digit code, or a recovery code (XXXX-XXXX)" aria-describedby="totp-hint" />
           <p class="field-hint" id="totp-hint">Enter the 6-digit code from your authenticator app if you enabled two-factor authentication.</p>
           <p class="field-hint">This account has two-factor authentication enabled.</p>
         </div>
@@ -96,10 +96,14 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 
     const totpField = document.getElementById('totp-field');
     const totpInput = document.getElementById('totp-code') as HTMLInputElement | null;
-    const totpCode = totpInput?.value.trim() || undefined;
+    const rawCode = totpInput?.value.trim() || undefined;
+    // A recovery code (XXXX-XXXX) goes in its own field.
+    const isRecovery = rawCode !== undefined && !/^\d{6}$/.test(rawCode);
+    const totpCode = isRecovery ? undefined : rawCode;
+    const recoveryCode = isRecovery ? rawCode : undefined;
 
     try {
-      const result: unknown = await login(email, password, totpCode);
+      const result: unknown = await login(email, password, totpCode, recoveryCode);
       const token =
         typeof result === 'string'
           ? result

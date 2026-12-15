@@ -70,6 +70,12 @@ pub struct User {
     /// Whether TOTP 2FA is enforced at login for this user.
     #[serde(default)]
     pub totp_enabled: bool,
+    /// SHA-256 hashes of unused TOTP recovery codes (v0.0.9 Wave B).
+    /// Plaintext codes are shown once at generation; only hashes are
+    /// stored, each code is single-use, and the list is never
+    /// serialised into API responses.
+    #[serde(default, skip_serializing)]
+    pub totp_recovery_hashes: Vec<String>,
     /// When the user record was created.
     pub created_at: DateTime<Utc>,
 }
@@ -158,6 +164,7 @@ mod tests {
             suspended: false,
             totp_secret: None,
             totp_enabled: false,
+            totp_recovery_hashes: Vec::new(),
             created_at: Utc::now(),
         }
     }

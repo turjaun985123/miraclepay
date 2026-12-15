@@ -1,4 +1,4 @@
-//! MiraclePay API server binary (v0.0.8).
+//! MiraclePay API server binary (v0.0.9).
 //! Env: PORT (default 8080), JWT_SECRET, ADMIN_EMAIL, ADMIN_PASSWORD,
 //! DATABASE_URL (optional; unset = in-memory store, see `api::db`).
 use miraclepay_api::{build_router, AppState};
@@ -70,6 +70,10 @@ async fn main() {
     // v0.0.7: webhook delivery runs in the API process (the worker
     // binary is only a job-engine shell; see docs/webhooks.md).
     miraclepay_api::webhook_executor::spawn_webhook_executor(state.clone());
+    // v0.0.9 Wave B: periodic scheduler (subscription billing,
+    // settlement auto-run, payment expiry, notification dispatch).
+    // SCHEDULER_INTERVAL_SECS / SCHEDULER_DISABLED configure it.
+    miraclepay_api::scheduler::spawn_scheduler(state.clone());
     let port: u16 = std::env::var("PORT")
         .ok()
         .and_then(|p| p.parse().ok())
@@ -78,7 +82,7 @@ async fn main() {
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port))
         .await
         .expect("bind");
-    println!("MiraclePay API v0.0.8 listening on port {port}");
+    println!("MiraclePay API v0.0.9 listening on port {port}");
     // Wave 92: graceful shutdown on Ctrl-C / SIGTERM, then a final
     // persistence snapshot so the snapshot window closes to zero
     // on a clean stop.
