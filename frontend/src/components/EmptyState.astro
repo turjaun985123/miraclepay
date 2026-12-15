@@ -1,8 +1,8 @@
 ---
-export interface Props { title: string; body?: string; }
-const { title, body } = Astro.props;
+export interface Props { title: string; body?: string; id?: string; hidden?: boolean; }
+const { title, body, id, hidden } = Astro.props;
 ---
-<div class="empty">
+<div class="empty" id={id} hidden={hidden}>
   <p class="empty-title">{title}</p>
   {body && <p>{body}</p>}
   <slot />

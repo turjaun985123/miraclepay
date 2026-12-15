@@ -28,4 +28,13 @@
     <color name="md_outline_variant">#C0C9C2</color>
     <color name="md_inverse_surface">#2D3130</color>
     <color name="md_inverse_on_surface">#EFF1EF</color>
+    <color name="md_on_tertiary">#FFFFFF</color>
+    <color name="md_on_tertiary_container">#001F2A</color>
+    <color name="md_surface_container_lowest">#FFFFFF</color>
+    <color name="md_surface_container_highest">#DFE4E0</color>
+    <color name="md_surface_dim">#D7DBD8</color>
+    <color name="md_surface_bright">#F7FAF8</color>
+    <color name="md_inverse_primary">#7ED7AE</color>
+    <color name="md_scrim">#000000</color>
+    <color name="ic_launcher_background">#0B7A55</color>
 </resources>

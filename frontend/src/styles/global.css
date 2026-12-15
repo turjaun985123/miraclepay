@@ -42,7 +42,6 @@ code, .mono { font-family: var(--font-mono); font-size: 0.9em; }
 
 /* Layout */
 .container { max-width: var(--container); margin-inline: auto; padding: var(--space-6) var(--space-5) var(--space-12); }
-.container-narrow { max-width: var(--container-narrow); }
 .grid { display: grid; gap: var(--gap-grid); grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); }
 .grid > *, .stack > * { min-width: 0; }
 fieldset { min-width: 0; }
@@ -60,7 +59,7 @@ fieldset { min-width: 0; }
 .stat .stat-value { font-size: var(--text-3xl); font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
 .stat .stat-hint { color: var(--color-muted); font-size: var(--text-base-sm); }
 
-/* Buttons — 44px target floor (WCAG); .btn-sm is the dense-table exception */
+/* Buttons — 44px target floor (WCAG) for every size (F12) */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
   min-height: var(--target-min); padding: var(--space-2_5) var(--space-4);
@@ -76,7 +75,7 @@ fieldset { min-width: 0; }
 .btn-ghost:hover { background: var(--color-bg); }
 .btn-danger { background: var(--color-danger); color: var(--color-on-danger); }
 .btn-danger:hover { background: var(--color-danger-hover); }
-.btn-sm, .btn-small { min-height: 2.25rem; padding: var(--space-1_5) var(--space-3); font-size: var(--text-base-sm); }
+.btn-sm { min-height: var(--target-min); padding: var(--space-1_5) var(--space-3); font-size: var(--text-base-sm); }
 .btn-block { width: 100%; }
 .btn-merchant { background: var(--merchant-brand); color: var(--merchant-on-brand); }
 .btn-merchant:hover { background: var(--merchant-brand-hover); }
@@ -127,8 +126,10 @@ fieldset { min-width: 0; }
 
 /* Toast region (Wave 154 helper: window.mpToast) */
 .toast-region { position: fixed; right: var(--space-4); bottom: var(--space-4); z-index: var(--z-toast); display: grid; gap: var(--space-2); max-width: min(24rem, calc(100vw - 2rem)); }
-.toast { background: var(--color-surface-raised); color: var(--color-ink); border: 1px solid var(--color-border); border-left: 4px solid var(--color-brand); border-radius: var(--radius-md); box-shadow: var(--shadow-xl); padding: var(--space-3) var(--space-4); font-size: var(--text-body); animation: toast-in var(--motion-base) var(--ease-out); }
+.toast { display: flex; align-items: flex-start; gap: var(--space-3); background: var(--color-surface-raised); color: var(--color-ink); border: 1px solid var(--color-border); border-left: 4px solid var(--color-brand); border-radius: var(--radius-md); box-shadow: var(--shadow-xl); padding: var(--space-3) var(--space-4); font-size: var(--text-body); animation: toast-in var(--motion-base) var(--ease-out); }
 .toast-error { border-left-color: var(--color-danger); }
+.toast-text { flex: 1; }
+.toast-close { flex: none; min-width: var(--target-min); min-height: var(--target-min); margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) 0; border: 0; background: transparent; color: inherit; font: inherit; font-size: var(--text-lg); line-height: 1; cursor: pointer; border-radius: var(--radius-md); }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
 /* Skeleton + spinner (static under reduced motion) */
@@ -158,8 +159,9 @@ dialog.mp-dialog[open] { animation: mp-dialog-in var(--motion-base) var(--ease-o
 .steps li.done .step-dot { background: var(--color-brand-soft); color: var(--color-brand-hover); }
 
 /* Copy field (recipient numbers, links, keys) */
-.copy-field { display: flex; align-items: stretch; gap: var(--space-2); }
-.copy-field .copy-value { flex: 1; display: flex; align-items: center; padding: var(--space-2_5) var(--space-3); background: var(--color-surface-sunken); border: 1px dashed var(--color-border-strong); border-radius: var(--radius-md); font-family: var(--font-mono); font-size: var(--text-base); letter-spacing: 0.02em; overflow-x: auto; white-space: nowrap; }
+.copy-field { display: flex; align-items: stretch; gap: var(--space-2); min-width: 0; max-width: 100%; }
+.copy-field .copy-value { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; padding: var(--space-2_5) var(--space-3); background: var(--color-surface-sunken); border: 1px dashed var(--color-border-strong); border-radius: var(--radius-md); font-family: var(--font-mono); font-size: var(--text-base); letter-spacing: 0.02em; overflow-wrap: anywhere; word-break: break-all; }
+.copy-field .btn { flex: none; }
 
 /* Payer pages (Waves 181–188): shared top bar, gateway radio
    cards, trust row */
@@ -182,7 +184,6 @@ dialog.mp-dialog[open] { animation: mp-dialog-in var(--motion-base) var(--ease-o
 .u-m0 { margin: 0 !important; } .u-row-between { justify-content: space-between; }
 .u-w-auto { width: auto; } .u-minw { min-width: 13.75rem; }
 .w-xs { max-width: 10rem; } .w-sm { max-width: 12rem; } .w-md { max-width: 14rem; } .w-lg { max-width: 16rem; }
-.u-flex1 { flex: 1 1 200px; } .u-end { align-items: flex-end; }
 .u-mb { margin-bottom: var(--space-4); } .u-mt { margin-top: var(--space-4); } .u-mt5 { margin-top: var(--space-5); }
 .u-list-none { list-style: none; margin: 0; padding: 0; } .u-pre { white-space: pre-wrap; }
 .u-break { overflow-wrap: anywhere; } .u-grid2 { grid-template-columns: 1fr 1fr; } .u-mb0 { margin-bottom: 0 !important; }

@@ -36,7 +36,7 @@ import PageHeader from '../../components/PageHeader.astro';
       <a class="btn btn-ghost btn-sm" href="/admin/plugins">Plugins</a>
     </PageHeader>
 
-    <p id="tx-loading" class="muted">Loading transactions…</p>
+    <p id="tx-loading" class="muted" role="status" aria-live="polite">Loading transactions…</p>
 
     <section
       id="tx-forbidden"
@@ -213,7 +213,7 @@ import PageHeader from '../../components/PageHeader.astro';
   function verifyCell(id: string, status: string): string {
     const s = status.toLowerCase();
     if (s !== 'pending' && s !== 'processing') return '—';
-    return `<button class="btn btn-small" type="button" data-verify="${esc(id)}">Verify</button>`;
+    return `<button class="btn btn-sm" type="button" data-verify="${esc(id)}">Verify</button>`;
   }
 
   function renderRows(rows: string[]): void {

@@ -47,7 +47,7 @@ import EmptyState from '../../components/EmptyState.astro';
       </div>
 
       <section class="card">
-        <p id="cust-loading" class="muted" hidden>Loading customers…</p>
+        <p id="cust-loading" class="muted" hidden role="status" aria-live="polite">Loading customers…</p>
         <div id="cust-empty" hidden>
           <EmptyState title="No customers yet — they appear here after the first payment." />
         </div>

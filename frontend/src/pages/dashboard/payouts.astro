@@ -44,6 +44,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 import DashboardNav from '../../components/DashboardNav.astro';
 import PageHeader from '../../components/PageHeader.astro';
 import EmptyState from '../../components/EmptyState.astro';
+import StatCard from '../../components/StatCard.astro';
 ---
 
 <BaseLayout title="Payouts">
@@ -68,16 +69,8 @@ import EmptyState from '../../components/EmptyState.astro';
 
     <section id="po-panel" class="stack" hidden>
       <section class="grid" aria-label="Payout summary">
-        <div class="card stat" id="stat-balance-card" hidden>
-          <span class="stat-label">Available balance</span>
-          <span class="stat-value" id="stat-balance">—</span>
-          <span class="stat-hint">Completed payments minus refunds and paid-out settlements</span>
-        </div>
-        <div class="card stat" id="stat-pending-card" hidden>
-          <span class="stat-label">Pending payments</span>
-          <span class="stat-value" id="stat-pending">—</span>
-          <span class="stat-hint">Not yet captured — not yet payable</span>
-        </div>
+        <StatCard id="stat-balance-card" hidden label="Available balance" value="—" valueId="stat-balance" hint="Completed payments minus refunds and paid-out settlements" />
+        <StatCard id="stat-pending-card" hidden label="Pending payments" value="—" valueId="stat-pending" hint="Not yet captured — not yet payable" />
         <div class="card stat" id="stat-schedule-card" hidden>
           <span class="stat-label">Payout schedule</span>
           <span class="stat-value" id="stat-schedule">—</span>
@@ -249,9 +242,6 @@ import EmptyState from '../../components/EmptyState.astro';
     flex: 0 0 auto;
   }
 
-  .po-panel-error {
-    color: var(--color-danger-text);
-  }
 </style>
 
 <script>

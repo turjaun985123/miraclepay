@@ -87,3 +87,15 @@ if (!systemDark || !manualDark || systemDark !== manualDark) {
   process.exit(1);
 }
 console.log("dark token blocks: identical (system + manual)");
+
+// ── Legacy alias ban (Wave D2 F17) ──────────────────────────────
+// Pre-token alias names must not return; use the semantic tokens.
+const LEGACY = ["--bg","--surface","--ink","--muted","--brand","--brand-dark",
+  "--brand-soft","--brand-green","--border","--danger","--danger-soft",
+  "--warning","--warning-soft","--accent","--radius","--shadow","--font"];
+const legacyHits = LEGACY.filter((n) => used.has(n) || defined.has(n));
+console.log(`legacy alias references: ${legacyHits.length}`);
+if (legacyHits.length) {
+  console.error(`FAIL: legacy token aliases returned: ${legacyHits.join(", ")}`);
+  process.exit(1);
+}

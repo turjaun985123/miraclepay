@@ -4,6 +4,7 @@
 // recent transactions, and a create-payment mini-form.
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import DashboardNav from '../../components/DashboardNav.astro';
+import StatCard from '../../components/StatCard.astro';
 ---
 
 <BaseLayout title="Dashboard">
@@ -22,7 +23,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
     </div>
 
     <div id="page-error" class="alert alert-error" role="alert" hidden></div>
-    <p id="page-loading" class="muted">Loading your dashboard…</p>
+    <p id="page-loading" class="muted" role="status" aria-live="polite">Loading your dashboard…</p>
 
     <!-- Shown when the account has no merchants yet -->
     <section id="create-merchant-section" class="card" hidden>
@@ -70,26 +71,10 @@ import DashboardNav from '../../components/DashboardNav.astro';
     <!-- Main dashboard, shown once a merchant is selected -->
     <div id="dashboard-content" class="stack" hidden>
       <section class="grid" aria-label="Balance summary">
-        <div class="card stat">
-          <span class="stat-label">Available balance</span>
-          <span class="stat-value" id="stat-available">—</span>
-          <span class="stat-hint">Ready to withdraw</span>
-        </div>
-        <div class="card stat">
-          <span class="stat-label">Pending balance</span>
-          <span class="stat-value" id="stat-pending">—</span>
-          <span class="stat-hint">Awaiting settlement</span>
-        </div>
-        <div class="card stat">
-          <span class="stat-label">Total balance</span>
-          <span class="stat-value" id="stat-total">—</span>
-          <span class="stat-hint">Available + pending</span>
-        </div>
-        <div class="card stat">
-          <span class="stat-label">Recent transactions</span>
-          <span class="stat-value" id="stat-tx-count">—</span>
-          <span class="stat-hint">Shown below</span>
-        </div>
+        <StatCard label="Available balance" value="—" valueId="stat-available" hint="Ready to withdraw" />
+        <StatCard label="Pending balance" value="—" valueId="stat-pending" hint="Awaiting settlement" />
+        <StatCard label="Total balance" value="—" valueId="stat-total" hint="Available + pending" />
+        <StatCard label="Recent transactions" value="—" valueId="stat-tx-count" hint="Shown below" />
       </section>
 
       <section id="onboarding-card" class="card" aria-labelledby="onboarding-heading" hidden>
@@ -307,12 +292,12 @@ import DashboardNav from '../../components/DashboardNav.astro';
   <style>
     .result-grid {
       display: grid;
-      gap: 0.75rem 1.5rem;
+      gap: var(--space-3) var(--space-6);
       grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
       margin: 0;
     }
     .result-grid dd {
-      margin: 0.125rem 0 0;
+      margin: var(--space-0_5) 0 0;
       font-weight: 600;
       overflow-wrap: anywhere;
     }

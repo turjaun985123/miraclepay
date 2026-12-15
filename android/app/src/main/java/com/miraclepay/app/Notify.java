@@ -77,7 +77,7 @@ final class Notify {
     static Notification foregroundNotification(Context context) {
         ensureChannel(context);
         return new NotificationCompat.Builder(context, CHANNEL_FORWARDING)
-                .setContentTitle("MiraclePay")
+                .setContentTitle(context.getString(R.string.app_name))
                 .setContentText(context.getString(R.string.notify_forwarding_text))
                 .setSmallIcon(R.drawable.ic_stat_miraclepay)
                 .setOngoing(true)

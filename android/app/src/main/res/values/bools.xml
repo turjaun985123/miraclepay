@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Light system bars in light mode; values-night flips this one
+     bool instead of duplicating the whole theme (audit fix 6). -->
+<resources>
+    <bool name="window_light_bars">true</bool>
+</resources>

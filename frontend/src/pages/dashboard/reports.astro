@@ -43,7 +43,7 @@ import EmptyState from '../../components/EmptyState.astro';
         </div>
       </div>
 
-      <p id="rep-loading" class="muted" hidden>Loading report…</p>
+      <p id="rep-loading" class="muted" hidden role="status" aria-live="polite">Loading report…</p>
 
       <div id="rep-stats" class="grid rep-stats"></div>
 
@@ -121,7 +121,7 @@ import EmptyState from '../../components/EmptyState.astro';
     height: 140px;
   }
 
-  .rep-bar {
+  :global(.rep-bar) {
     flex: 1 1 0;
     min-width: 3px;
     background: var(--color-brand);

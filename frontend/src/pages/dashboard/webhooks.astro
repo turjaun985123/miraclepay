@@ -36,9 +36,9 @@ import DashboardNav from '../../components/DashboardNav.astro';
       <div>
         <h1 data-i18n="page_webhooks">Webhooks</h1>
         <p class="muted u-m0">
-          Signed event notifications for
-          <strong id="merchant-name">your merchant</strong>
-          <span id="merchant-id" class="mono small"></span>
+          Signed event notifications for{' '}
+          <strong id="merchant-name">your merchant</strong>{' '}
+          <span id="merchant-id" class="mono small u-break"></span>
         </p>
       </div>
       <button id="refresh-btn" class="btn btn-ghost" type="button">
@@ -48,7 +48,7 @@ import DashboardNav from '../../components/DashboardNav.astro';
 
     <p id="page-error" class="alert alert-error" role="alert" hidden></p>
     <p id="page-success" class="alert alert-success" role="status" hidden></p>
-    <p id="loading" class="muted">Loading webhooks…</p>
+    <p id="loading" class="muted" role="status" aria-live="polite">Loading webhooks…</p>
 
     <!-- ── Webhook URL editor ─────────────────────────────────── -->
     <section class="card stack" aria-labelledby="webhook-url-heading">
@@ -323,6 +323,10 @@ import DashboardNav from '../../components/DashboardNav.astro';
 </BaseLayout>
 
 <style>
+  /* Long merchant ids must wrap instead of widening the page (F6). */
+  header.row > div { min-width: 0; }
+  #merchant-id { overflow-wrap: anywhere; }
+  .table td.mono { overflow-wrap: anywhere; }
   .sr-only {
     position: absolute;
     width: 1px;

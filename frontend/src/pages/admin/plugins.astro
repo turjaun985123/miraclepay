@@ -35,7 +35,7 @@ import PageHeader from '../../components/PageHeader.astro';
       <a class="btn btn-ghost btn-sm" href="/admin/sms">SMS log</a>
     </PageHeader>
 
-    <p id="plugins-loading" class="muted">Loading plugins…</p>
+    <p id="plugins-loading" class="muted" role="status" aria-live="polite">Loading plugins…</p>
 
     <section
       id="plugins-forbidden"
@@ -128,23 +128,23 @@ import PageHeader from '../../components/PageHeader.astro';
 
 <style>
   .plugin-card h2 {
-    margin-bottom: 0.25rem;
+    margin-bottom: var(--space-1);
   }
 
   .plugin-meta {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.375rem 1rem;
-    margin: 0 0 0.75rem;
+    gap: var(--space-1_5) var(--space-4);
+    margin: 0 0 var(--space-3);
   }
 
   .plugin-output {
-    margin: 0.75rem 0 0;
-    padding: 0.75rem;
-    border: 1px solid var(--border);
+    margin: var(--space-3) 0 0;
+    padding: var(--space-3);
+    border: 1px solid var(--color-border);
     border-radius: var(--radius-sm, 6px);
-    background: var(--bg);
-    font-size: 0.8125rem;
+    background: var(--color-bg);
+    font-size: var(--text-sm);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     max-height: 20rem;

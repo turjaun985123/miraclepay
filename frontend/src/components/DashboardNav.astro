@@ -1,4 +1,5 @@
 ---
+import Icon from "./Icon.astro";
 // MiraclePay — Dashboard app shell (Waves 169/178 redesign).
 // Sticky top bar (wordmark, account email, language, logout) +
 // grouped pill nav: Operate / Configure / Admin. Admin items are
@@ -46,11 +47,11 @@ const current = active ?? derivedActive;
   <div class="shell-bar container">
     <a class="wordmark" href="/dashboard"><img src="/favicon.svg" alt="" width="28" height="28" /> MiraclePay</a>
     <div class="shell-account">
-      <a id="mp-bell" class="btn btn-ghost btn-sm" href="/dashboard/notifications" aria-label="Notifications">Notifications <span id="mp-bell-count" class="muted small" hidden></span></a>
+      <a id="mp-bell" class="btn btn-ghost btn-sm" href="/dashboard/notifications" aria-label="Notifications"><Icon name="bell" size={16} /> Notifications <span id="mp-bell-count" class="muted small" hidden></span></a>
       <span id="mp-user-email" class="muted small"></span>
-      <button class="btn btn-ghost btn-sm" type="button" data-theme-toggle aria-label="Toggle dark mode" data-i18n="nav_theme">Theme</button>
-      <button id="mp-lang-toggle" class="btn btn-ghost btn-sm" type="button" aria-label="Switch language / ভাষা বদলান">বাংলা</button>
-      <button id="mp-logout" class="btn btn-ghost btn-sm" type="button" data-i18n="nav_logout">Log out</button>
+      <button class="btn btn-ghost btn-sm" type="button" data-theme-toggle aria-label="Toggle dark mode"><Icon name="moon" size={16} /> <span data-i18n="nav_theme">Theme</span></button>
+      <button id="mp-lang-toggle" class="btn btn-ghost btn-sm" type="button" aria-label="Switch language / ভাষা বদলান"><Icon name="globe" size={16} /> <span id="mp-lang-label">বাংলা</span></button>
+      <button id="mp-logout" class="btn btn-ghost btn-sm" type="button"><Icon name="logout" size={16} /> <span data-i18n="nav_logout">Log out</span></button>
     </div>
   </div>
   <nav class="dashboard-nav container" aria-label="Dashboard">
@@ -76,7 +77,8 @@ const current = active ?? derivedActive;
   import { applyI18n, getLang, otherLang, setLang, toggleLabel } from "../lib/i18n";
   applyI18n();
   const toggle = document.getElementById("mp-lang-toggle");
-  function syncToggle(): void { if (toggle) toggle.textContent = toggleLabel(getLang()); }
+  const toggleLabelEl = document.getElementById("mp-lang-label");
+  function syncToggle(): void { if (toggleLabelEl) toggleLabelEl.textContent = toggleLabel(getLang()); }
   syncToggle();
   toggle?.addEventListener("click", () => { setLang(otherLang(getLang())); syncToggle(); });
 

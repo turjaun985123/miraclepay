@@ -753,7 +753,12 @@ pub async fn public_link(
         }
     };
 
-    let support_email = state.settings.read().await.support_email.clone();
+    let support_email = state
+        .settings
+        .read()
+        .await
+        .public_support_email()
+        .to_string();
 
     Ok(Json(PublicLinkView {
         title: link.title.clone(),

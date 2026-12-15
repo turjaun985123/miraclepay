@@ -32,8 +32,6 @@ const BADGES: Record<string, { cls: string; label: string }> = {
   issued: { cls: "badge-pending", label: "Issued" },
   overdue: { cls: "badge-failed", label: "Overdue" },
   void: { cls: "badge", label: "Void" },
-  delivered: { cls: "badge-success", label: "Delivered" },
-  queued: { cls: "badge-pending", label: "Queued" },
   retrying: { cls: "badge-pending", label: "Retrying" },
   dead_letter: { cls: "badge-failed", label: "Dead letter" },
   deadletter: { cls: "badge-failed", label: "Dead letter" },
@@ -56,15 +54,35 @@ export function statusBadge(status: string): string {
   return `<span class="badge ${b.cls}">${b.label}</span>`;
 }
 
-/** Toast — the one home for success feedback. Auto-dismisses. */
+/** Toast — the one home for success feedback. Auto-dismisses after
+ *  5s; the timer pauses while hovered/focused, and a close button
+ *  dismisses immediately (F21). */
 export function toast(message: string, kind: "success" | "error" = "success"): void {
   const region = document.getElementById("toast-region");
   if (!region) return;
   const el = document.createElement("div");
   el.className = kind === "error" ? "toast toast-error" : "toast";
-  el.textContent = message;
+  const text = document.createElement("span");
+  text.className = "toast-text";
+  text.textContent = message;
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "toast-close";
+  close.setAttribute("aria-label", "Dismiss notification");
+  close.textContent = "×";
+  el.append(text, close);
   region.appendChild(el);
-  window.setTimeout(() => el.remove(), 5000);
+  let timer = window.setTimeout(() => el.remove(), 5000);
+  const pause = () => window.clearTimeout(timer);
+  const resume = () => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => el.remove(), 5000);
+  };
+  el.addEventListener("mouseenter", pause);
+  el.addEventListener("mouseleave", resume);
+  el.addEventListener("focusin", pause);
+  el.addEventListener("focusout", resume);
+  close.addEventListener("click", () => el.remove());
 }
 
 /** Busy button: disable + spinner + busy label while an async action
@@ -127,7 +145,11 @@ export async function copyText(text: string, btn?: HTMLButtonElement): Promise<v
 }
 
 /** Confirm dialog (native <dialog>) replacing window.confirm. */
-export function confirmAction(message: string, confirmLabel = "Confirm"): Promise<boolean> {
+export function confirmAction(
+  message: string,
+  confirmLabel = "Confirm",
+  danger = true,
+): Promise<boolean> {
   return new Promise((resolve) => {
     const dlg = document.createElement("dialog");
     dlg.className = "mp-dialog";
@@ -140,7 +162,7 @@ export function confirmAction(message: string, confirmLabel = "Confirm"): Promis
     cancel.className = "btn btn-ghost";
     cancel.textContent = "Cancel";
     const ok = document.createElement("button");
-    ok.className = "btn btn-danger";
+    ok.className = danger ? "btn btn-danger" : "btn";
     ok.textContent = confirmLabel;
     cancel.addEventListener("click", () => { dlg.close(); resolve(false); });
     ok.addEventListener("click", () => { dlg.close(); resolve(true); });
@@ -149,7 +171,8 @@ export function confirmAction(message: string, confirmLabel = "Confirm"): Promis
     dlg.append(p, row);
     document.body.appendChild(dlg);
     dlg.showModal();
-    ok.focus();
+    // Focus the safe choice: Enter must not confirm destruction.
+    cancel.focus();
   });
 }
 

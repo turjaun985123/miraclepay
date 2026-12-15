@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sandbox flavour visual identity (audit fix 11): amber primary
+     so a sandbox build never looks like prod. Dynamic colour on
+     API 31+ still re-derives from wallpaper; the launcher label
+     and notification title also carry "Sandbox". -->
+<resources>
+    <color name="md_primary">#B54708</color>
+    <color name="md_on_primary">#FFFFFF</color>
+    <color name="ic_launcher_background">#B54708</color>
+</resources>

@@ -214,12 +214,9 @@ async fn checkout_details_wires_contract_fields_from_real_data() {
         json!("One wave-4 widget, delivered"),
         "{body}"
     );
-    // support_email from platform settings (default seed)
-    assert_eq!(
-        body["support_email"],
-        json!("support@example.com"),
-        "{body}"
-    );
+    // support_email: unset by default, so the payer payload carries
+    // an empty string and the page hides the support line (F5).
+    assert_eq!(body["support_email"], json!(""), "{body}");
     // expires_at = created_at + checkout_session_minutes (30m default)
     let expires = body["expires_at"].as_str().expect("expires_at string");
     let parsed = chrono::DateTime::parse_from_rfc3339(expires).expect("rfc3339 expires_at");
@@ -262,11 +259,7 @@ async fn public_link_view_carries_support_email_and_gateway_instructions() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(
-        body["support_email"],
-        json!("support@example.com"),
-        "{body}"
-    );
+    assert_eq!(body["support_email"], json!(""), "{body}");
     let gi = body["gateway_instructions"]
         .as_array()
         .expect("gateway_instructions list");
