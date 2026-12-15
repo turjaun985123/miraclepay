@@ -81,11 +81,67 @@ P3 (polish/debt):
 
 ## 4. Android
 
-Static audit worker was stopped by an execution-risk flag on its first command in the
-checkout (verbatim in design-audit/notes-C.md); no Android findings are claimed.
-Known from prior waves: Material 3, dynamic colour, strings 151=151, Keystore
-credentials, manager panel. Runtime remains device/KVM-bound.
+Phase 1 static audit was flag-blocked; Wave D2 completed it (design-audit/notes-C2-android.md):
+genuine Material 3 (47 Material components, 0 raw widgets, 0 hardcoded layout text/colours,
+dynamic colour on, strings exact EN/BN parity). D2 fixes: light-mode navigation-bar icons
+(bool resource, night theme deduped), missing M3 colour roles, legacy launcher PNGs below
+API 26 + monochrome layer + fixed icon background, notification title from resources,
+48dp targets + error-tinted Delete in the outbox, accessibility headings/live regions,
+sandbox amber identity + Bangla label, dead dimens/strings removed (149+2 plurals each
+locale). Still open: English error fragments inside Bangla messages (ApiClient/ManagerApi),
+field-attached errors, in-app theme/language pickers, large-screen adaptation,
+edge-to-edge before targetSdk 35. Runtime remains device/KVM-bound — unverified.
 
-## 5. Closure table
+## 5. Closure table (2026-12-15, Waves D1+D2 → v0.0.11)
 
-(filled as waves land: fix → wave → proof)
+Proof method: reviewer re-shot 170 PNGs from the D2 CI-artifact binary in sandbox
+(desktop/mobile × light/dark × EN/BN, 31 pages + states) and returned **APPROVED**
+(design-audit/review-d2.md); manifest diagnostics: horizontal overflow 0/170,
+`support@example.com` 0/170. D1 branch `wave-design-d1-system` @ 602a7e8 (CI 49571881501);
+D2 successor branch `wave-design-d2-consistency` (CI 49578012415; first run 49576531290
+failed only Android — three M3 theme attrs absent in Material 1.12, removed).
+
+| Fix | Wave | Proof |
+|---|---|---|
+| F1 global component CSS | D1 | Styled dashboard/admin/pay/checkout/auth/public in 170 shots |
+| F2 CSP blob: + text badges | D1 | QR modal + landing badges render, no external requests |
+| F3 brand contrast ≥4.5 gate | D1 | CI brand-contrast check, 12 colours ≥4.5:1 |
+| F4 completed-check contrast | D1 | Checkout shots, on-brand token + Icon |
+| F5 support@example.com | D2 | Default empty; placeholder domains suppressed in payer payloads; API `support_email=''`; 0/170 shots |
+| F6 mobile overflow | D1+D2 | scrollW ≤ innerW on all 170; checkout Reference wraps, webhooks 375≤390 |
+| F7 login error humanised | D1 | EN+BN message in login-error state shot |
+| F8 undefined tokens/classes + lint | D1 | check-tokens in CI: 0 undefined vars |
+| F9 dark chart/shadow completeness | D1 | Dark shots, no light leaks; dark blocks identical (lint) |
+| F10 muted-on-brand-soft contrast | D1 | Token adjusted; contrast audit |
+| F11 sticky bars + pay fee row | D1 | Sticky viewport state shots; fee parity pay/checkout |
+| F12 44px tap targets | D2 | Shell/row/pagination buttons 44px in shots; density accepted by reviewer |
+| F13 states | D2 partial | aria-live on 18 loaders, EmptyState id/hidden, skeleton invoices/payment-links; broader adoption open |
+| F14 Bangla webfont | D2 partial | Self-hosted Hind Siliguri woff2 400/600/700 + OFL licence, no CDN; BN glyphs clean in shots. Dashboard/public BN depth still open (large) |
+| F15 landing clipping/mock/regions | D1 | Landing desktop+mobile shots |
+| F16 gateway grid + shell wrap/icons | D1+D2 | 1-column ≤480px; shell wraps; bell/moon/globe/logout icons in shots |
+| F17 legacy aliases | D2 | 39 refs renamed, aliases deleted, lint ban (0 legacy refs) |
+| F18 literal codemod | D2 | Spacing/font-size literals → tokens, 8 files |
+| F19 StatCard/PageHeader | D2 partial | StatCard props + dashboard/payouts adoption; admin/PageHeader remainder open |
+| F20 icons | D2 partial | Shell icons adopted; copy-button icons + prune open |
+| F21 confirm/toast | D2 | Toast close+pause; confirm focuses Cancel, danger param |
+| F22 dead/dup cleanup | D2 | Dead classes, dup class attr, BADGES dup keys, 650→700 |
+| F23 transactions live filter | D2 | Debounced search/gateway, date change; filter-empty state shot |
+| JS-created scoped-CSS class (found in D2) | D2 | :global for rep-bar/scope-badges/gateway cards/item-row/link rows; Reports chart bars render |
+
+Reviewer non-blocking polish fixed in the same wave: missing-space runs (dashboard
+caption, admin disputes), support-page long-link wrap, invoices merchant-name field,
+payer help text no longer references an absent support email. Remaining polish
+(mobile table scroll cues, chart axis labels, search-card empty state, webhooks
+event-name breaks) is recorded in review-d2.md for a later wave.
+
+## 6. Scores after (reviewer, screenshot evidence)
+
+| Surface | Before (v0.0.10) | After D2 |
+|---|---|---|
+| Landing | 3.4 | 4.3 |
+| Pay / checkout | 1.9 | 4.2 |
+| Public | 1.8 | 3.6 |
+| Auth | 1.6 | 4.2 |
+| Dashboard | 1.5 | 4.0 |
+| Admin | 1.5 | 3.8 |
+| Android | unverified | unverified (static audit + fixes; no device) |

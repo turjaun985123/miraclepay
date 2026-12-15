@@ -775,7 +775,7 @@ const currencies = ['BDT', 'USD', 'EUR', 'GBP', 'INR', 'PKR'];
       return;
     }
 
-    if (merchantNameEl) merchantNameEl.textContent = merchant.name;
+    if (merchantNameEl) merchantNameEl.textContent = merchant.business_name ?? merchant.name ?? 'your merchant';
     if (currencySelect && merchant.currency) {
       const hasOption = Array.from(currencySelect.options).some(
         (option) => option.value === merchant.currency,

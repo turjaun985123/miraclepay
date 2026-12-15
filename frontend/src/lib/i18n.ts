@@ -146,8 +146,8 @@ const STRINGS: Record<string, { en: string; bn: string }> = {
   },
   trust_heading: { en: 'Need help with this payment?', bn: 'এই পেমেন্টে সাহায্য দরকার?' },
   trust_wrong_number: {
-    en: 'Paid the wrong number? Contact the merchant first with your transaction ID — if they cannot resolve it, email platform support and a dispute can be opened for the payment.',
-    bn: 'ভুল নম্বরে পেমেন্ট করেছেন? প্রথমে আপনার ট্রান্স্যাকশন আইডিসহ বিক্রেতার সাথে যোগাযোগ করুন — তারা সমাধান করতে না পারলে প্ল্যাটফর্ম সাপোর্টে ইমেইল করুন; পেমেন্টটির জন্য বিরোধ খোলা যাবে।',
+    en: 'Paid the wrong number? Contact the merchant first with your transaction ID — if they cannot resolve it, a dispute can be opened for the payment.',
+    bn: 'ভুল নম্বরে পেমেন্ট করেছেন? প্রথমে আপনার ট্রান্স্যাকশন আইডিসহ বিক্রেতার সাথে যোগাযোগ করুন — তারা সমাধান করতে না পারলে পেমেন্টটির জন্য বিরোধ খোলা যাবে।',
   },
   trust_support: { en: 'Platform support', bn: 'প্ল্যাটফর্ম সাপোর্ট' },
   trust_faq: { en: 'Read the FAQ', bn: 'FAQ পড়ুন' },
