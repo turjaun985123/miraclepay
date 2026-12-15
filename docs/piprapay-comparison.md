@@ -502,23 +502,33 @@ notifications inbox + honoured toggles; SMTP settings; team/RBAC
 invite + enforcement; TOTP recovery codes), **Wave C** (Bank Asia /
 EBL / Standard Chartered / City Bank manual gateways, Binance Pay,
 invoice pay-link, recurring payment links, SMMCrowd + Medusa modules,
-WooCommerce HPOS/block checkout, Dart WebView helper). Wave D
-(frontend/Android polish) stopped on a system execution-risk flag in
-its clone despite the owner's recorded go-ahead; its rows stay open
-in the matrix pending a renewed plain-words confirmation for that
-clone — nothing from it is claimed here.
+WooCommerce HPOS/block checkout, Dart WebView helper), **Wave D**
+(frontend/Android: dashboard Bangla/i18n depth, custom-domain +
+allowed-domains settings UI, connect-device QR pairing, privacy/
+data-deletion/support/docs/setup pages, CONTRIBUTING/FUNDING, landing
+truth fixes, Android Keystore-encrypted credentials + manager panel).
+Wave D was twice stopped by execution-risk flags and completed only
+after the owner's renewed plain-words go-aheads for each clone; it
+merged to main for v0.0.10.
 
 | | AHEAD | PARITY | BEHIND | MISSING | N-A | Total |
 |---|---|---|---|---|---|---|
 | v0.0.8 | 65 | 162 | 92 | 66 | 4 | 389 |
 | After Wave A | 65 | 205 | 79 | 36 | 4 | 389 |
-| **v0.0.9 (A+B+C merged)** | **65** | **237** | **57** | **26** | **4** | **389** |
+| v0.0.9 (A+B+C merged) | 65 | 237 | 57 | 26 | 4 | 389 |
+| **v0.0.10 (A+B+C+D merged)** | **65** | **254** | **48** | **18** | **4** | **389** |
 
-Final counts for v0.0.9: **989 Rust tests** (CI log sum, main run
-49524000094, twice-verified), **166 API operations / 145 paths**,
-**29 gateways**, webhook catalogue 17 events. The area tally is
-unchanged (**AHEAD 5 · PARITY 4 · BEHIND 1 · MISSING 0**); the single
-BEHIND remains social proof, which cannot be fabricated. Rows still
-open carry their reasons in the matrix (Wave D surfaces, stub-tested
-integrations' real-runtime verification, live provider calls needing
-credentials, distribution accounts, Android runtime hardware).
+Wave D moved 17 rows to PARITY (12 BEHIND + 5 MISSING) and 3 rows
+MISSING to BEHIND (read-only manager users, activity summary not live,
+no real-time push), with caveats in-cell in the matrix; self-inflicted
+S3 closed, S4 (dashboard Bangla bodies) improved but stays BEHIND.
+Final counts for v0.0.10: **166 API operations / 145 paths**,
+**29 gateways**, webhook catalogue 17 events, 31 frontend pages,
+Android strings 151=151 EN/BN (Rust test count from the v0.0.10 main
+CI run, recorded in WAVES.md). The area tally is unchanged
+(**AHEAD 5 · PARITY 4 · BEHIND 1 · MISSING 0**); the single BEHIND
+remains social proof, which cannot be fabricated. Rows still open
+carry their reasons in the matrix (stub-tested integrations'
+real-runtime verification, live provider calls needing credentials,
+distribution accounts, Android runtime hardware, recurring
+auto-charge, invoice branding depth, provider-custody crypto).

@@ -30,6 +30,7 @@ UI gaps) and 73 MiraclePay-only AHEAD rows.
 | Before fixes (v0.0.8) | 65 | 162 | 92 | 66 | 4 | 389 |
 | After Wave A (merged to main, CI green) | 65 | 205 | 79 | 36 | 4 | 389 |
 | After Waves A+B+C merged (v0.0.9) | 65 | 237 | 57 | 26 | 4 | 389 |
+| After Wave D merged (v0.0.10) | 65 | 254 | 48 | 18 | 4 | 389 |
 
 Wave A closed 43 BEHIND/MISSING rows (13 BEHIND + 30 MISSING → PARITY):
 per-gateway fixed+percent payer fee and min/max limits, customer_name +
@@ -59,22 +60,23 @@ table plus the v0.0.9 Wave B/C in-cell notes are the current score. The
 the 389: S1/S2 closed at merge time by the coordinator in the main clone
 (landing wall now lists all 29 gateways incl. crypto + Binance Pay;
 ops claim 166, tests claim 980+ vs 989 counted on main CI) —
-Wave D's broader frontend work remains blocked; S3/S4 are Wave D, and no MP-only row changed
+Wave D has since merged (see v0.0.10 re-score below; S3 closed, S4 stays BEHIND), and no MP-only row changed
 status (scheduler/settlement/subscription/recovery-code notes appended
 where B/C strengthened them).
 
-**Remaining gap wave is blocked, not dropped:** Waves A, B and C are merged
-to main with green branch CI (Wave B: scheduler, notifications inbox, SMTP
-settings, team/RBAC enforcement, TOTP recovery codes; Wave C: Bank
-Asia/EBL/Standard Chartered/City Bank gateways, Binance Pay, invoice
-pay-link, recurring links, SMMCrowd + Medusa modules, Woo HPOS/block, Dart
-WebView). Wave D (landing truth fixes, custom-domain/connect-device UI,
-dashboard Bangla, Android encrypted prefs + manager panel, privacy/support
-pages) was stopped by an execution-risk flag in its clone
-`~/workspace/mp-w5` — its edits there are uncommitted and unverified, none
-of its rows are scored as closed here, and it resumes only on the owner's
-renewed plain-words go-ahead for that clone. The v0.0.9 release is in
-progress.
+**Re-score for v0.0.10 (Wave D merged to main, branch CI 49544193105 green):**
+dashboard Bangla/i18n depth (233 keys), custom-domain + allowed-domains
+settings UI, connect-device QR pairing page + app pairing import,
+privacy/data-deletion/support/docs/setup pages, CONTRIBUTING/FUNDING,
+landing truth fixes, Android Keystore AES-GCM encrypted credentials and
+manager panel. Wave D moved 17 rows to PARITY (12 BEHIND + 5 MISSING) and
+3 rows MISSING to BEHIND (E-A10/E-A11/E-N8, partial): PARITY 237+17=254,
+BEHIND 57-12+3=48, MISSING 26-5-3=18, AHEAD 65 and N-A 4 unchanged;
+65+254+48+18+4=389. Changed rows carry a "v0.0.10 Wave D:" evidence note
+in-cell with caveats (paste-import pairing, read-only users, activity
+summary not live, /docs without search, /setup with env-seeded admin).
+Self-inflicted S3 closed; S4 improved but stays BEHIND (dashboard JS
+bodies largely English). The v0.0.10 release ships this state.
 
 **Rows that stay open by principle/architecture:** social proof/testimonials
 (cannot fabricate), shared-cPanel install (architecturally impossible for a
@@ -169,7 +171,7 @@ Gap rows (BEHIND+MISSING): 56 — severity high 5, med 35, low 16. Duplicate pag
 | A-13.2 | Automating manual SMS checking | Replace manual SMS verification/reconciliation with automation [README] | Forwarded SMS auto-settles pending payment, webhook fires (live 9,11) | PARITY | — |
 | A-13.3 | Verification for wallets without APIs | For local wallets lacking APIs / no Stripe-PayPal regions [README] | BD/IN/PK manual wallets all SMS-verified (b1-b20) | PARITY | — |
 | A-13.4 | Android companion as SMS source | Official Android companion for payment automation [README] | Android forwarder app v0.0.8: receiver, outbox, WorkManager retry, EN/BN (G1-G24) | PARITY | — |
-| A-13.5 | Connect-device pairing | Connect Device dashboard step; method no public detail [tutorial] | No pairing page/QR: merchant copies API key into app manually; guidance section only (B49, G8) | BEHIND | QR/deep-link pairing: dashboard shows one-time code encoding server+device key, app scans |
+| A-13.5 | Connect-device pairing | Connect Device dashboard step; method no public detail [tutorial] | No pairing page/QR: merchant copies API key into app manually; guidance section only (B49, G8) **v0.0.10 Wave D:** connect-device page shows QR + pairing payload (server URL + scoped device key); app imports via paste/scan payload — paste-import caveat, no in-app camera scanner claimed. | PARITY | QR/deep-link pairing: dashboard shows one-time code encoding server+device key, app scans |
 | A-13.6 | Personal-account verify, no merchant API | Personal bKash/Nagad receiving depends on SMS/manual route [WHMCS-group] | Personal-number manual gateways + SMS settle live-verified | PARITY | — |
 | A-13.7 | Pending-until-verified state | Awaiting verification sits pending [WHMCS-group] | Pending/processing until SMS verified; probable flagged not settled (e21-e22) | PARITY | — |
 | A-13.8 | Webhook on verified payment | Status change incl. verification triggers webhook automation [README] | payment.completed delivered live on SMS verify (live 11) | PARITY | — |
@@ -196,7 +198,7 @@ Gap rows (BEHIND+MISSING): 56 — severity high 5, med 35, low 16. Duplicate pag
 | B-2.14 | Collect under own brand | Collect/manage under merchant brand [WHMCS-group] | Branding rendered checkout+pay; custom domain API (K3,K6) | PARITY | — |
 | B-2.15 | API Keys page | Tutorial chapter [tutorial] | Scoped keys page: 6 scopes, one-time reveal, revoke (B46-B48) | AHEAD | — |
 | B-2.16 | Find/check API key and secret | Verify key+secret from admin panel [V2] | Secret hashed, shown once, prefix only thereafter (f16); cannot re-view by design | BEHIND | Do not store plaintext; add key rotate/regenerate action instead |
-| B-2.17 | Connect Device page | Tutorial chapter; pairing no public detail [tutorial] | No page; pairing guidance inside API-keys page (B49) | BEHIND | Same as A-13.5 QR pairing page |
+| B-2.17 | Connect Device page | Tutorial chapter; pairing no public detail [tutorial] | No page; pairing guidance inside API-keys page (B49) **v0.0.10 Wave D:** dedicated dashboard connect-device page shipped (QR pairing, see A-13.5). | PARITY | Same as A-13.5 QR pairing page |
 | B-2.18 | Whitelist Domain page | Tutorial chapter [tutorial] | No whitelist page or API; grep only comparison doc | MISSING | Same as A-4.24 whitelist + settings UI |
 | B-2.19 | URL whitelisting in v3+ | Changelogs note fixed URL-whitelist issue [WP] | No URL whitelist implemented | MISSING | Same as A-4.24 |
 | B-2.20 | Staff Management page | Tutorial chapter [tutorial] | Team API list/invite/remove exists (ops 93-95) but no dashboard page (grep team in frontend: none) **v0.0.9 Wave B/C:** Wave B: invite flow (hashed token, 7-day expiry, accept endpoint), central viewer/staff/admin/owner enforcement across merchant-scoped routes, and a team dashboard page delivered. | PARITY | — |
@@ -317,12 +319,12 @@ MiraclePay-only = no evidence in the PipraPay public sources inventoried for A/B
 | A-4.24 | Domain/URL whitelist gate | MISSING | med | Yes | Merchant domain whitelist gating charge creation/return URLs (pairs with A-4.14) |
 | A-4.26 | Recurring/subscription via WHMCS | BEHIND | high | Yes | Drive subscription billing cycle in worker + WHMCS recurring hooks; charge saved gateway per cycle |
 | A-4.27 | WooCommerce block + classic checkout | PARITY | med | Yes | Add Woo Blocks payment method registration + HPOS compatibility declaration; test in real WP |
-| A-13.5 | Connect-device pairing | BEHIND | med | Yes | QR/deep-link pairing: dashboard shows one-time code encoding server+device key, app scans |
+| A-13.5 | Connect-device pairing | PARITY | med | Yes | QR/deep-link pairing: dashboard shows one-time code encoding server+device key, app scans |
 | A-13.9 | SMS/manual gateway configuration | BEHIND | med | Yes | Same fix as A-4.10 + A-4.12 (fee + limit fields on gateway config) |
 | B-2.6 | Set method minimum amount | MISSING | med | Yes | Same as A-4.12 min/max fields + checkout hiding |
 | B-2.7 | Set method maximum amount | MISSING | med | Yes | Same as A-4.12 |
 | B-2.16 | Find/check API key and secret | BEHIND | low | Yes, but undesirable (plaintext secret) — rotate instead | Do not store plaintext; add key rotate/regenerate action instead |
-| B-2.17 | Connect Device page | BEHIND | med | Yes | Same as A-13.5 QR pairing page |
+| B-2.17 | Connect Device page | PARITY | med | Yes | Same as A-13.5 QR pairing page |
 | B-2.18 | Whitelist Domain page | MISSING | med | Yes | Same as A-4.24 whitelist + settings UI |
 | B-2.19 | URL whitelisting in v3+ | MISSING | med | Yes | Same as A-4.24 |
 | B-2.20 | Staff Management page | PARITY | med | Yes | Team settings UI over existing API |
@@ -435,7 +437,7 @@ Headline findings from the targeted checks:
 | C-3.18 | Global site/app settings exposed to plugins | Core helper returns branding/currency settings to gateway plugins (dev guide) | Platform settings exist but are **not exposed to plugins**; host fns are only `http.fetch`/`config.get` (own config)/`kv.*`/`log.*`/`crypto.hmac_sha256` (docs/plugins.md) | BEHIND | Add read-only `platform.get` host fn (branding, currency, support) |
 | C-3.19 | Connect a companion device | Connect-device chapter; Android companion for verification/automation (README) | Android SMS forwarder + device key (`x-device-key`), presence via `last_used_at`, `/sms/recent` balances, pairing guidance on API-keys page (ops 110, 117, 146; B35, B49) | AHEAD | — |
 | C-3.20 | Whitelist a domain (admin action) | Whitelist-domain chapter; V3+ URL-whitelist fixes imply return/webhook URLs checked (WP/WHMCS changelogs) | **No whitelist** (grep 0 in code/UI). Inverse only: custom-domain host scoping | MISSING | Per-merchant allowed return/webhook domains, enforced on create + webhook delivery |
-| C-3.21 | Mobile panel management | Panel app: connect w/ link+credentials, view tx, manage users, monitor live (Play listing) | Android app is SMS-forwarder only (status/outbox/history); no panel management in app. Web dashboard on mobile: UNVERIFIED **v0.0.9 Wave B/C:** Wave B team/notifications/Security pages are web dashboard surfaces, not a mobile panel app — stays BEHIND. | BEHIND | Responsive audit of dashboard; or read-only panel view in app |
+| C-3.21 | Mobile panel management | Panel app: connect w/ link+credentials, view tx, manage users, monitor live (Play listing) | Android app is SMS-forwarder only (status/outbox/history); no panel management in app. Web dashboard on mobile: UNVERIFIED **v0.0.9 Wave B/C:** Wave B team/notifications/Security pages are web dashboard surfaces, not a mobile panel app — stays BEHIND. **v0.0.10 Wave D:** manager panel: connect, login, transactions, read-only users, activity summary (caveats E-A10/E-A11). | PARITY | Responsive audit of dashboard; or read-only panel view in app |
 
 ## C — Security (C-15.1–C-15.12)
 
@@ -451,7 +453,7 @@ Headline findings from the targeted checks:
 | C-15.8 | Webhook caller validation | Shared API key in header compared by receiver; HMAC not established (SDK) | HMAC-SHA256 v1 + timestamped v2 (300 s replay window), per-endpoint `whsec_` secret, live-verified (mp-backend live #12) | AHEAD | — |
 | C-15.9 | Domain/URL whitelisting | Whitelist chapter + V3+ fixes; binding target unspecified (WHMCS/WP) | None (see C-3.20) | MISSING | See C-3.20 |
 | C-15.10 | Self-hosted control of data/credentials | Fully self-hosted, no hosted custody (README) | Self-hosted AGPL, single binary + optional Postgres, env-only provider credentials | PARITY | — |
-| C-15.11 | Encrypted credential storage in panel app | Credentials encrypted at rest + in transit, no third-party sharing (Play listing) | Android stores server URL + device key in plain `MODE_PRIVATE` SharedPreferences; no Keystore/EncryptedSharedPreferences (grep 0) | BEHIND | Move device key to EncryptedSharedPreferences/Keystore |
+| C-15.11 | Encrypted credential storage in panel app | Credentials encrypted at rest + in transit, no third-party sharing (Play listing) | Android stores server URL + device key in plain `MODE_PRIVATE` SharedPreferences; no Keystore/EncryptedSharedPreferences (grep 0) **v0.0.10 Wave D:** Android credentials encrypted at rest via Keystore AES-GCM (KeystoreSecretCipher/SecretEnvelope) with plaintext migration. | PARITY | Move device key to EncryptedSharedPreferences/Keystore |
 | C-15.12 | Transport/webhook security claims | Secure webhook handling, HTTPS (WP listing, SDK) | Security headers (nosniff/DENY/CSP/HSTS) live-verified, CORS off by default w/ allowlist, HMAC webhooks, rate limits | AHEAD | — |
 
 ## C — Multi-merchant / money (C-18.1–C-18.16)
@@ -695,15 +697,15 @@ should not claim PipraPay-identical semantics.
 | E-A1 | Companion app purpose | Official Android companion for payment verification/automation (github.com/PipraPay/PipraPay) | SMS-forwarder companion: 3 activities, receiver+WorkManager+outbox/history (mp-frontend G1–G17) | PARITY | — |
 | E-A2 | Companion distribution | README links Google Play download; link 404 on fetch, availability unconfirmed (github.com/PipraPay/PipraPay) | APK only as GitHub release assets (debug + release-unsigned, mp-backend j1); no Play listing | BEHIND | Play listing (needs signed AAB, policies E-A5/A6) |
 | E-A3 | SMS verification engine | SMS verification turns payment SMS into programmable events; companion is mobile side (github.com/PipraPay) | 16 gateways native SMS attribution, scoring matcher, TrxID single-use, live settle+duplicate verified (mp-backend e1–e25, live 9–10) | PARITY | — (breadth vs theirs UNVERIFIED) |
-| E-A4 | Connect-device pairing surface | Dashboard tutorial has dedicated "Connect Device" step (youtube tutorial chapters) | No pairing surface; API-keys page has "Using a key in the Android app" guidance only (mp-frontend B49); manual server-URL+device-key entry in app (G8) | BEHIND | Dashboard Connect-Device page: QR/deep-link carrying server URL + scoped key |
-| E-A5 | Companion privacy policy | Help centre lists companion privacy-policy article (help.piprapay.com) | No privacy policy found in repo/docs (UNVERIFIED beyond census) | MISSING | Publish privacy policy (Play prerequisite) |
-| E-A6 | Companion data-deletion article | Help centre lists companion data-deletion article (help.piprapay.com) | No data-deletion page/process documented | MISSING | Publish deletion instructions + in-app data clear |
-| E-A7 | Payment Panel app: connect to own panel | Separate official app connects to self-hosted panel via panel link (Play com.qube.piprapay) | **No manager app.** Android is SMS companion only; panel management is web dashboard only (22 pages, mp-frontend A) | MISSING | Manager app or PWA wrapper over dashboard/API (see gap list) |
-| E-A8 | Payment Panel app: login | Email/username + password sign-in (Play listing) | No mobile login; app holds device key only (G8). Web login exists (F1) | MISSING | With E-A7 |
-| E-A9 | Payment Panel app: transactions view | Real-time transactions on phone (Play listing) | No mobile tx view; app shows local forwarding stats/history only (G2,G9) | MISSING | With E-A7 |
-| E-A10 | Payment Panel app: user management | Users managed from phone (Play listing) | No mobile user mgmt; web admin users table (mp-frontend C6) | MISSING | With E-A7 |
-| E-A11 | Payment Panel app: activity monitoring | Instant panel activity monitoring (Play listing) | No mobile activity view; local outbox/stats only | MISSING | With E-A7 (push would exceed theirs, E-N8) |
-| E-A12 | Payment Panel credential storage claim | Listing states credentials encrypted, stored securely on device (Play listing) | Device key in plain `SharedPreferences` MODE_PRIVATE, no Keystore/EncryptedSharedPreferences (ConfigStore.java spot-check) | BEHIND | Encrypt config at rest (Android Keystore) |
+| E-A4 | Connect-device pairing surface | Dashboard tutorial has dedicated "Connect Device" step (youtube tutorial chapters) | No pairing surface; API-keys page has "Using a key in the Android app" guidance only (mp-frontend B49); manual server-URL+device-key entry in app (G8) **v0.0.10 Wave D:** dashboard connect-device page + QR pairing payload; app paste-import caveat as A-13.5. | PARITY | Dashboard Connect-Device page: QR/deep-link carrying server URL + scoped key |
+| E-A5 | Companion privacy policy | Help centre lists companion privacy-policy article (help.piprapay.com) | No privacy policy found in repo/docs (UNVERIFIED beyond census) **v0.0.10 Wave D:** /privacy page published in embedded frontend. | PARITY | Publish privacy policy (Play prerequisite) |
+| E-A6 | Companion data-deletion article | Help centre lists companion data-deletion article (help.piprapay.com) | No data-deletion page/process documented **v0.0.10 Wave D:** /data-deletion page published with deletion process. | PARITY | Publish deletion instructions + in-app data clear |
+| E-A7 | Payment Panel app: connect to own panel | Separate official app connects to self-hosted panel via panel link (Play com.qube.piprapay) | **No manager app.** Android is SMS companion only; panel management is web dashboard only (22 pages, mp-frontend A) **v0.0.10 Wave D:** manager panel in Android app connects to own panel (ManagerActivity/ManagerApi). | PARITY | Manager app or PWA wrapper over dashboard/API (see gap list) |
+| E-A8 | Payment Panel app: login | Email/username + password sign-in (Play listing) | No mobile login; app holds device key only (G8). Web login exists (F1) **v0.0.10 Wave D:** manager login in app (email + password against panel API). | PARITY | With E-A7 |
+| E-A9 | Payment Panel app: transactions view | Real-time transactions on phone (Play listing) | No mobile tx view; app shows local forwarding stats/history only (G2,G9) **v0.0.10 Wave D:** manager transactions view in app. | PARITY | With E-A7 |
+| E-A10 | Payment Panel app: user management | Users managed from phone (Play listing) | No mobile user mgmt; web admin users table (mp-frontend C6) **v0.0.10 Wave D:** manager panel shows users read-only; no user management actions from phone — MISSING→BEHIND. | BEHIND | With E-A7 |
+| E-A11 | Payment Panel app: activity monitoring | Instant panel activity monitoring (Play listing) | No mobile activity view; local outbox/stats only **v0.0.10 Wave D:** manager activity summary present, not live/instant monitoring — MISSING→BEHIND. | BEHIND | With E-A7 (push would exceed theirs, E-N8) |
+| E-A12 | Payment Panel credential storage claim | Listing states credentials encrypted, stored securely on device (Play listing) | Device key in plain `SharedPreferences` MODE_PRIVATE, no Keystore/EncryptedSharedPreferences (ConfigStore.java spot-check) **v0.0.10 Wave D:** device key/config Keystore-encrypted at rest, migration from plaintext. | PARITY | Encrypt config at rest (Android Keystore) |
 | E-A13 | Payment Panel data-safety declarations | No data shared/collected, encrypted in transit declared (Play listing) | Self-hosted, no third-party collection by design, but no Play data-safety declaration exists (no listing) | BEHIND | Declare on Play submission (E-A2) |
 | E-A14 | Enterprise Companion sibling app | Second "enterprise companion" app named; no features retrievable (Play listing) | No enterprise variant; prod/sandbox flavours instead (G18). Their feature set UNVERIFIED | MISSING | None until their scope known; do not fabricate |
 | E-A15 | App support contact | Support email on Play listing | GitHub issues only (README:141, landing FAQ); no app support email | BEHIND | Publish support email / in-app support link |
@@ -714,13 +716,13 @@ should not claim PipraPay-identical semantics.
 | E-N5 | WHMCS instant confirmation | Real-time instant payment confirmation (WHMCS marketplace) | WHMCS callback v1+v2 verify, idempotent apply-payment (I10) | PARITY | — (real WHMCS runtime UNVERIFIED) |
 | E-N6 | WHMCS real-time tx updates | Changelog: real-time transaction updates/reporting (WHMCS marketplace) | Same callback path settles invoice payment immediately (I9–I10) | PARITY | — |
 | E-N7 | Sending branded invoices | Invoices generated+sent with payment links; channel unspecified (WHMCS profile) | Invoice create/PDF/send/pay exists (mp-backend g13) but send only queues email; delivery needs manual admin dispatch, no auto-scheduler (i7,i10); PDF branding UNVERIFIED **v0.0.9 Wave B/C:** Wave B invoice send now dispatches immediately when SMTP is configured (else queued with honest note) and Wave C embeds the pay link, but PDF branding is still unverified — stays BEHIND. | BEHIND | Verify + brand the invoice PDF (B-6.4/E-B4) |
-| E-N8 | In-app real-time visibility | Payment Panel real-time tx/activity; no push claimed (Play listing) | No mobile panel visibility (E-A9/A11); Android notifications are local forwarding/failure alerts only (G15) | MISSING | With E-A7; add FCM/push to exceed |
+| E-N8 | In-app real-time visibility | Payment Panel real-time tx/activity; no push claimed (Play listing) | No mobile panel visibility (E-A9/A11); Android notifications are local forwarding/failure alerts only (G15) **v0.0.10 Wave D:** in-app manager visibility exists; not real-time/push — MISSING→BEHIND. | BEHIND | With E-A7; add FCM/push to exceed |
 | E-I1 | English documentation | README/org/help/Play in English (github.com/PipraPay/PipraPay) | English README + 29 docs files (mp-frontend J) | PARITY | — |
 | E-I2 | Bangla tutorial material | Complete dashboard tutorial in Bangla, video (youtube) | Bangla quickstart doc only (docs/bn/quickstart.md, sole BN doc J13); no Bangla video tutorial. Product BN UI is ahead (MP-only) but tutorial medium is behind | BEHIND | Bangla walkthrough video/screencast |
 | E-I3 | Multi-currency | Multiple currencies, dynamic order currency in modules (wordpress.org) | 5 currencies BDT/INR/PKR/USD/EUR, FX table+convert live (mp-backend g1,g10) | PARITY | — |
 | E-I4 | Regional coverage | BD/IN/PK payment networks (github.com/PipraPay/PipraPay) | BD/IN/PK + global gateways, 24 catalogue (mp-backend b) | PARITY | — |
 | E-B1 | Brand Settings area | Dedicated Brand Settings dashboard step (tutorial chapters) | Settings branding UI: name ≤60, colour picker+#rrggbb, logo URL, message ≤200, server-validated (K1–K2) | PARITY | — (their field list UNVERIFIED) |
-| E-B2 | Whitelist Domain area | Domain allowlist dashboard step (tutorial chapters) | No whitelist UI. CORS allowlist is env-only (`CORS_ALLOWED_ORIGINS`, security.rs); custom domain is API-only, zero frontend hits (K6–K10) | BEHIND | Settings UI for custom domain + origin whitelist |
+| E-B2 | Whitelist Domain area | Domain allowlist dashboard step (tutorial chapters) | No whitelist UI. CORS allowlist is env-only (`CORS_ALLOWED_ORIGINS`, security.rs); custom domain is API-only, zero frontend hits (K6–K10) **v0.0.10 Wave D:** settings UI for custom domain + allowed-domains whitelist shipped. | PARITY | Settings UI for custom domain + origin whitelist |
 | E-B3 | Collect under own brand | Collect under merchant's own brand (WHMCS profile) | Branding rendered checkout+pay, contrast-safe accent (K3–K4, E20) | PARITY | — |
 | E-B4 | Branded invoices | Branded invoice documents with payment links (WHMCS profile) | Invoice PDF exists (op 54); whether PDF carries brand name/logo/colour UNVERIFIED in inputs **v0.0.9 Wave B/C:** Wave C pay-link embed in email/PDF is not brand name/logo/colour rendering — stays BEHIND. | BEHIND | Verify + brand the PDF template |
 | E-B5 | Custom payment links | Unlimited custom links, one-time/recurring (WHMCS profile) | Payment links fixed/open amount, slug, QR, max-uses, expiry, stats (g14); recurring via separate subscriptions (g11), not link-native **v0.0.9 Wave B/C:** Wave C recurring is now link-native (interval/max cycles, instance regeneration). **Caveat:** no auto-charge/reminders. | PARITY | Caveat: auto-charge/reminders not delivered |
@@ -741,7 +743,7 @@ should not claim PipraPay-identical semantics.
 | F-17.2 | Runtime stack | PHP/Laravel 12 + MySQL/MariaDB (github.com/PipraPay/PipraPay) | Rust single binary + optional Postgres; in-memory sandbox mode (j2,j9). Different architecture, same job | PARITY | — (footprint edge in MP-only) |
 | F-17.3 | Shared-hosting/cPanel fit | Runs on ordinary cPanel/Apache hosting (github issue 42) | Rust binary cannot run on shared PHP hosting; docs/deployment/vps-cpanel.md is VPS-class. **Architectural** | N-A | State requirement plainly in install docs |
 | F-17.4 | Web-server requirement | Apache mod_rewrite assumed; nginx pretty routes loop, no official nginx config (issue 42) | Embedded UI in binary, no rewrite rules; any reverse proxy (j2, live GET /) | AHEAD | — |
-| F-17.5 | Installer wizard | Browser multi-step installer after upload (third-party live instance) | `scripts/install.sh` one-command VPS install: arch detect, tarball to /opt/miraclepay, systemd unit (j7, spot-checked). No wizard | BEHIND | First-run setup wizard in embedded UI (admin, DB, domain) |
+| F-17.5 | Installer wizard | Browser multi-step installer after upload (third-party live instance) | `scripts/install.sh` one-command VPS install: arch detect, tarball to /opt/miraclepay, systemd unit (j7, spot-checked). No wizard **v0.0.10 Wave D:** /setup first-run flow in embedded UI (caveat: admin creation remains env-seeded, F-17.9). | PARITY | First-run setup wizard in embedded UI (admin, DB, domain) |
 | F-17.6 | Installer requirements check | PHP version/extensions/dir-writability checked in wizard | Arch check only; no preflight (ports, disk, Postgres reachability, env) | BEHIND | Preflight checks in install.sh + first boot |
 | F-17.7 | Installer requirements variant | Jan 2026 video shows differing extension set incl. ionCube | No equivalent concept (no PHP extensions) | N-A | — |
 | F-17.8 | Database setup step | Wizard takes MySQL creds, tests, creates schema (24 tables there) | Postgres NOT installed by install.sh; DATABASE_URL manual, migrations 6 files/20 tables (j7–j8); unset = in-memory, data lost | BEHIND | Installer provisions/validates Postgres or warns loudly |
@@ -758,13 +760,13 @@ should not claim PipraPay-identical semantics.
 | F-17.19 | Licence | AGPL-3.0 (github.com/PipraPay/PipraPay) | AGPL-3.0 LICENSE (spot-checked) | PARITY | — |
 | F-17.20 | Pricing model | Free/0 USD, no paid tiers found (selfhost.directory) | ৳0/0% landing pricing (D8), no paid tiers in repo | PARITY | — |
 | F-17.21 | Licence activation/keys | None found publicly (absence-of-evidence) | None; no activation code in census | PARITY | — |
-| F-17.22 | Monetisation surface | Sponsorship/infrastructure support solicited (github.com/PipraPay) | No sponsorship surface found (no FUNDING/sponsor grep hits, spot-check) | BEHIND | Add GitHub Sponsors/FUNDING.yml if wanted |
+| F-17.22 | Monetisation surface | Sponsorship/infrastructure support solicited (github.com/PipraPay) | No sponsorship surface found (no FUNDING/sponsor grep hits, spot-check) **v0.0.10 Wave D:** .github/FUNDING.yml sponsorship surface added. | PARITY | Add GitHub Sponsors/FUNDING.yml if wanted |
 | F-17.23 | Sponsors named | 6 sponsor hosting firms listed in README | No sponsors. **Not fabricable** — social proof gap | MISSING | Earn/recruit; never invent |
 | F-17.24 | WHMCS module requirements | WHMCS 8.0+, PHP 7.4+, marketplace-distributed | WHMCS module in repo (PHP, callback, tests I7–I11) but not on WHMCS Marketplace; requirements/runtime UNVERIFIED in real WHMCS | BEHIND | Marketplace submission + real-WHMCS test |
 | F-17.25 | WordPress plugin requirements | WP 5.2+, PHP 7.4+, WP.org-distributed, tested to 6.8.13 | Woo module in repo (WC ≥7.0, PHP ≥8.1, I1) but not on WordPress.org; real-WP runtime UNVERIFIED **v0.0.9 Wave B/C:** Wave C HPOS/block checkout is stub-tested only; still not on WordPress.org and real-WP runtime unverified — stays BEHIND. | BEHIND | WP.org submission + real-WP test |
 | F-17.26 | Ecosystem repo spread | 23 org repos: modules for 12+ platforms + 4 SDKs (org repos) | Woo+WHMCS modules, JS/PHP/Dart SDKs in one repo (j14). Far narrower platform spread **v0.0.9 Wave B/C:** Wave C adds SMMCrowd + Medusa modules, but platform spread is still far narrower than 23 org repos / 12+ platforms — stays BEHIND. | BEHIND | Prioritise next platform by demand; don't chase count |
 | F-17.27 | Maintenance/security posture | Archived, no fixes expected; public CVEs for 3.0.0, no patched release (selfhost.directory) | Active CI incl. audit job (j13); MP CVE history UNVERIFIED | AHEAD | — |
-| F-20.1 | Help centre/docs site | README links help.piprapay.com; host unreachable 2026-12-15 | 29 Markdown docs in repo (J), no hosted help centre/search | BEHIND | Publish docs site from repo Markdown |
+| F-20.1 | Help centre/docs site | README links help.piprapay.com; host unreachable 2026-12-15 | 29 Markdown docs in repo (J), no hosted help centre/search **v0.0.10 Wave D:** /docs page in embedded frontend (caveat: no hosted search). | PARITY | Publish docs site from repo Markdown |
 | F-20.2 | Docs topic coverage | Install, plugins, API, gateway config, webhooks (README) | All covered: API/ARCHITECTURE/plugins/gateway-setup/webhooks/deployment/operations (J1–J15) | PARITY | — |
 | F-20.3 | API reference | readme.io API reference linked; unreachable | OpenAPI 3.1 at /openapi.json (124 paths/142 ops live) + docs/API.md 490 lines | PARITY | 6 routed ops missing from OpenAPI (mp-backend a143–148) |
 | F-20.4 | Changelog page | piprapay.com/changelog 404 | CHANGELOG.md in repo (211 lines, J17) + release notes 5 versions (J16) | PARITY | — |
@@ -773,14 +775,14 @@ should not claim PipraPay-identical semantics.
 | F-20.7 | Community group | Official Facebook group linked from README | No community group; GitHub issues only | MISSING | Create group/Discord/Telegram if support load warrants |
 | F-20.8 | Community size figure | README badge 1.3K members (may be static) | No community, no figure. Not fabricable | BEHIND | Follows F-20.7 |
 | F-20.9 | Community forum | community.piprapay.com named; unreachable | No forum (GitHub Discussions presence UNVERIFIED) | MISSING | Enable Discussions as low-cost forum |
-| F-20.10 | Support contact page | piprapay.com/contact named; 404 | No contact page; landing footer Support→GitHub issues (D12) | BEHIND | Contact/support page with expectations |
+| F-20.10 | Support contact page | piprapay.com/contact named; 404 | No contact page; landing footer Support→GitHub issues (D12) **v0.0.10 Wave D:** /support page published with contact expectations. | PARITY | Contact/support page with expectations |
 | F-20.11 | Support email | Support email exists (redacted in crawl) | Platform `support_email` setting surfaces in checkout trust block (K11) but no published MP support address found, UNVERIFIED | BEHIND | Publish support email |
 | F-20.12 | Support phone + hours | BD phone + hours 10AM–6PM BST published (WHMCS listing) | No phone/hours | MISSING | Only if staffed; else state async-only |
 | F-20.13 | GitHub stars | 332 stars (2026-12-15) | MP star count UNVERIFIED in inputs — not invented; no evidence of parity | BEHIND | Organic only; verify live before claiming |
 | F-20.14 | Forks/watchers/commits | 145 forks / 3 watchers / 79 commits | MP figures UNVERIFIED in inputs | BEHIND | Verify live; organic only |
 | F-20.15 | Issues/PRs surface | 13 open issues, 14 PRs, read-only since archive | GitHub issues is the stated support channel (README:141); counts UNVERIFIED | PARITY | — |
 | F-20.16 | Social proof in README | Release/group/Laravel/AGPL badges + star-history | Landing built-in-open badges (stars/release/CI/license shields, D11); README badge set UNVERIFIED | PARITY | Fix stale landing numbers (S2) |
-| F-20.17 | Contributing surface | UI/UX, dev/extensions, sponsorship invited (org page) | No CONTRIBUTING file (spot-check); contribution path undocumented | BEHIND | Add CONTRIBUTING.md + good-first-issues |
+| F-20.17 | Contributing surface | UI/UX, dev/extensions, sponsorship invited (org page) | No CONTRIBUTING file (spot-check); contribution path undocumented **v0.0.10 Wave D:** CONTRIBUTING.md published. | PARITY | Add CONTRIBUTING.md + good-first-issues |
 | F-20.18 | WordPress plugin adoption | 200+ active installs, v1.0.4, untested warning (WP.org) | Not listed, 0 directory installs. Not fabricable | BEHIND | F-17.25 submission |
 | F-20.19 | WHMCS module releases | Marketplace v1.0.0→v1.0.2 (2026-02-18) | In-repo module only, no marketplace releases | BEHIND | F-17.24 submission |
 | F-20.20 | Android companion distribution | Via Google Play, linked README/org | Via GitHub release APK only (E-A2) | BEHIND | Play listing |
@@ -801,8 +803,8 @@ should not claim PipraPay-identical semantics.
 |---|---|---|---|---|---|
 | S1 | Landing gateway wall accuracy | Hard-coded `gatewayGroups[]` lists 23 gateways, **crypto missing**, while stats band claims 24 and live catalogue is 24; wall is not API-fed despite comparison-doc claim | mp-frontend D5, drift 2; index.astro spot-check **v0.0.9 Wave B/C:** Wave C catalogue is now 29 gateways; landing wall still lists 23 with crypto missing (landing truth fixes are Wave D, stopped) — gap widened at re-score; **closed at v0.0.9 merge** — hard-coded groups updated to all 29 (coordinator, main clone, verified against `GatewayId::all`). | PARITY | — |
 | S2 | Landing ops-count accuracy | Feature card says "137 OpenAPI-documented operations"; v0.0.8 live OpenAPI = 142 ops / 124 paths (148 routed). "880+ tests" still literally true vs 936 | mp-frontend drift 3; index.astro:24 spot-check; mp-backend live 3–4 **v0.0.9 Wave B/C:** OpenAPI is now 166 ops after Waves A+B+C; landing still said 137 at re-score; **closed at v0.0.9 merge** — updated to 166 ops and 980+ tests (989 counted). | PARITY | — |
-| S3 | Custom-domain "closed" overstatement | Comparison §13.3 reads closed; merchant cannot self-serve — API-only, no UI (also E-B2) | mp-frontend K10, drift 8 **v0.0.9 Wave B/C:** Unchanged by Waves B/C; custom-domain UI is Wave D, stopped — stays BEHIND. | BEHIND | Settings UI + DNS instructions |
-| S4 | i18n coverage overstatement risk | Dashboard/admin bodies English-only (nav-only BN, "Plugins" untranslated), login/register partial, forgot-password English-only; dark-mode toggle dashboard-only | mp-frontend F8–F11, drift 9–10 **v0.0.9 Wave B/C:** Unchanged by Waves B/C; dashboard Bangla is Wave D, stopped, and the language of the new Wave B pages is not evidenced — stays BEHIND. | BEHIND | Translate dashboard bodies or scope claims precisely |
+| S3 | Custom-domain "closed" overstatement | Comparison §13.3 reads closed; merchant cannot self-serve — API-only, no UI (also E-B2) **v0.0.10 Wave D:** custom-domain settings UI shipped — S3 closed. | PARITY | BEHIND | Settings UI + DNS instructions |
+| S4 | i18n coverage overstatement risk | Dashboard/admin bodies English-only (nav-only BN, "Plugins" untranslated), login/register partial, forgot-password English-only; dark-mode toggle dashboard-only **v0.0.10 Wave D:** dashboard Bangla depth improved (233 i18n keys, headings, forgot-password BN) but dashboard JS bodies remain largely English — stays BEHIND. | mp-frontend F8–F11, drift 9–10 **v0.0.9 Wave B/C:** Unchanged by Waves B/C; dashboard Bangla is Wave D, stopped, and the language of the new Wave B pages is not evidenced — stays BEHIND. | BEHIND | Translate dashboard bodies or scope claims precisely |
 
 ## MiraclePay-ONLY AHEAD rows (no PipraPay counterpart in E+F)
 
