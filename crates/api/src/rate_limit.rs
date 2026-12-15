@@ -180,10 +180,7 @@ mod tests {
         );
         // Authenticated session endpoints use the general budget,
         // never the brute-force one.
-        assert_eq!(
-            classify("/api/v1/auth/me", "GET"),
-            Some(("api", API_LIMIT))
-        );
+        assert_eq!(classify("/api/v1/auth/me", "GET"), Some(("api", API_LIMIT)));
         assert_eq!(
             classify("/api/v1/auth/2fa/recovery-codes/regenerate", "POST"),
             Some(("api", API_LIMIT))
