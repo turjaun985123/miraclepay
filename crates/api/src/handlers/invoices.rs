@@ -673,7 +673,7 @@ async fn pay_invoice_by_id(
     let invoice_total = invoice.total();
     let gateway_config = match miraclepay_gateways::types::GatewayId::from_str(&req.gateway) {
         Some(gateway_id) => {
-            super::payments::gateway_config_for(&state, &invoice.merchant_id, gateway_id).await
+            super::payments::gateway_config_for(state, &invoice.merchant_id, gateway_id).await
         }
         None => None,
     };
