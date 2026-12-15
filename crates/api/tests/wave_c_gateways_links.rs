@@ -181,7 +181,12 @@ async fn create_link(app: &Router, token: &str, merchant_id: &str, extra: Value)
     }
     let (status, body) = send(
         app,
-        request(Method::POST, "/api/v1/payment-links", Some(token), Some(payload)),
+        request(
+            Method::POST,
+            "/api/v1/payment-links",
+            Some(token),
+            Some(payload),
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "create link: {body}");
@@ -243,7 +248,9 @@ async fn wave_c_banks_are_offered_with_receiving_numbers_only() {
     }
     // Each bank's receiving account is exposed (payer must know
     // where to transfer); the stored secret never crosses.
-    let receiving = body["receiving_numbers"].as_array().expect("receiving list");
+    let receiving = body["receiving_numbers"]
+        .as_array()
+        .expect("receiving list");
     for (gateway, account) in banks {
         assert!(
             receiving
@@ -333,11 +340,7 @@ async fn binance_pay_unconfigured_never_fakes_success() {
             created_at: now,
             updated_at: now,
         };
-        state
-            .transactions
-            .write()
-            .await
-            .insert(tx.id.clone(), tx);
+        state.transactions.write().await.insert(tx.id.clone(), tx);
     }
 
     let webhook_body = json!({
@@ -358,7 +361,10 @@ async fn binance_pay_unconfigured_never_fakes_success() {
         .method(Method::POST)
         .uri("/api/v1/webhooks/binancepay")
         .header(header::CONTENT_TYPE, "application/json")
-        .header("binancepay-timestamp", chrono::Utc::now().timestamp_millis().to_string())
+        .header(
+            "binancepay-timestamp",
+            chrono::Utc::now().timestamp_millis().to_string(),
+        )
         .header("binancepay-nonce", "nonce123")
         .header("binancepay-signature", "DEADBEEF")
         .body(Body::from(webhook_body.clone()))
@@ -383,7 +389,10 @@ async fn binance_pay_unconfigured_never_fakes_success() {
         .method(Method::POST)
         .uri("/api/v1/webhooks/binancepay")
         .header(header::CONTENT_TYPE, "application/json")
-        .header("binancepay-timestamp", chrono::Utc::now().timestamp_millis().to_string())
+        .header(
+            "binancepay-timestamp",
+            chrono::Utc::now().timestamp_millis().to_string(),
+        )
         .header("binancepay-nonce", "nonce123")
         .header("binancepay-signature", "DEADBEEF")
         .body(Body::from(webhook_body))
@@ -433,7 +442,10 @@ async fn invoice_pay_link_full_loop() {
     .await;
     assert_eq!(status, StatusCode::CREATED, "create invoice: {body}");
     let invoice_id = body["id"].as_str().expect("invoice id").to_string();
-    let pay_token = body["pay_token"].as_str().expect("pay_token minted").to_string();
+    let pay_token = body["pay_token"]
+        .as_str()
+        .expect("pay_token minted")
+        .to_string();
     assert!(pay_token.starts_with("invpay_"), "{body}");
     assert_eq!(
         body["pay_url_path"],
@@ -498,7 +510,10 @@ async fn invoice_pay_link_full_loop() {
     let raw = body.to_string();
     assert!(!raw.contains(&invoice_id), "invoice id leaked: {body}");
     assert!(!raw.contains(&merchant_id), "merchant id leaked: {body}");
-    assert!(!raw.contains("rahim@example.com"), "customer email leaked: {body}");
+    assert!(
+        !raw.contains("rahim@example.com"),
+        "customer email leaked: {body}"
+    );
     assert!(!raw.contains(&pay_token), "pay token echoed: {body}");
 
     // Unknown token: same 404 as a draft.
@@ -658,7 +673,10 @@ async fn recurring_link_cycles_and_instances() {
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["cycles_completed"], json!(1), "{body}");
-    assert!(body["next_due_at"].is_string(), "next cycle scheduled: {body}");
+    assert!(
+        body["next_due_at"].is_string(),
+        "next cycle scheduled: {body}"
+    );
 
     let (status, body) = send(
         &app,

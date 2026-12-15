@@ -87,9 +87,7 @@ pub struct CreateLinkRequest {
 
 /// Validate + build the recurrence schedule from a create
 /// request (v0.0.9 Wave C). Pure — unit-tested.
-fn resolve_recurrence(
-    req: &CreateLinkRequest,
-) -> Result<Option<Recurrence>, ApiError> {
+fn resolve_recurrence(req: &CreateLinkRequest) -> Result<Option<Recurrence>, ApiError> {
     match req.recurrence_interval_days {
         None => {
             if req.recurrence_max_cycles.is_some() {

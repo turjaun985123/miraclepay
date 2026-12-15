@@ -1603,7 +1603,6 @@ pub async fn binance_pay_webhook(
     ))
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;

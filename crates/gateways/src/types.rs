@@ -197,10 +197,11 @@ impl GatewayId {
             | GatewayId::Aamarpay => "BD",
             GatewayId::Upi | GatewayId::Paytm | GatewayId::Phonepe | GatewayId::Razorpay => "IN",
             GatewayId::Easypaisa | GatewayId::Jazzcash => "PK",
-            GatewayId::Stripe | GatewayId::Paypal | GatewayId::BinancePay | GatewayId::Crypto
-            | GatewayId::Manual => {
-                "GLOBAL"
-            }
+            GatewayId::Stripe
+            | GatewayId::Paypal
+            | GatewayId::BinancePay
+            | GatewayId::Crypto
+            | GatewayId::Manual => "GLOBAL",
         }
     }
 

@@ -375,4 +375,3 @@ mod tests {
         assert_eq!(inv.pay_token, "");
     }
 }
-

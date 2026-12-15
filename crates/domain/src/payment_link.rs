@@ -520,4 +520,3 @@ mod tests {
         assert_eq!(link.next_due_at, None);
     }
 }
-

@@ -40,9 +40,7 @@ use serde::{Deserialize, Serialize};
 use miraclepay_domain::ids::{invoice_id, new_id, transaction_id};
 use miraclepay_domain::invoice::{new_pay_token, Invoice, InvoiceItem, InvoiceStatus};
 use miraclepay_domain::money::Currency;
-use miraclepay_domain::notification::{
-    invoice_pay_link_body, Notification, NotificationChannel,
-};
+use miraclepay_domain::notification::{invoice_pay_link_body, Notification, NotificationChannel};
 use miraclepay_domain::transaction::{Transaction, TxStatus};
 
 use axum::http::HeaderMap;
@@ -744,10 +742,7 @@ pub async fn cancel_invoice(
 /// token — and a draft invoice, which has not been issued to the
 /// customer yet — are the same `404`, so the public endpoint does
 /// not reveal which tokens exist.
-async fn load_invoice_by_pay_token(
-    state: &AppState,
-    token: &str,
-) -> Result<Invoice, ApiError> {
+async fn load_invoice_by_pay_token(state: &AppState, token: &str) -> Result<Invoice, ApiError> {
     if token.trim().is_empty() {
         return Err(ApiError::NotFound("invoice link not available".to_string()));
     }
@@ -796,10 +791,7 @@ pub async fn public_invoice(
         items: invoice.items.clone(),
         currency: invoice.currency.code().to_string(),
         status: invoice.status,
-        payable: matches!(
-            invoice.status,
-            InvoiceStatus::Sent | InvoiceStatus::Overdue
-        ),
+        payable: matches!(invoice.status, InvoiceStatus::Sent | InvoiceStatus::Overdue),
         due_at: invoice.due_at,
         subtotal_minor: invoice.subtotal_minor(),
         tax_minor: invoice.tax_minor(),
